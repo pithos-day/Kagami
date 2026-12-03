@@ -9,8 +9,7 @@ services:
       TZ: Asia/Tokyo
       KAGAMI_PORT: ${KAGAMI_PORT:-8080}
       WEB_PORT: ${WEB_PORT:-8081}
-      TRANSCODER_PORT: ${TRANSCODER_PORT:-8082}
-      EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
+      SERVER_PORT: ${SERVER_PORT:-8083}
     volumes:
       - ./data:/data
       - ./config:/config

@@ -7,20 +7,14 @@
 :{$KAGAMI_PORT} {
 	encode zstd gzip
 
-	# EPGStation API: /api/epg/* → EPGStation の /api/*
-	handle_path /api/epg/* {
-		rewrite * /api{uri}
-		reverse_proxy {$EPGSTATION_URL}
+	# API と EPGStation のイベント通知は、ログインを確かめる server を通す。
+	# server が EPGStation（/api/epg/*）と transcoder（/api/play/*）に転送する
+	handle /api/* {
+		reverse_proxy 127.0.0.1:{$SERVER_PORT}
 	}
 
-	# EPGStation のイベント通知（socket.io）
 	handle /socket.io/* {
-		reverse_proxy {$EPGSTATION_URL}
-	}
-
-	# トランスコードサーバー（パスはそのまま渡す）
-	handle /api/play/* {
-		reverse_proxy 127.0.0.1:{$TRANSCODER_PORT}
+		reverse_proxy 127.0.0.1:{$SERVER_PORT}
 	}
 
 	# フロント
