@@ -1,4 +1,4 @@
-/** ARIB 字幕の表示。transcoder が HLS に載せた ID3 timed metadata を aribb24.js で canvas に描く */
+/** ARIB 字幕と文字スーパーの表示。transcoder が HLS に載せた ID3 timed metadata を aribb24.js で canvas に描く */
 export type Captions = {
   setVisible: (visible: boolean) => void;
   destroy: () => void;
@@ -11,22 +11,34 @@ export type Captions = {
 export const attachCaptions = async (video: HTMLVideoElement): Promise<Captions> => {
   // aribb24.js は大きいので、字幕を出すときだけ読み込む
   const { CanvasMainThreadRenderer, Controller, HLSFeeder } = await import('aribb24.js');
-  const controller = new Controller();
-  const feeder = new HLSFeeder();
-  const renderer = new CanvasMainThreadRenderer();
-  controller.attachFeeder(feeder);
-  controller.attachRenderer(renderer);
-  controller.attachMedia(video);
-  feeder.attachMedia(video);
+
+  // 1 つの feeder は字幕か文字スーパーのどちらかしか受け取らないので、それぞれ用意して重ねる
+  const layers = (['Caption', 'Superimpose'] as const).map((type) => {
+    const controller = new Controller();
+    const feeder = new HLSFeeder({ receive: { type } });
+    const renderer = new CanvasMainThreadRenderer();
+    controller.attachFeeder(feeder);
+    controller.attachRenderer(renderer);
+    controller.attachMedia(video);
+    feeder.attachMedia(video);
+    return { controller, feeder, renderer };
+  });
 
   return {
-    setVisible: (visible) => (visible ? controller.show() : controller.hide()),
+    setVisible: (visible) => {
+      for (const { controller } of layers) {
+        if (visible) controller.show();
+        else controller.hide();
+      }
+    },
     destroy: () => {
-      feeder.destroy();
-      controller.detachMedia();
-      controller.detachFeeder();
-      controller.detachRenderer(renderer);
-      renderer.destroy();
+      for (const { controller, feeder, renderer } of layers) {
+        feeder.destroy();
+        controller.detachMedia();
+        controller.detachFeeder();
+        controller.detachRenderer(renderer);
+        renderer.destroy();
+      }
     },
   };
 };
