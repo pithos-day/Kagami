@@ -19,12 +19,18 @@ type fakeSessions struct {
 	dir     string
 	created []media.Source
 	quality string
+	viewer  string
 }
 
-func (f *fakeSessions) Create(src media.Source, q media.Quality) string {
+func (f *fakeSessions) Create(src media.Source, q media.Quality, viewer string) string {
 	f.created = append(f.created, src)
 	f.quality = q.Name
+	f.viewer = viewer
 	return "abc"
+}
+
+func (f *fakeSessions) List() []session.Info {
+	return []session.Info{{Viewer: f.viewer, Quality: f.quality}}
 }
 
 func (f *fakeSessions) Heartbeat(id string) (session.State, error) {
@@ -72,6 +78,21 @@ func TestCreateSession(t *testing.T) {
 	}
 	if f.quality != media.DefaultQuality || f.created[0].ChannelID != 3269004112 {
 		t.Fatalf("画質の既定値と再生元を渡す: %s %+v", f.quality, f.created)
+	}
+}
+
+func TestViewerAndList(t *testing.T) {
+	f, h := setup(t)
+	req := httptest.NewRequest("POST", "/api/play/sessions", strings.NewReader(`{"source":{"kind":"live","channelId":1}}`))
+	req.Header.Set(ViewerHeader, "alice")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || f.viewer != "alice" {
+		t.Fatalf("視聴者の名前をセッションに渡す: %d %q", rec.Code, f.viewer)
+	}
+	rec = do(h, "GET", "/api/play/sessions", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"viewer":"alice"`) {
+		t.Fatalf("一覧に視聴者を含める: %d %s", rec.Code, rec.Body)
 	}
 }
 

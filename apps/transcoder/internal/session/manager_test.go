@@ -83,8 +83,8 @@ var (
 
 func TestLiveIsSharedAndStopsWithLastViewer(t *testing.T) {
 	h := newHarness()
-	a := h.m.Create(liveHBC, q720)
-	b := h.m.Create(liveHBC, q720)
+	a := h.m.Create(liveHBC, q720, "viewer")
+	b := h.m.Create(liveHBC, q720, "viewer")
 	if len(h.started) != 1 {
 		t.Fatalf("同じ放送局と画質は 1 本を共有する: %d 本", len(h.started))
 	}
@@ -103,11 +103,11 @@ func TestLiveIsSharedAndStopsWithLastViewer(t *testing.T) {
 
 func TestDifferentQualityOrRecordedIsNotShared(t *testing.T) {
 	h := newHarness()
-	h.m.Create(liveHBC, q720)
-	h.m.Create(liveHBC, q480)
+	h.m.Create(liveHBC, q720, "viewer")
+	h.m.Create(liveHBC, q480, "viewer")
 	rec := media.Source{Kind: media.Recorded, VideoFileID: 1}
-	h.m.Create(rec, q720)
-	h.m.Create(rec, q720)
+	h.m.Create(rec, q720, "viewer")
+	h.m.Create(rec, q720, "viewer")
 	if len(h.started) != 4 {
 		t.Fatalf("画質違いと録画は共有しない: %d 本", len(h.started))
 	}
@@ -115,7 +115,7 @@ func TestDifferentQualityOrRecordedIsNotShared(t *testing.T) {
 
 func TestStateFollowsPipeline(t *testing.T) {
 	h := newHarness()
-	id := h.m.Create(liveHBC, q720)
+	id := h.m.Create(liveHBC, q720, "viewer")
 	if s, _ := h.m.Heartbeat(id); s.Status != Starting {
 		t.Fatalf("最初は starting: %+v", s)
 	}
@@ -131,9 +131,9 @@ func TestStateFollowsPipeline(t *testing.T) {
 
 func TestFailedPipelineIsRecreatedForNewViewer(t *testing.T) {
 	h := newHarness()
-	h.m.Create(liveHBC, q720)
+	h.m.Create(liveHBC, q720, "viewer")
 	h.started[0].fail(errors.New("チューナーなし"))
-	h.m.Create(liveHBC, q720)
+	h.m.Create(liveHBC, q720, "viewer")
 	if len(h.started) != 2 {
 		t.Fatal("失敗したパイプラインには相乗りせず作り直す")
 	}
@@ -141,8 +141,8 @@ func TestFailedPipelineIsRecreatedForNewViewer(t *testing.T) {
 
 func TestExpireRemovesIdleSessions(t *testing.T) {
 	h := newHarness()
-	idle := h.m.Create(liveHBC, q720)
-	active := h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q720)
+	idle := h.m.Create(liveHBC, q720, "viewer")
+	active := h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q720, "viewer")
 
 	h.now = h.now.Add(20 * time.Second)
 	_, _ = h.m.Heartbeat(active)
@@ -163,8 +163,8 @@ func TestExpireRemovesIdleSessions(t *testing.T) {
 
 func TestCloseStopsEverything(t *testing.T) {
 	h := newHarness()
-	h.m.Create(liveHBC, q720)
-	h.m.Create(media.Source{Kind: media.Recorded, VideoFileID: 1}, q720)
+	h.m.Create(liveHBC, q720, "viewer")
+	h.m.Create(media.Source{Kind: media.Recorded, VideoFileID: 1}, q720, "viewer")
 	h.m.Close()
 	for _, p := range h.started {
 		if !p.isStopped() {

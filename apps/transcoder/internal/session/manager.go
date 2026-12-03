@@ -56,6 +56,18 @@ type session struct {
 	id       string
 	entry    *pipelineEntry
 	lastSeen time.Time
+	// 視聴している人。Kagami の server が付ける名前で、transcoder は表示に使うだけ
+	viewer  string
+	source  media.Source
+	quality string
+}
+
+// Info は視聴中のセッションの情報。チューナーを誰が使っているかの表示に使う
+type Info struct {
+	Viewer  string       `json:"viewer"`
+	Source  media.Source `json:"source"`
+	Quality string       `json:"quality"`
+	Status  Status       `json:"status"`
 }
 
 type Manager struct {
@@ -83,7 +95,7 @@ func NewManager(start Starter, workDir string, timeout time.Duration, logger *sl
 }
 
 // Create はセッションを作る。共有できる変換がすでにあれば相乗りする
-func (m *Manager) Create(src media.Source, q media.Quality) string {
+func (m *Manager) Create(src media.Source, q media.Quality, viewer string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -105,7 +117,7 @@ func (m *Manager) Create(src media.Source, q media.Quality) string {
 		m.logger.Info("変換を開始しました", "key", key)
 	}
 	entry.viewers++
-	m.sessions[id] = &session{id: id, entry: entry, lastSeen: m.now()}
+	m.sessions[id] = &session{id: id, entry: entry, lastSeen: m.now(), viewer: viewer, source: src, quality: q.Name}
 	return id
 }
 
@@ -141,6 +153,17 @@ func (m *Manager) Delete(id string) error {
 	}
 	m.removeSessionLocked(s)
 	return nil
+}
+
+// List は今のセッションの一覧。ID は含めない（知っている人だけが操作できるようにする）
+func (m *Manager) List() []Info {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	infos := make([]Info, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		infos = append(infos, Info{Viewer: s.viewer, Source: s.source, Quality: s.quality, Status: stateOf(s.entry.pipeline).Status})
+	}
+	return infos
 }
 
 // Expire は heartbeat が途切れたセッションを終える。定期的に呼ぶ

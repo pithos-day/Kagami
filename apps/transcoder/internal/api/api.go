@@ -14,7 +14,8 @@ import (
 )
 
 type Sessions interface {
-	Create(src media.Source, q media.Quality) string
+	Create(src media.Source, q media.Quality, viewer string) string
+	List() []session.Info
 	Heartbeat(id string) (session.State, error)
 	Dir(id string) (string, error)
 	Delete(id string) error
@@ -30,6 +31,9 @@ type sessionResponse struct {
 	PlaylistURL string `json:"playlistUrl"`
 	session.State
 }
+
+// ViewerHeader は視聴者の名前。Kagami の server がログイン中のユーザー名を付ける
+const ViewerHeader = "X-Kagami-Viewer"
 
 // 配信してよいファイル名。パスの外を読ませないよう、ffmpeg が書く名前だけを通す
 var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts)$`)
@@ -59,9 +63,14 @@ func NewHandler(s Sessions, logger *slog.Logger) http.Handler {
 			writeError(w, http.StatusBadRequest, "画質が正しくありません: "+req.Quality)
 			return
 		}
-		id := s.Create(req.Source, q)
+		id := s.Create(req.Source, q, r.Header.Get(ViewerHeader))
 		state, _ := s.Heartbeat(id)
 		writeJSON(w, http.StatusCreated, sessionResponse{SessionID: id, PlaylistURL: playlistURL(id), State: state})
+	})
+
+	// 視聴中のセッションの一覧。server がチューナーの使用状況を表示するのに使う
+	mux.HandleFunc("GET /api/play/sessions", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.List())
 	})
 
 	// 状態の確認と延長を兼ねる。プレイヤーは定期的に呼び、error になったら理由を表示する
