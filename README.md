@@ -29,8 +29,10 @@ apps/transcoder/   トランスコードサーバー（未実装）
 git clone https://github.com/pithos-day/Kagami.git /data/kagami
 cd /data/kagami
 cp .env.example .env   # 接続先を環境に合わせて編集
-docker compose up -d
+docker compose up -d --build
 ```
+
+更新するときも同じく `git pull && docker compose up -d --build` で、web と proxy（Caddyfile）の変更が反映されます。
 
 ## 開発
 

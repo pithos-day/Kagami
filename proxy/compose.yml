@@ -1,6 +1,7 @@
 services:
   proxy:
-    image: caddy:2.10.2-alpine
+    build: .
+    image: kagami-proxy:local
     container_name: kagami-proxy
     # Mirakurun / EPGStation が host ネットワークで動いているので揃える
     network_mode: host
@@ -10,7 +11,6 @@ services:
       WEB_PORT: ${WEB_PORT:-8081}
       EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data:/data
       - ./config:/config
     restart: unless-stopped
