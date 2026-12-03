@@ -8,7 +8,8 @@
     "build": "pnpm -r build",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "knip": "knip"
   },
   "author": "pithos",
   "repository": {
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "husky": "^9.1.7",
+    "knip": "^6.50.0",
     "lint-staged": "^17.6.3"
   }
 }
