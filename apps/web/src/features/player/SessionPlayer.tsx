@@ -1,6 +1,6 @@
 import type { Ref } from 'react';
 import { HlsVideo } from './HlsVideo.tsx';
-import type { PlaybackSource } from './session.ts';
+import type { PlaybackSource, Signal } from './session.ts';
 import { usePlaybackSession } from './usePlaybackSession.ts';
 
 type Props = {
@@ -11,6 +11,12 @@ type Props = {
   captions?: boolean;
   /** 再生位置（録画の先頭からの秒） */
   onTimeUpdate?: (position: number) => void;
+  /** ライブの受信状況が届いたとき */
+  onSignal?: (signal: Signal) => void;
+  /** 音を消して再生する */
+  muted?: boolean;
+  /** 再生バーなどの操作部を出す */
+  controls?: boolean;
   /** プレイヤーの枠。全画面にするときに使う */
   ref?: Ref<HTMLDivElement>;
 };
@@ -22,9 +28,12 @@ export const SessionPlayer = ({
   quality,
   captions,
   onTimeUpdate,
+  onSignal,
+  muted,
+  controls,
   ref,
 }: Props) => {
-  const session = usePlaybackSession(source, sourceKey, quality);
+  const session = usePlaybackSession(source, sourceKey, quality, onSignal);
 
   return (
     <div className="player" ref={ref}>
@@ -33,6 +42,8 @@ export const SessionPlayer = ({
           src={session.playlistUrl}
           fromStart={source.kind === 'recorded'}
           captions={captions}
+          muted={muted}
+          controls={controls}
           onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />
       ) : (

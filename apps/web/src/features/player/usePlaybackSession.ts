@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { startSession } from './backend.ts';
-import type { PlaybackSource } from './session.ts';
+import type { PlaybackSource, Signal } from './session.ts';
 
 type State =
   | { status: 'starting' }
@@ -17,7 +17,11 @@ export const usePlaybackSession = (
   source: PlaybackSource,
   sourceKey: string,
   quality: string,
+  onSignal?: (signal: Signal) => void,
 ): State => {
+  // 最新のコールバックを使う（変わるたびにセッションを作り直さないように）
+  const onSignalRef = useRef(onSignal);
+  onSignalRef.current = onSignal;
   const [state, setState] = useState<State>({ status: 'starting' });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: source は sourceKey で比較する
@@ -32,6 +36,9 @@ export const usePlaybackSession = (
       signal: controller.signal,
       onFailure: (error) => {
         if (!controller.signal.aborted) setState({ status: 'error', error });
+      },
+      onSignal: (signal) => {
+        if (!controller.signal.aborted) onSignalRef.current?.(signal);
       },
     }).then(
       (session) => {

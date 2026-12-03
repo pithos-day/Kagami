@@ -983,22 +983,6 @@ a.chip.active {
   margin: 0 0.5rem 0 0;
 }
 
-.live > * + * {
-  margin-top: 1rem;
-}
-
-.live-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.live-info h1 {
-  font-size: 1.2rem;
-}
-
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;

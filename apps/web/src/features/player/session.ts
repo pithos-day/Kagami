@@ -14,6 +14,15 @@ export type PlaybackSource =
       audio: AudioTrack;
     };
 
+/** ライブの受信状況（直近 10 秒） */
+export type Signal = {
+  packets: number;
+  /** パケットの欠けとエラーの数 */
+  errors: number;
+  /** 最後にデータが届いてからの秒数 */
+  idleSeconds: number;
+};
+
 export type PlaybackSession = {
   /** hls.js か video 要素に渡す m3u8 の URL */
   playlistUrl: string;
@@ -29,6 +38,8 @@ export type StartSession = (options: {
   signal: AbortSignal;
   /** 再生中に止まったとき（録画に割り込まれた、サーバーが再起動したなど） */
   onFailure: (error: Error) => void;
+  /** ライブの受信状況が届いたとき（heartbeat ごと） */
+  onSignal?: (signal: Signal) => void;
 }) => Promise<PlaybackSession>;
 
 export const sleep = (ms: number, signal: AbortSignal) =>

@@ -8,10 +8,21 @@ type Props = {
   /** ARIB 字幕を描画する（undefined なら字幕の仕組み自体を読み込まない） */
   captions?: boolean;
   onTimeUpdate?: (currentTime: number) => void;
+  /** 音を消して再生する（音ありの自動再生はブラウザに止められる） */
+  muted?: boolean;
+  /** 再生バーなどの操作部を出す */
+  controls?: boolean;
 };
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
-export const HlsVideo = ({ src, fromStart = false, captions, onTimeUpdate }: Props) => {
+export const HlsVideo = ({
+  src,
+  fromStart = false,
+  captions,
+  onTimeUpdate,
+  muted = false,
+  controls = true,
+}: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
   const captionsRef = useRef<Captions>(undefined);
   const hasCaptions = captions !== undefined;
@@ -65,6 +76,11 @@ export const HlsVideo = ({ src, fromStart = false, captions, onTimeUpdate }: Pro
     };
   }, [src, fromStart, hasCaptions]);
 
+  // React は muted を属性に反映しないので、要素に直接設定する（再生前に効いている必要がある）
+  useEffect(() => {
+    if (ref.current) ref.current.muted = muted;
+  }, [muted]);
+
   // 表示の切り替えでは再生をやり直さない
   useEffect(() => {
     captionsVisibleRef.current = captionsVisible;
@@ -75,7 +91,8 @@ export const HlsVideo = ({ src, fromStart = false, captions, onTimeUpdate }: Pro
     <video
       ref={ref}
       className="player-video"
-      controls
+      controls={controls}
+      muted={muted}
       // 標準の全画面では字幕が消えるので、プレイヤーの枠ごと全画面にするボタンを別に置く（Chrome 系だけ効く）
       controlsList="nofullscreen"
       playsInline

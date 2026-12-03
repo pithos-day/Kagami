@@ -1,8 +1,14 @@
-import { type PlaybackSession, type StartSession, sleep, stopOnPageHide } from './session.ts';
+import {
+  type PlaybackSession,
+  type Signal,
+  type StartSession,
+  sleep,
+  stopOnPageHide,
+} from './session.ts';
 
 const BASE = '/api/play';
-/** transcoder は 30 秒 heartbeat が来ないとセッションを終えるので、余裕を持って送る */
-const HEARTBEAT_MS = 10 * 1000;
+/** transcoder は 30 秒 heartbeat が来ないとセッションを終える。受信状況の表示もこの間隔で更新する */
+const HEARTBEAT_MS = 5 * 1000;
 const READY_POLL_MS = 500;
 const READY_TIMEOUT_MS = 60 * 1000;
 
@@ -12,6 +18,7 @@ type SessionResponse = {
   status: 'starting' | 'ready' | 'error';
   error?: string;
   startPosition?: number;
+  signal?: Signal;
 };
 
 const request = async (path: string, init: RequestInit = {}): Promise<SessionResponse> => {
@@ -32,6 +39,7 @@ export const startTranscoderSession: StartSession = async ({
   quality,
   signal,
   onFailure,
+  onSignal,
 }) => {
   // 作成は中断しない。途中で止めると ID が分からず、時間切れまでチューナーを占有してしまう。
   // 中断されていたら、作成が終わってから下の待機ですぐに止める
@@ -65,6 +73,7 @@ export const startTranscoderSession: StartSession = async ({
     }
     if (state.status === 'error') throw new Error(state.error ?? '変換に失敗しました');
     session.startPosition = state.startPosition ?? 0;
+    if (state.signal) onSignal?.(state.signal);
   } catch (error) {
     await session.stop();
     throw error;
@@ -76,6 +85,8 @@ export const startTranscoderSession: StartSession = async ({
         if (state.status === 'error') {
           clearInterval(timer);
           onFailure(new Error(state.error ?? '変換が止まりました'));
+        } else if (state.signal) {
+          onSignal?.(state.signal);
         }
       },
       (error: unknown) => {
