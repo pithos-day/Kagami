@@ -40,3 +40,12 @@ pnpm dev
 ```
 
 `pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*` と `/socket.io/*` は、本番の proxy と同じように EPGStation へ転送されます。
+
+### EPGStation の API 型
+
+`apps/web/src/api/epgstation/openapi.json` は EPGStation の `/api/docs` を保存したものです。EPGStation を更新したら取り直して型を再生成します。
+
+```sh
+curl -o apps/web/src/api/epgstation/openapi.json "$EPGSTATION_URL/api/docs"
+pnpm --filter @kagami/web gen:epg
+```

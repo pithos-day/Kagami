@@ -3,3 +3,8 @@ packages:
 
 # packageManagerDependencies がある環境で pnpm run のたびに install が走るため無効化
 verifyDepsBeforeRun: false
+
+# openapi-typescript の peer は typescript ^5 だが、6 で生成できることを確認済み
+peerDependencyRules:
+  allowedVersions:
+    openapi-typescript>typescript: "6"

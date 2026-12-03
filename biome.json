@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/node_modules", "!**/dist"]
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!apps/web/src/api/epgstation/openapi.json",
+      "!apps/web/src/api/epgstation/schema.d.ts"
+    ]
   },
   "formatter": {
     "enabled": true,
