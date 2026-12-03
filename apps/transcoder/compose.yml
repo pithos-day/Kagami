@@ -1,0 +1,24 @@
+services:
+  transcoder:
+    build: .
+    image: kagami-transcoder:local
+    container_name: kagami-transcoder
+    network_mode: host
+    environment:
+      TZ: Asia/Tokyo
+      TRANSCODER_LISTEN: 127.0.0.1:${TRANSCODER_PORT:-8082}
+      TRANSCODER_HWACCEL: ${TRANSCODER_HWACCEL:-vaapi}
+      MIRAKURUN_URL: ${MIRAKURUN_URL:?MIRAKURUN_URL を .env に設定してください}
+      EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
+    # VAAPI を使わない環境（TRANSCODER_HWACCEL=software）では devices と group_add を消す
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - ${RENDER_GID:-video}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-file: "1"
+        max-size: 10m

@@ -1,0 +1,143 @@
+// Package api は /api/play/* の HTTP API。
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"regexp"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
+)
+
+type Sessions interface {
+	Create(src media.Source, q media.Quality) string
+	Heartbeat(id string) (session.State, error)
+	Dir(id string) (string, error)
+	Delete(id string) error
+}
+
+type createRequest struct {
+	Source  media.Source `json:"source"`
+	Quality string       `json:"quality"`
+}
+
+type sessionResponse struct {
+	SessionID   string `json:"sessionId"`
+	PlaylistURL string `json:"playlistUrl"`
+	session.State
+}
+
+// 配信してよいファイル名。パスの外を読ませないよう、ffmpeg が書く名前だけを通す
+var hlsFile = regexp.MustCompile(`^(index\.m3u8|init\.mp4|seg\d+\.m4s)$`)
+
+func NewHandler(s Sessions, logger *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/play/qualities", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"qualities": media.Qualities, "default": media.DefaultQuality})
+	})
+
+	mux.HandleFunc("POST /api/play/sessions", func(w http.ResponseWriter, r *http.Request) {
+		var req createRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "リクエストの形が正しくありません")
+			return
+		}
+		if err := req.Source.Validate(); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.Quality == "" {
+			req.Quality = media.DefaultQuality
+		}
+		q, ok := media.FindQuality(req.Quality)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "画質が正しくありません: "+req.Quality)
+			return
+		}
+		id := s.Create(req.Source, q)
+		state, _ := s.Heartbeat(id)
+		writeJSON(w, http.StatusCreated, sessionResponse{SessionID: id, PlaylistURL: playlistURL(id), State: state})
+	})
+
+	// 状態の確認と延長を兼ねる。プレイヤーは定期的に呼び、error になったら理由を表示する
+	mux.HandleFunc("POST /api/play/sessions/{id}/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		state, err := s.Heartbeat(id)
+		if err != nil {
+			writeNotFound(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, sessionResponse{SessionID: id, PlaylistURL: playlistURL(id), State: state})
+	})
+
+	mux.HandleFunc("DELETE /api/play/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Delete(r.PathValue("id")); err != nil {
+			writeNotFound(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("GET /api/play/sessions/{id}/hls/{file}", func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		if !hlsFile.MatchString(file) {
+			http.NotFound(w, r)
+			return
+		}
+		dir, err := s.Dir(r.PathValue("id"))
+		if err != nil {
+			writeNotFound(w, err)
+			return
+		}
+		// iOS のネイティブ再生は Content-Type を見るので明示する
+		switch filepath.Ext(file) {
+		case ".m3u8":
+			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			w.Header().Set("Cache-Control", "no-cache")
+		case ".mp4":
+			w.Header().Set("Content-Type", "video/mp4")
+		case ".m4s":
+			w.Header().Set("Content-Type", "video/iso.segment")
+		}
+		http.ServeFile(w, r, filepath.Join(dir, file))
+	})
+
+	return logRequests(mux, logger)
+}
+
+func playlistURL(id string) string {
+	return "/api/play/sessions/" + id + "/hls/" + media.PlaylistName
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeNotFound(w http.ResponseWriter, err error) {
+	if errors.Is(err, session.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeError(w, http.StatusInternalServerError, err.Error())
+}
+
+func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// セグメントの取得は数秒ごとに来るので記録しない
+		if r.Method != http.MethodGet {
+			logger.Debug("request", "method", r.Method, "path", r.URL.Path)
+		}
+		next.ServeHTTP(w, r)
+	})
+}

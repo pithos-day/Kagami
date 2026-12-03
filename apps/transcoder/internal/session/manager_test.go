@@ -1,0 +1,173 @@
+package session
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
+)
+
+type fakePipeline struct {
+	dir   string
+	ready chan struct{}
+	done  chan struct{}
+
+	mu      sync.Mutex
+	err     error
+	stopped bool
+}
+
+func newFake(dir string) *fakePipeline {
+	return &fakePipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{})}
+}
+
+func (f *fakePipeline) Dir() string            { return f.dir }
+func (f *fakePipeline) Ready() <-chan struct{} { return f.ready }
+func (f *fakePipeline) Done() <-chan struct{}  { return f.done }
+func (f *fakePipeline) Err() error             { f.mu.Lock(); defer f.mu.Unlock(); return f.err }
+func (f *fakePipeline) Stop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.stopped {
+		f.stopped = true
+		close(f.done)
+	}
+}
+func (f *fakePipeline) isStopped() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.stopped }
+func (f *fakePipeline) fail(err error) {
+	f.mu.Lock()
+	f.err = err
+	f.mu.Unlock()
+	f.Stop()
+}
+
+type harness struct {
+	m       *Manager
+	started []*fakePipeline
+	now     time.Time
+}
+
+func newHarness() *harness {
+	h := &harness{now: time.Unix(0, 0)}
+	h.m = NewManager(func(_ media.Source, _ media.Quality, dir string) Pipeline {
+		p := newFake(dir)
+		h.started = append(h.started, p)
+		return p
+	}, "/work", 30*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.m.now = func() time.Time { return h.now }
+	return h
+}
+
+// Stop はロックの外で非同期に呼ばれるので、少し待って確かめる
+func eventually(t *testing.T, cond func() bool) {
+	t.Helper()
+	for range 100 {
+		if cond() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("条件が満たされませんでした")
+}
+
+var (
+	q720    = media.Quality{Name: "720p"}
+	q480    = media.Quality{Name: "480p"}
+	liveHBC = media.Source{Kind: media.Live, ChannelID: 1}
+)
+
+func TestLiveIsSharedAndStopsWithLastViewer(t *testing.T) {
+	h := newHarness()
+	a := h.m.Create(liveHBC, q720)
+	b := h.m.Create(liveHBC, q720)
+	if len(h.started) != 1 {
+		t.Fatalf("同じ放送局と画質は 1 本を共有する: %d 本", len(h.started))
+	}
+	if da, _ := h.m.Dir(a); da != h.started[0].Dir() {
+		t.Fatal("共有したパイプラインの出力先を返す")
+	}
+
+	_ = h.m.Delete(a)
+	time.Sleep(5 * time.Millisecond)
+	if h.started[0].isStopped() {
+		t.Fatal("まだ視聴者がいるので止めない")
+	}
+	_ = h.m.Delete(b)
+	eventually(t, h.started[0].isStopped)
+}
+
+func TestDifferentQualityOrRecordedIsNotShared(t *testing.T) {
+	h := newHarness()
+	h.m.Create(liveHBC, q720)
+	h.m.Create(liveHBC, q480)
+	rec := media.Source{Kind: media.Recorded, VideoFileID: 1}
+	h.m.Create(rec, q720)
+	h.m.Create(rec, q720)
+	if len(h.started) != 4 {
+		t.Fatalf("画質違いと録画は共有しない: %d 本", len(h.started))
+	}
+}
+
+func TestStateFollowsPipeline(t *testing.T) {
+	h := newHarness()
+	id := h.m.Create(liveHBC, q720)
+	if s, _ := h.m.Heartbeat(id); s.Status != Starting {
+		t.Fatalf("最初は starting: %+v", s)
+	}
+	close(h.started[0].ready)
+	if s, _ := h.m.Heartbeat(id); s.Status != Ready {
+		t.Fatalf("準備ができたら ready: %+v", s)
+	}
+	h.started[0].fail(errors.New("割り込まれた"))
+	if s, _ := h.m.Heartbeat(id); s.Status != Failed || s.Error != "割り込まれた" {
+		t.Fatalf("失敗したら error と理由: %+v", s)
+	}
+}
+
+func TestFailedPipelineIsRecreatedForNewViewer(t *testing.T) {
+	h := newHarness()
+	h.m.Create(liveHBC, q720)
+	h.started[0].fail(errors.New("チューナーなし"))
+	h.m.Create(liveHBC, q720)
+	if len(h.started) != 2 {
+		t.Fatal("失敗したパイプラインには相乗りせず作り直す")
+	}
+}
+
+func TestExpireRemovesIdleSessions(t *testing.T) {
+	h := newHarness()
+	idle := h.m.Create(liveHBC, q720)
+	active := h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q720)
+
+	h.now = h.now.Add(20 * time.Second)
+	_, _ = h.m.Heartbeat(active)
+	h.now = h.now.Add(20 * time.Second)
+	h.m.Expire()
+
+	if _, err := h.m.Heartbeat(idle); !errors.Is(err, ErrNotFound) {
+		t.Fatal("heartbeat が途切れたセッションは消える")
+	}
+	if _, err := h.m.Heartbeat(active); err != nil {
+		t.Fatal("heartbeat を送っているセッションは残る")
+	}
+	eventually(t, h.started[0].isStopped)
+	if h.started[1].isStopped() {
+		t.Fatal("視聴中のパイプラインは止めない")
+	}
+}
+
+func TestCloseStopsEverything(t *testing.T) {
+	h := newHarness()
+	h.m.Create(liveHBC, q720)
+	h.m.Create(media.Source{Kind: media.Recorded, VideoFileID: 1}, q720)
+	h.m.Close()
+	for _, p := range h.started {
+		if !p.isStopped() {
+			t.Fatal("Close は止め終わるまで待つ")
+		}
+	}
+}

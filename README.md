@@ -10,18 +10,18 @@ compose.yml        全サービスを include するエントリーポイント
 .env.example       接続先などの環境設定
 proxy/             Caddy。web・EPGStation API・transcoder を同一オリジンにまとめる
 apps/web/          フロント（Vite + React）
-apps/transcoder/   トランスコードサーバー（未実装）
+apps/transcoder/   トランスコードサーバー（Go）。ライブと録画を HLS（fMP4）に変換する
 ```
 
 ## ルーティング
 
-| パス             | 転送先               |
-| ---------------- | -------------------- |
-| `/api/epg/*`     | EPGStation `/api/*`  |
-| `/streamfiles/*` | EPGStation（HLS）    |
-| `/socket.io/*`   | EPGStation           |
-| `/api/play/*`    | transcoder（未実装） |
-| `/*`             | web                  |
+| パス             | 転送先              |
+| ---------------- | ------------------- |
+| `/api/epg/*`     | EPGStation `/api/*` |
+| `/streamfiles/*` | EPGStation（HLS）   |
+| `/socket.io/*`   | EPGStation          |
+| `/api/play/*`    | transcoder          |
+| `/*`             | web                 |
 
 ## セットアップ
 
@@ -52,3 +52,16 @@ pnpm dev
 curl -o apps/web/src/api/epgstation/openapi.json "$EPGSTATION_URL/api/docs"
 pnpm --filter @kagami/web gen:epg
 ```
+
+### transcoder
+
+`apps/transcoder` は Go のモジュールです。チェックはルートの `pnpm check` から `go vet` と `go test` も流れます。
+
+```sh
+go -C apps/transcoder test ./...
+go -C apps/transcoder run .   # MIRAKURUN_URL / EPGSTATION_URL / TRANSCODER_HWACCEL=software などを環境変数で渡す
+```
+
+- ライブは Mirakurun から priority 0 で受信します。EPGStation の録画（既定 2）が優先され、録画が始まると視聴は止まります。
+- 同じ放送局・画質のライブは 1 本の変換を共有し、最後の視聴者がいなくなるとすぐにチューナーを返します。
+- 録画は EPGStation の `/api/videos/{id}` から読み、指定位置から変換します。

@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "pnpm --filter @kagami/web dev",
     "build": "pnpm -r build",
-    "lint": "biome check .",
-    "lint:fix": "biome check --write .",
+    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder)\"",
+    "lint:fix": "biome check --write . && gofmt -w apps/transcoder",
     "prepare": "husky",
     "knip": "knip",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./...",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test && go -C apps/transcoder test ./..."
   },
   "author": "pithos",
   "license": "MIT",
@@ -32,7 +32,8 @@
   },
   "packageManager": "pnpm@11.8.0",
   "lint-staged": {
-    "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css,html,svg,yaml,yml,md}": "biome check --write --no-errors-on-unmatched"
+    "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css,html,svg,yaml,yml,md}": "biome check --write --no-errors-on-unmatched",
+    "*.go": "gofmt -w"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

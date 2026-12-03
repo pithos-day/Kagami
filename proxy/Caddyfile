@@ -23,10 +23,10 @@
 		reverse_proxy {$EPGSTATION_URL}
 	}
 
-	# トランスコードサーバー（transcoder 追加時に有効化）
-	# handle_path /api/play/* {
-	# 	reverse_proxy 127.0.0.1:{$TRANSCODER_PORT}
-	# }
+	# トランスコードサーバー（パスはそのまま渡す）
+	handle /api/play/* {
+		reverse_proxy 127.0.0.1:{$TRANSCODER_PORT}
+	}
 
 	# フロント
 	handle {
