@@ -61,7 +61,7 @@ go -C apps/transcoder test ./...
 go -C apps/transcoder run .   # MIRAKURUN_URL / EPGSTATION_URL / TRANSCODER_HWACCEL=software などを環境変数で渡す
 ```
 
-- ライブは Mirakurun から priority 0 で受信し、[tsreadex](https://github.com/xtne6f/tsreadex) で PID と音声の構成を固定してから ffmpeg に渡します（番組の切り替わりで変換が止まらないようにするため）。
+- ライブは Mirakurun から priority 0 で受信し、[tsreadex](https://github.com/xtne6f/tsreadex) で PID と音声の構成を固定し、ARIB 字幕を ID3 timed metadata に変換してから ffmpeg に渡します。字幕を載せるため、ライブの HLS は TS セグメントです（録画は fMP4）。
 - EPGStation の録画（既定 2）が優先され、録画が始まると視聴は止まります。
 - 同じ放送局・画質のライブは 1 本の変換を共有し、最後の視聴者がいなくなるとすぐにチューナーを返します。
 - 録画は EPGStation の `/api/videos/{id}` から読み、指定位置から変換します。

@@ -21,6 +21,8 @@ func TestArgsVAAPILive(t *testing.T) {
 		"-g 60 -keyint_min 60",
 		"-hls_list_size 6",
 		"delete_segments",
+		"-map 0:d? ",
+		"-c:d copy -hls_segment_type mpegts -hls_segment_filename seg%06d.ts",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("引数に %q がない: %s", want, joined)
@@ -43,12 +45,12 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 	args := Encoder{HWAccel: "software"}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, "http://epg/api/videos/2")
 	joined := strings.Join(args, " ")
 
-	for _, want := range []string{"-ss 90.500", "-c:v libx264", "scale=854:480", "-hls_playlist_type event", "-hls_list_size 0"} {
+	for _, want := range []string{"-ss 90.500", "-c:v libx264", "scale=854:480", "-hls_playlist_type event", "-hls_list_size 0", "-hls_segment_type fmp4"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("引数に %q がない: %s", want, joined)
 		}
 	}
-	if strings.Contains(joined, "vaapi") || strings.Contains(joined, "-f mpegts") {
+	if strings.Contains(joined, "vaapi") || strings.Contains(joined, "-f mpegts") || strings.Contains(joined, "0:d") {
 		t.Errorf("ソフトウェアの録画に vaapi や -f mpegts は付けない: %s", joined)
 	}
 	if indexOf(args, "-ss") > indexOf(args, "-i") {

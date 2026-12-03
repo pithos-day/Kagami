@@ -110,6 +110,10 @@ func TestServeHLSFiles(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/vnd.apple.mpegurl" {
 		t.Fatalf("プレイリストを HLS の Content-Type で返す: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
+	_ = os.WriteFile(filepath.Join(f.dir, "seg000002.ts"), []byte("x"), 0o644)
+	if rec := do(h, "GET", "/api/play/sessions/abc/hls/seg000002.ts", ""); rec.Code != 200 || rec.Header().Get("Content-Type") != "video/mp2t" {
+		t.Fatalf("ライブの TS セグメントを返す: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
 	if rec := do(h, "GET", "/api/play/sessions/abc/hls/seg000001.m4s", ""); rec.Code != 200 {
 		t.Fatalf("セグメントを返す: %d", rec.Code)
 	}
