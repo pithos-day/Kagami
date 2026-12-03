@@ -20,7 +20,8 @@ export const router = createBrowserRouter([
       { path: 'guide', element: <GuidePage /> },
       // 検索は番組表に統合した
       { path: 'search', element: <Navigate to="/guide" replace /> },
-      { path: 'live', element: <LivePage /> },
+      // ライブはトップページに統合した。チャンネルを選んだ視聴画面（/live/:channelId）は残す
+      { path: 'live', element: <Navigate to="/" replace /> },
       { path: 'live/:channelId', element: <LivePage /> },
       { path: 'reserves', element: <ReservesPage /> },
       {
