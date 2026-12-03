@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 func main() {
@@ -46,6 +48,11 @@ func run(logger *slog.Logger) error {
 		TuneTimeout:       cfg.TuneTimeout,
 		Logger:            logger,
 	}
+	ts, err := timeshift.New(filepath.Join(cfg.WorkDir, "timeshift"), cfg.TimeshiftMaxBytes, rt.ProgramStart, logger)
+	if err != nil {
+		return err
+	}
+	rt.Timeshift = ts
 	sessions := session.NewManager(func(src media.Source, q media.Quality, dir string) session.Pipeline {
 		return rt.Start(src, q, dir)
 	}, cfg.WorkDir, cfg.SessionTimeout, logger)
@@ -54,6 +61,7 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go ts.Run(ctx)
 
 	go func() {
 		t := time.NewTicker(5 * time.Second)
@@ -70,7 +78,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           api.NewHandler(sessions, rt.Tuners, logger),
+		Handler:           api.NewHandler(sessions, rt.Tuners, ts, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)

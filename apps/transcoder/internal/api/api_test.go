@@ -48,6 +48,16 @@ func (f *fakeSessions) Dir(id string) (string, error) {
 	return f.dir, nil
 }
 
+func (f *fakeSessions) LiveKey(id string) (string, bool, error) {
+	if id == "live" {
+		return "live:1:720p:main", true, nil
+	}
+	if id != "abc" {
+		return "", false, session.ErrNotFound
+	}
+	return "", false, nil
+}
+
 func (f *fakeSessions) Delete(id string) error {
 	if id != "abc" {
 		return session.ErrNotFound
@@ -57,7 +67,7 @@ func (f *fakeSessions) Delete(id string) error {
 
 func setup(t *testing.T) (*fakeSessions, http.Handler) {
 	f := &fakeSessions{dir: t.TempDir()}
-	return f, NewHandler(f, func(context.Context) (media.Tuners, error) { return media.Tuners{Total: 1, Free: 1}, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return f, NewHandler(f, func(context.Context) (media.Tuners, error) { return media.Tuners{Total: 1, Free: 1}, nil }, fakeTimeshift{dir: f.dir}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func do(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -152,5 +162,40 @@ func TestQualities(t *testing.T) {
 	rec := do(h, "GET", "/api/play/qualities", "")
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"720p"`) {
 		t.Fatalf("画質の一覧を返す: %d %s", rec.Code, rec.Body)
+	}
+}
+
+type fakeTimeshift struct{ dir string }
+
+func (f fakeTimeshift) Playlist(key string) ([]byte, bool) {
+	return []byte("#EXTM3U\n# " + key + "\n"), true
+}
+
+func (f fakeTimeshift) SegmentPath(key, name string) (string, bool) {
+	if name != "7.ts" {
+		return "", false
+	}
+	return filepath.Join(f.dir, "archived.ts"), true
+}
+
+func TestLiveIsServedFromTimeshift(t *testing.T) {
+	f, h := setup(t)
+	if err := os.WriteFile(filepath.Join(f.dir, "archived.ts"), []byte("ts"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/play/sessions/live/hls/index.m3u8", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "live:1:720p:main") {
+		t.Fatalf("ライブのプレイリストはタイムシフトから: %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/play/sessions/live/hls/7.ts", nil))
+	if rec.Code != 200 || rec.Body.String() != "ts" {
+		t.Fatalf("セグメント: %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/play/sessions/live/hls/8.ts", nil))
+	if rec.Code != 404 {
+		t.Fatalf("消えたセグメントは 404: %d", rec.Code)
 	}
 }

@@ -198,3 +198,29 @@ func TestCloseStopsEverything(t *testing.T) {
 		}
 	}
 }
+
+func TestAmbientSharesPipelineWithViewer(t *testing.T) {
+	h := newHarness()
+	busy := true
+	h.m.SetTunerBusy(func() bool { return busy })
+	q, _ := media.FindQuality("720p")
+
+	// トップページで流している変換に、選んで見る人が相乗りする（準備を待たずに映る）
+	ambient := h.m.Create(media.Source{Kind: media.Live, ChannelID: 1, Ambient: true}, q, "")
+	viewer := h.m.Create(media.Source{Kind: media.Live, ChannelID: 1}, q, "a")
+	if len(h.started) != 1 {
+		t.Fatalf("同じチャンネルは 1 本の変換を共有する: %d 本", len(h.started))
+	}
+	if key, live, err := h.m.LiveKey(viewer); err != nil || !live || key != "live:1:720p:main" {
+		t.Fatalf("タイムシフトのキー: %q %v %v", key, live, err)
+	}
+
+	// 見ている人がいる変換は、別のチャンネルの視聴が来ても止めない
+	h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q, "b")
+	if _, err := h.m.Heartbeat(ambient); err != nil {
+		t.Fatal("見ている人がいる変換は止めない")
+	}
+	if h.started[0].isStopped() {
+		t.Fatal("変換は続ける")
+	}
+}

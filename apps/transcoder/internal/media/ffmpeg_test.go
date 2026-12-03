@@ -19,8 +19,8 @@ func TestArgsVAAPILive(t *testing.T) {
 		"scale_vaapi=w=1280:h=720",
 		"-c:v h264_vaapi",
 		"-g 60 -keyint_min 60",
-		"-hls_list_size 6",
-		"delete_segments",
+		"-hls_list_size 0",
+		"program_date_time",
 		"-map 0:d? ",
 		"-c:d copy -f hls",
 		"-hls_segment_type mpegts -hls_segment_filename seg%06d.ts",
@@ -81,7 +81,7 @@ func TestShareKey(t *testing.T) {
 	if k, ok := (Source{Kind: Live, ChannelID: 5}).ShareKey("720p"); !ok || k != "live:5:720p:main" {
 		t.Errorf("ライブは放送局と画質で共有する: %q %v", k, ok)
 	}
-	if k, _ := (Source{Kind: Live, ChannelID: 5, Ambient: true}).ShareKey("720p"); k != "ambient:live:5:720p:main" {
+	if k, _ := (Source{Kind: Live, ChannelID: 5, Ambient: true}).ShareKey("720p"); k != "live:5:720p:main" {
 		t.Fatalf("流しておく再生は視聴と共有しない: %q", k)
 	}
 	if _, ok := (Source{Kind: Recorded, VideoFileID: 5}).ShareKey("720p"); ok {

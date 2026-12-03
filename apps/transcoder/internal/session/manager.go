@@ -55,6 +55,8 @@ type pipelineEntry struct {
 	source   media.Source
 	pipeline Pipeline
 	viewers  int
+	// トップページで流しているだけでなく、選んで見ている人の数
+	watchers int
 }
 
 type session struct {
@@ -136,6 +138,9 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 		m.logger.Info("変換を開始しました", "key", key)
 	}
 	entry.viewers++
+	if !src.Ambient {
+		entry.watchers++
+	}
 	m.sessions[id] = &session{id: id, entry: entry, lastSeen: m.now(), viewer: viewer, source: src, quality: q.Name}
 	return id
 }
@@ -161,6 +166,17 @@ func (m *Manager) Dir(id string) (string, error) {
 		return "", ErrNotFound
 	}
 	return s.entry.pipeline.Dir(), nil
+}
+
+// LiveKey はライブのセッションなら、タイムシフトのキー（共有している変換のキー）を返す
+func (m *Manager) LiveKey(id string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return "", false, ErrNotFound
+	}
+	return s.entry.key, s.source.Kind == media.Live, nil
 }
 
 func (m *Manager) Delete(id string) error {
@@ -219,17 +235,20 @@ func (m *Manager) Close() {
 func (m *Manager) removeSessionLocked(s *session) {
 	delete(m.sessions, s.id)
 	s.entry.viewers--
+	if !s.source.Ambient {
+		s.entry.watchers--
+	}
 	// 最後の視聴者がいなくなったら、すぐに止めてチューナーを返す
 	if s.entry.viewers <= 0 {
 		m.removePipelineLocked(s.entry)
 	}
 }
 
-// stopAmbientLocked は channelID 以外のチャンネルで流しておく再生を止める（同じチャンネルならチューナーを共有できる）。
-// そのセッションも消すので、トップページは次の heartbeat で止まったことに気づく
+// stopAmbientLocked は channelID 以外のチャンネルで流しておくだけの変換を止める（同じチャンネルならチューナーを共有できる）。
+// 選んで見ている人がいる変換は止めない。そのセッションも消すので、トップページは次の heartbeat で止まったことに気づく
 func (m *Manager) stopAmbientLocked(channelID int64) {
 	for _, s := range m.sessions {
-		if src := s.entry.source; src.Ambient && src.ChannelID != channelID {
+		if s.source.Ambient && s.entry.watchers == 0 && s.entry.source.ChannelID != channelID {
 			m.logger.Info("視聴のためにトップページの再生を止めます", "key", s.entry.key)
 			m.removeSessionLocked(s)
 		}

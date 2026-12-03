@@ -66,10 +66,6 @@ func (s Source) Validate() error {
 func (s Source) ShareKey(quality string) (string, bool) {
 	if s.Kind == Live {
 		key := "live:" + strconv.FormatInt(s.ChannelID, 10) + ":" + quality + ":" + string(s.audio())
-		// 優先度が違うので、流しておく再生と視聴は共有しない（チューナーは Mirakurun が共有する）
-		if s.Ambient {
-			key = "ambient:" + key
-		}
 		return key, true
 	}
 	return "", false

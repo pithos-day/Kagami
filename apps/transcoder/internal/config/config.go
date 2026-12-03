@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,6 +28,8 @@ type Config struct {
 	SessionTimeout time.Duration
 	// 選局を待つ最大時間。チューナーが空かないと Mirakurun は応答を返さずに待たせる
 	TuneTimeout time.Duration
+	// ライブの見た区間を残す合計の上限（バイト）
+	TimeshiftMaxBytes int64
 }
 
 func Load() (Config, error) {
@@ -43,6 +46,11 @@ func Load() (Config, error) {
 		SessionTimeout:    30 * time.Second,
 		TuneTimeout:       15 * time.Second,
 	}
+	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "20"), 64)
+	if err != nil || gb < 0 {
+		return c, fmt.Errorf("TIMESHIFT_MAX_GB は 0 以上の数: %q", os.Getenv("TIMESHIFT_MAX_GB"))
+	}
+	c.TimeshiftMaxBytes = int64(gb * 1e9)
 	if c.HWAccel != "vaapi" && c.HWAccel != "software" {
 		return c, fmt.Errorf("TRANSCODER_HWACCEL は vaapi か software: %q", c.HWAccel)
 	}

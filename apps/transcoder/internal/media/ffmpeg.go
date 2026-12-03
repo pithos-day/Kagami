@@ -73,8 +73,9 @@ func (e Encoder) Args(src Source, q Quality) []string {
 		"-hls_segment_filename", "seg%06d.ts",
 	)
 	if src.Kind == Live {
-		// ライブは直近だけを残す
-		args = append(args, "-hls_list_size", "6", "-hls_flags", "delete_segments+independent_segments")
+		// ライブはセグメントを消さずに書き続け、timeshift が取り込んで巻き戻せるように残す。
+		// 時刻（PROGRAM-DATE-TIME）を付けて、どの放送時刻のセグメントかを分かるようにする
+		args = append(args, "-hls_list_size", "0", "-hls_flags", "independent_segments+program_date_time")
 	} else {
 		// 録画は変換済みの範囲を全部残して、その範囲ならシークできるようにする
 		args = append(args, "-hls_list_size", "0", "-hls_playlist_type", "event", "-hls_flags", "independent_segments")

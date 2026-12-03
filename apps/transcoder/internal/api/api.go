@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
@@ -19,8 +20,19 @@ type Sessions interface {
 	List() []session.Info
 	Heartbeat(id string) (session.State, error)
 	Dir(id string) (string, error)
+	// LiveKey はライブのセッションなら、タイムシフトのキーを返す
+	LiveKey(id string) (string, bool, error)
 	Delete(id string) error
 }
+
+// Timeshift はライブの、見た区間を残したプレイリストとセグメント
+type Timeshift interface {
+	Playlist(key string) ([]byte, bool)
+	SegmentPath(key, name string) (string, bool)
+}
+
+// playlistWait はライブのプレイリストができるまで待つ時間（変換の準備ができた直後は、まだ取り込まれていないことがある）
+const playlistWait = 3 * time.Second
 
 type createRequest struct {
 	Source  media.Source `json:"source"`
@@ -37,12 +49,12 @@ type sessionResponse struct {
 const ViewerHeader = "X-Kagami-Viewer"
 
 // 配信してよいファイル名。パスの外を読ませないよう、ffmpeg が書く名前だけを通す
-var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts)$`)
+var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts|\d+\.ts)$`)
 
 // TunersFunc は Mirakurun のチューナーの状態を返す
 type TunersFunc func(ctx context.Context) (media.Tuners, error)
 
-func NewHandler(s Sessions, tuners TunersFunc, logger *slog.Logger) http.Handler {
+func NewHandler(s Sessions, tuners TunersFunc, ts Timeshift, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
 	// Docker のヘルスチェック用。Mirakurun に届かなければ変換できないので unhealthy にする
@@ -121,7 +133,15 @@ func NewHandler(s Sessions, tuners TunersFunc, logger *slog.Logger) http.Handler
 			http.NotFound(w, r)
 			return
 		}
-		dir, err := s.Dir(r.PathValue("id"))
+		id := r.PathValue("id")
+		if key, live, err := s.LiveKey(id); err != nil {
+			writeNotFound(w, err)
+			return
+		} else if live && ts != nil {
+			serveTimeshift(w, r, ts, key, file)
+			return
+		}
+		dir, err := s.Dir(id)
 		if err != nil {
 			writeNotFound(w, err)
 			return
@@ -138,6 +158,35 @@ func NewHandler(s Sessions, tuners TunersFunc, logger *slog.Logger) http.Handler
 	})
 
 	return logRequests(mux, logger)
+}
+
+// serveTimeshift はライブを、見た区間を残したアーカイブから配る
+func serveTimeshift(w http.ResponseWriter, r *http.Request, ts Timeshift, key, file string) {
+	if file == media.PlaylistName {
+		deadline := time.Now().Add(playlistWait)
+		for {
+			if b, ok := ts.Playlist(key); ok {
+				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+				w.Header().Set("Cache-Control", "no-cache")
+				_, _ = w.Write(b)
+				return
+			}
+			if time.Now().After(deadline) || r.Context().Err() != nil {
+				http.NotFound(w, r)
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	path, ok := ts.SegmentPath(key, file)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp2t")
+	// セグメントの中身は変わらない
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	http.ServeFile(w, r, path)
 }
 
 func playlistURL(id string) string {
