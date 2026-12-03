@@ -15,13 +15,12 @@ apps/transcoder/   トランスコードサーバー（Go）。ライブと録�
 
 ## ルーティング
 
-| パス             | 転送先              |
-| ---------------- | ------------------- |
-| `/api/epg/*`     | EPGStation `/api/*` |
-| `/streamfiles/*` | EPGStation（HLS）   |
-| `/socket.io/*`   | EPGStation          |
-| `/api/play/*`    | transcoder          |
-| `/*`             | web                 |
+| パス           | 転送先              |
+| -------------- | ------------------- |
+| `/api/epg/*`   | EPGStation `/api/*` |
+| `/socket.io/*` | EPGStation          |
+| `/api/play/*`  | transcoder          |
+| `/*`           | web                 |
 
 ## セットアップ
 
@@ -42,7 +41,7 @@ cp .env.example .env   # EPGSTATION_URL と PLAY_DEV_URL を開発マシンか�
 pnpm dev
 ```
 
-`pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*`・`/streamfiles/*`・`/socket.io/*` は EPGStation へ、`/api/play/*` は `PLAY_DEV_URL`（既定はローカルの transcoder）へ転送されます。
+`pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*`・`/socket.io/*` は EPGStation へ、`/api/play/*` は `PLAY_DEV_URL`（既定はローカルの transcoder）へ転送されます。
 
 ### EPGStation の API 型
 

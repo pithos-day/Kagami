@@ -23,10 +23,6 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/epg/, '/api'),
         },
-        '/streamfiles': {
-          target: epgstation,
-          changeOrigin: true,
-        },
         '/api/play': {
           target: play,
           changeOrigin: true,

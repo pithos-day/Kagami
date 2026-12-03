@@ -10,7 +10,7 @@ export const LivePage = () => {
   const params = useParams();
   const channels = useChannels();
   const broadcasting = useBroadcasting();
-  const qualities = useQualities('live');
+  const qualities = useQualities();
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
 

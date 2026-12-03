@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { epg, type ReserveLists, type StreamConfig } from './client';
+import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
 
 type RuleOption = components['schemas']['AddRuleOption'];
@@ -300,15 +300,6 @@ export const useDeleteRecorded = () => {
     },
     onSettled: invalidate,
   });
-};
-
-/** HLS の画質の一覧。添字がそのまま API の mode になる */
-export const useHlsModes = (kind: 'live' | 'recorded') => {
-  const config = useConfig();
-  const stream = config.data?.streamConfig as StreamConfig | undefined;
-  const modes =
-    kind === 'live' ? (stream?.live?.ts?.hls ?? stream?.live?.hls) : stream?.recorded?.ts?.hls;
-  return modes ?? [];
 };
 
 export const useBroadcasting = () =>

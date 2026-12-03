@@ -1,6 +1,5 @@
 /**
  * 再生セッション。画面はこのインターフェイスだけを使い、どのサーバーが変換するかを知らない。
- * 通常は自作の transcoder を使い、URL に ?player=epgstation を付けたときだけ EPGStation のストリーミングを使う。
  */
 export type PlaybackSource =
   | { kind: 'live'; channelId: number }

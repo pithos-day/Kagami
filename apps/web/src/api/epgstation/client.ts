@@ -14,14 +14,3 @@ export type ReserveLists = Record<'normal' | 'conflicts' | 'skips' | 'overlaps',
 
 /** proxy（本番は Caddy、開発は Vite）が /api/epg/* を EPGStation の /api/* に転送する */
 export const epg = createClient<paths>({ baseUrl: '/api/epg' });
-
-type StreamNames = { hls?: string[] };
-
-/**
- * GET /config の streamConfig の実際の形。
- * 仕様では live 直下に形式が並ぶが、EPGStation 2.10.0 は live.ts の下に返す。
- */
-export type StreamConfig = {
-  live?: { ts?: StreamNames } & StreamNames;
-  recorded?: { ts?: StreamNames; encoded?: StreamNames };
-};

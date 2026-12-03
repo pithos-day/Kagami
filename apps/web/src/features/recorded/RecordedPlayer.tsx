@@ -37,7 +37,7 @@ export const RecordedPlayer = ({ file }: { file: VideoFile }) =>
  * 下のスライダーで位置を選んだら、その位置から変換し直す。
  */
 const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
-  const qualities = useQualities('recorded');
+  const qualities = useQualities();
   const duration = useVideoDuration(videoFileId);
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
