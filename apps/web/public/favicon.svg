@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><title>Kagami</title><circle cx="16" cy="16" r="13" fill="#4f6d8f"/><circle cx="16" cy="16" r="8" fill="#dbe6f2"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Kagami</title>
+  <style>
+    .c { fill: #1f2937; }
+    @media (prefers-color-scheme: dark) { .c { fill: #e5e7eb; } }
+  </style>
+  <!-- 四角形の上部（上の角だけ丸め） -->
+  <path class="c" d="M4 8a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4v8H4z"/>
+  <!-- 霧の線（下に行くほど短く・薄く） -->
+  <rect class="c" x="4"  y="18" width="24" height="3" rx="1.5"/>
+  <rect class="c" x="4"  y="23" width="18" height="2" rx="1" opacity="0.8"/>
+  <rect class="c" x="10" y="27" width="18" height="2" rx="1" opacity="0.55"/>
+</svg>

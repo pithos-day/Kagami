@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
+import { AppIcon } from './AppIcon.tsx';
 import { UserAvatar } from './UserAvatar.tsx';
 
 export const Layout = () => (
@@ -20,7 +21,10 @@ const AppShell = () => {
   return (
     <div className="app">
       <header className="app-header">
-        <span className="app-title">Kagami</span>
+        <span className="app-title flex items-center gap-2">
+          <AppIcon className="size-6 text-primary" />
+          Kagami
+        </span>
         <nav className="app-nav">
           <NavLink to="/" end className={({ isActive }) => (isActive || watching ? 'active' : '')}>
             ホーム
