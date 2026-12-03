@@ -49,26 +49,23 @@ export const LivePage = () => {
           />
         )}
 
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            {channel && (
-              <ChannelLogo
-                channelId={channel.id}
-                name={channel.name}
-                hasLogo={channel.hasLogoData}
-              />
-            )}
-            <div className="min-w-0">
-              <p className="text-sm text-muted-foreground">
-                {channel?.name}
-                {program && `　${formatRange(program.startAt, program.endAt)}`}
-              </p>
-              <h1 className="flex items-center gap-2 text-xl font-bold">
-                <span>{program?.name ?? ''}</span>
-                <SignalBars signal={signal?.key === sourceKey ? signal.value : undefined} />
-              </h1>
-            </div>
+        {/* 番組名の長さで操作の位置が変わらないよう、番組の情報と操作は別の行に置く */}
+        <div className="flex items-start gap-3">
+          {channel && (
+            <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-muted-foreground">
+              {channel?.name}
+              {program && `　${formatRange(program.startAt, program.endAt)}`}
+            </p>
+            <h1 className="text-xl font-bold">{program?.name ?? ''}</h1>
           </div>
+          <div className="shrink-0 pt-1">
+            <SignalBars signal={signal?.key === sourceKey ? signal.value : undefined} />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
           <div className="inline-fields">
             <CaptionsToggle checked={captions} onChange={setCaptions} />
             <AudioSelect value={audio} onChange={setAudio} />

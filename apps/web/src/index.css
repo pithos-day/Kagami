@@ -211,6 +211,8 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    /* 内容の長さでスクロールバーが出たり消えたりしても、横の位置がずれないようにする */
+    scrollbar-gutter: stable;
   }
 
   /* 番組表 */
