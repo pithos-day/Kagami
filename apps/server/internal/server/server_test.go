@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,6 +24,7 @@ type env struct {
 	store      *store.Store
 	epgPaths   []string
 	viewerSeen string
+	memberID   string
 }
 
 func newEnv(t *testing.T) *env {
@@ -40,7 +44,7 @@ func newEnv(t *testing.T) *env {
 	}))
 	transcoder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" && r.URL.Path == "/api/play/sessions" {
-			io.WriteString(w, `[{"viewer":"`+url.QueryEscape("家族")+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}}]`)
+			io.WriteString(w, `[{"viewer":"`+e.memberID+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}}]`)
 			return
 		}
 		e.viewerSeen = r.Header.Get(viewerHeader)
@@ -57,7 +61,7 @@ func newEnv(t *testing.T) *env {
 	e.store = s
 	epgURL, _ := url.Parse(epg.URL)
 	trURL, _ := url.Parse(transcoder.URL)
-	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, Logger: slog.New(slog.DiscardHandler)}, s))
+	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.DiscardHandler)}, s))
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -144,6 +148,11 @@ func TestReserveOwnerAndViewer(t *testing.T) {
 	e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
 	e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`)
 	member := e.login("家族", "password1")
+	for _, u := range e.store.Users() {
+		if u.Name == "家族" {
+			e.memberID = u.ID
+		}
+	}
 
 	if code, body := e.do(member, "POST", "/api/epg/reserves", `{"programId":1}`); code != 201 || body != `{"reserveId":42}` {
 		t.Fatalf("予約の応答はそのまま返す: %d %s", code, body)
@@ -151,7 +160,7 @@ func TestReserveOwnerAndViewer(t *testing.T) {
 	_, body := e.do(admin, "GET", "/api/kagami/owners", "")
 	var owners store.Owners
 	_ = json.Unmarshal([]byte(body), &owners)
-	if owners.Reserves["42"] != "家族" {
+	if owners.Reserves["42"] != e.memberID {
 		t.Fatalf("予約した人を記録する: %s", body)
 	}
 
@@ -163,15 +172,15 @@ func TestReserveOwnerAndViewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if name, _ := url.QueryUnescape(e.viewerSeen); name != "家族" {
-		t.Fatalf("transcoder には本人の名前を渡す: %q", e.viewerSeen)
+	if e.viewerSeen != e.memberID {
+		t.Fatalf("transcoder には本人の ID を渡す: %q", e.viewerSeen)
 	}
 	if code, _ := e.do(member, "GET", "/api/play/sessions", ""); code != 404 {
 		t.Fatalf("セッションの一覧は外に出さない: %d", code)
 	}
 
 	code, body := e.do(member, "GET", "/api/kagami/tuner", "")
-	if code != 200 || !strings.Contains(body, `"viewers":[{"name":"家族","channelId":5}]`) || !strings.Contains(body, `"recordings":[{"name":"ニュース","channelId":7,"endAt":1}]`) {
+	if code != 200 || !strings.Contains(body, `"viewers":[{"userId":"`+e.memberID+`","channelId":5}]`) || !strings.Contains(body, `"recordings":[{"name":"ニュース","channelId":7,"endAt":1}]`) {
 		t.Fatalf("ライブの視聴者と録画中の番組: %d %s", code, body)
 	}
 }
@@ -190,4 +199,79 @@ func TestCrossOriginWrite(t *testing.T) {
 	if res.StatusCode != 403 {
 		t.Fatalf("別のサイトからの書き込みは断る: %d", res.StatusCode)
 	}
+}
+
+func pngBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestProfileAndAvatar(t *testing.T) {
+	e := newEnv(t)
+	admin := e.client()
+	e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
+	e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`)
+	member := e.login("家族", "password1")
+
+	if code, body := e.do(member, "PUT", "/api/auth/profile", `{"displayName":"おかあさん"}`); code != 200 || !strings.Contains(body, `"displayName":"おかあさん"`) {
+		t.Fatalf("表示名を変える: %d %s", code, body)
+	}
+
+	put := func(body []byte) (int, string) {
+		req, _ := http.NewRequest("PUT", e.srv.URL+"/api/auth/avatar", bytes.NewReader(body))
+		res, err := member.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, _ := put([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)); code != 400 {
+		t.Fatalf("SVG は受け付けない: %d", code)
+	}
+	if code, _ := put(pngBytes(t, 2000, 10)); code != 400 {
+		t.Fatalf("大きすぎる画像は断る: %d", code)
+	}
+	code, body := put(pngBytes(t, 256, 256))
+	if code != 200 || strings.Contains(body, `"avatarVersion":0`) {
+		t.Fatalf("PNG は保存する: %d %s", code, body)
+	}
+
+	// ほかのユーザーからも表示名とアイコンが見える（ログイン名は見せない）
+	code, body = e.do(admin, "GET", "/api/kagami/people", "")
+	if code != 200 || !strings.Contains(body, `"displayName":"おかあさん"`) || strings.Contains(body, "家族") {
+		t.Fatalf("people: %d %s", code, body)
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/kagami/avatars/"+userID(t, e, "家族"), nil)
+	res, err := admin.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("アイコンを返す: %d %v", res.StatusCode, res.Header)
+	}
+
+	if code, body := e.do(member, "DELETE", "/api/auth/avatar", ""); code != 200 || !strings.Contains(body, `"avatarVersion":0`) {
+		t.Fatalf("アイコンを消す: %d %s", code, body)
+	}
+	if code, _ := e.do(admin, "GET", "/api/kagami/avatars/"+userID(t, e, "家族"), ""); code != 404 {
+		t.Fatalf("消したアイコンは 404: %d", code)
+	}
+}
+
+func userID(t *testing.T, e *env, name string) string {
+	t.Helper()
+	for _, u := range e.store.Users() {
+		if u.Name == name {
+			return u.ID
+		}
+	}
+	t.Fatalf("%s がいない", name)
+	return ""
 }

@@ -6,6 +6,7 @@ import {
   useUnskipReserve,
 } from '../../api/epgstation/queries.ts';
 import { reserveOwner, useOwners } from '../../api/kagami/auth.ts';
+import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatRange } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 
@@ -53,7 +54,7 @@ export const ReservesPage = () => {
                 <p className="list-title">{reserve.name}</p>
                 <p className="list-meta">
                   {reserve.ruleId !== undefined ? 'ルールで予約' : '予約'}：
-                  {reserveOwner(owners.data, reserve) ?? '不明'}
+                  <PersonLabel userId={reserveOwner(owners.data, reserve)} />
                 </p>
               </div>
               {!isAdmin ? null : reserve.isSkip ? (

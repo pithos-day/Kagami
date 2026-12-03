@@ -62,7 +62,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,
-		Handler:           server.New(server.Config{EPGStationURL: epg, TranscoderURL: transcoder, Logger: logger}, s),
+		Handler:           server.New(server.Config{EPGStationURL: epg, TranscoderURL: transcoder, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), Logger: logger}, s),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

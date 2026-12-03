@@ -112,7 +112,32 @@ func TestOwners(t *testing.T) {
 	_ = s.SetRuleOwner(3, m.ID)
 	_ = s.DeleteUser(m.ID)
 	o := s.Owners()
-	if o.Reserves["10"] != "pithos" || o.Reserves["11"] != "" || o.Rules["3"] != "" {
-		t.Fatalf("作成者の名前（削除済みは空）: %+v", o)
+	if o.Reserves["10"] != u.ID || o.Reserves["11"] != "" || o.Rules["3"] != "" {
+		t.Fatalf("作成者の ID（削除済みは空）: %+v", o)
+	}
+}
+
+func TestProfile(t *testing.T) {
+	s, path := open(t)
+	u, _ := s.Setup("pithos", "password1")
+	if u.Shown() != "pithos" {
+		t.Fatal("表示名がなければログイン名を出す")
+	}
+	if err := s.SetDisplayName(u.ID, "  ぴとす  "); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDisplayName(u.ID, "改\n行"); !errors.Is(err, ErrInvalidDisplayName) {
+		t.Fatalf("改行は使えない: %v", err)
+	}
+	if err := s.SetAvatar(u.ID, &Avatar{ContentType: "image/png", Version: 5}); err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := Open(path)
+	got, ok := s2.User(u.ID)
+	if !ok || got.Shown() != "ぴとす" || got.Avatar == nil || got.Avatar.Version != 5 {
+		t.Fatalf("表示名とアイコンを保存する: %+v", got)
+	}
+	if _, err := s2.Authenticate("pithos", "password1"); err != nil {
+		t.Fatal("ログインはログイン名のまま")
 	}
 }

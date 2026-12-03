@@ -7,6 +7,7 @@ import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
 import { ruleKeyword } from '../lib/programName.ts';
 import { formatRange } from '../lib/time.ts';
+import { PersonLabel } from './PersonLabel.tsx';
 
 type Props = {
   program: Program;
@@ -20,7 +21,9 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const ref = useRef<HTMLDialogElement>(null);
   const isAdmin = useIsAdmin();
   const owners = useOwners();
-  const owner = mark && reserveOwner(owners.data, { id: mark.reserveId, ruleId: mark.ruleId });
+  const owner = mark
+    ? reserveOwner(owners.data, { id: mark.reserveId, ruleId: mark.ruleId })
+    : undefined;
   const addReserve = useAddReserve();
   const deleteReserve = useDeleteReserve();
   const unskipReserve = useUnskipReserve();
@@ -45,7 +48,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       {mark && mark.state !== 'skip' && (
         <p className="program-dialog-meta">
           {mark.ruleId !== undefined ? 'ルールで予約' : '予約'}：
-          {owner ?? '不明（Kagami 以外で予約）'}
+          <PersonLabel userId={owner} unknownLabel="不明（Kagami 以外で予約）" />
         </p>
       )}
       {program.description && <p>{program.description}</p>}

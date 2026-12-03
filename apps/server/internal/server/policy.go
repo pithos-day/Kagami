@@ -24,6 +24,7 @@ const id = `/\d+`
 var epgRules = []epgRule{
 	// 見る
 	rule(http.MethodGet, `/channels`, store.Member),
+	rule(http.MethodGet, `/channels`+id+`/logo`, store.Member),
 	rule(http.MethodGet, `/config`, store.Member),
 	rule(http.MethodGet, `/schedules`, store.Member),
 	rule(http.MethodGet, `/schedules/broadcasting`, store.Member),

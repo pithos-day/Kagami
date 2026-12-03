@@ -27,11 +27,29 @@ const (
 )
 
 type User struct {
-	ID           string    `json:"id"`
+	ID string `json:"id"`
+	// Name はログインに使う名前。DisplayName は画面に出す名前で、空なら Name を出す
 	Name         string    `json:"name"`
+	DisplayName  string    `json:"displayName,omitempty"`
 	Role         Role      `json:"role"`
 	PasswordHash string    `json:"passwordHash"`
 	CreatedAt    time.Time `json:"createdAt"`
+	// Avatar はアップロードしたアイコンの形式と更新時刻。未設定なら空
+	Avatar *Avatar `json:"avatar,omitempty"`
+}
+
+type Avatar struct {
+	ContentType string `json:"contentType"`
+	// Version は更新時刻（ミリ秒）。URL に付けてブラウザのキャッシュを切り替える
+	Version int64 `json:"version"`
+}
+
+// Shown は画面に出す名前
+func (u User) Shown() string {
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return u.Name
 }
 
 type session struct {
@@ -49,13 +67,14 @@ type data struct {
 }
 
 var (
-	ErrNotFound      = errors.New("ユーザーが見つかりません")
-	ErrNameTaken     = errors.New("その名前はすでに使われています")
-	ErrInvalidName   = errors.New("名前は 1〜32 文字で、空白や記号の / は使えません")
-	ErrShortPassword = errors.New("パスワードは 8 文字以上にしてください")
-	ErrLastAdmin     = errors.New("管理者がいなくなるので、この操作はできません")
-	ErrWrongPassword = errors.New("ユーザー名かパスワードが違います")
-	ErrAlreadySetup  = errors.New("初期設定は済んでいます")
+	ErrNotFound           = errors.New("ユーザーが見つかりません")
+	ErrNameTaken          = errors.New("その名前はすでに使われています")
+	ErrInvalidName        = errors.New("名前は 1〜32 文字で、空白や記号の / は使えません")
+	ErrShortPassword      = errors.New("パスワードは 8 文字以上にしてください")
+	ErrLastAdmin          = errors.New("管理者がいなくなるので、この操作はできません")
+	ErrWrongPassword      = errors.New("ユーザー名かパスワードが違います")
+	ErrAlreadySetup       = errors.New("初期設定は済んでいます")
+	ErrInvalidDisplayName = errors.New("表示名は 32 文字までで、改行は使えません")
 )
 
 type Store struct {
@@ -247,6 +266,44 @@ func (s *Store) adminCountLocked() int {
 	return n
 }
 
+// SetDisplayName は表示名を変える。空にするとログイン名を出す
+func (s *Store) SetDisplayName(id, displayName string) error {
+	displayName = strings.TrimSpace(displayName)
+	if utf8.RuneCountInString(displayName) > 32 || strings.ContainsAny(displayName, "\t\n\r") {
+		return ErrInvalidDisplayName
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.findLocked(id)
+	if u == nil {
+		return ErrNotFound
+	}
+	u.DisplayName = displayName
+	return s.saveLocked()
+}
+
+// SetAvatar はアイコンの形式を記録する（画像は呼び出し側が保存する）。nil で未設定に戻す
+func (s *Store) SetAvatar(id string, avatar *Avatar) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.findLocked(id)
+	if u == nil {
+		return ErrNotFound
+	}
+	u.Avatar = avatar
+	return s.saveLocked()
+}
+
+func (s *Store) User(id string) (User, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.findLocked(id)
+	if u == nil {
+		return User{}, false
+	}
+	return *u, true
+}
+
 func (s *Store) SetRole(id string, role Role) error {
 	if role != Admin && role != Member {
 		return fmt.Errorf("権限が正しくありません: %q", role)
@@ -339,7 +396,7 @@ func (s *Store) SetRuleOwner(ruleID int64, userID string) error {
 	return s.saveLocked()
 }
 
-// Owners は予約とルールの作成者の名前。削除されたユーザーは空文字にする
+// Owners は予約とルールを作ったユーザーの ID。削除されたユーザーは空文字にする
 type Owners struct {
 	Reserves map[string]string `json:"reserves"`
 	Rules    map[string]string `json:"rules"`
@@ -348,16 +405,15 @@ type Owners struct {
 func (s *Store) Owners() Owners {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	names := func(owners map[string]string) map[string]string {
+	ids := func(owners map[string]string) map[string]string {
 		out := make(map[string]string, len(owners))
 		for id, userID := range owners {
-			name := ""
-			if u := s.findLocked(userID); u != nil {
-				name = u.Name
+			if s.findLocked(userID) == nil {
+				userID = ""
 			}
-			out[id] = name
+			out[id] = userID
 		}
 		return out
 	}
-	return Owners{Reserves: names(s.d.ReserveOwners), Rules: names(s.d.RuleOwners)}
+	return Owners{Reserves: ids(s.d.ReserveOwners), Rules: ids(s.d.RuleOwners)}
 }

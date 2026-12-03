@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useChannels } from '../../api/epgstation/queries.ts';
 import { useTunerStatus } from '../../api/kagami/auth.ts';
+import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatTime } from '../../lib/time.ts';
 
 /** チューナーを今だれが使っているか。チューナーは 1 本なので、別のチャンネルは見られない理由が分かるようにする */
@@ -16,9 +17,9 @@ export const TunerStatus = () => {
   // 同じチャンネルの視聴者はまとめる（同じ人が複数の端末で見ていれば 1 回だけ）
   const viewersByChannel = new Map<number, Set<string>>();
   for (const v of status.data.viewers) {
-    const names = viewersByChannel.get(v.channelId) ?? new Set<string>();
-    names.add(v.name || '不明');
-    viewersByChannel.set(v.channelId, names);
+    const ids = viewersByChannel.get(v.channelId) ?? new Set<string>();
+    ids.add(v.userId);
+    viewersByChannel.set(v.channelId, ids);
   }
   const name = (id: number) => channelNames.get(id) ?? String(id);
 
@@ -33,10 +34,13 @@ export const TunerStatus = () => {
           {name(r.channelId)}「{r.name}」{formatTime(r.endAt)} まで
         </li>
       ))}
-      {[...viewersByChannel].map(([channelId, names]) => (
+      {[...viewersByChannel].map(([channelId, ids]) => (
         <li key={`view-${channelId}`}>
           <span className="badge badge-reserved">視聴中</span>
-          {[...names].join('、')} が {name(channelId)} を視聴中
+          {[...ids].map((id) => (
+            <PersonLabel key={id} userId={id} />
+          ))}{' '}
+          が {name(channelId)} を視聴中
         </li>
       ))}
     </ul>

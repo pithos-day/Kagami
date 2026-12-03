@@ -4,11 +4,24 @@ import { queryClient } from '../../queryClient.ts';
 /** Kagami の server の API（ログイン・ユーザー・予約者・チューナーの使用状況） */
 
 export type Role = 'admin' | 'user';
-export type User = { id: string; name: string; role: Role; createdAt: string };
+export type User = {
+  id: string;
+  /** ログインに使う名前 */
+  name: string;
+  /** 画面に出す名前（未設定ならログイン名） */
+  displayName: string;
+  /** アイコンの更新時刻。0 ならアイコン未設定 */
+  avatarVersion: number;
+  role: Role;
+  createdAt: string;
+};
+/** ほかのユーザーにも見える情報 */
+export type Person = Pick<User, 'id' | 'displayName' | 'avatarVersion'>;
 type AuthStatus = { setupRequired: boolean; user?: User };
 
 const authKey = ['auth'] as const;
 const usersKey = ['users'] as const;
+const peopleKey = ['people'] as const;
 
 /** どの API でも 401 が返ったらログイン状態を取り直し、ログイン画面に戻す */
 export const onUnauthorized = () => {
@@ -18,7 +31,7 @@ export const onUnauthorized = () => {
 const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   const response = await fetch(path, {
     ...init,
-    headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
   });
   if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized();
   if (response.status === 204) return undefined as T;
@@ -69,6 +82,47 @@ export const useChangePassword = () =>
       request('/api/auth/password', json('PUT', body)),
   });
 
+/** 自分の表示名・アイコンを変えたら、ログイン中のユーザーと一覧を更新する */
+const useProfileMutation = <V>(fn: (vars: V) => Promise<{ user: User }>) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: ({ user }) => {
+      client.setQueryData<AuthStatus>(authKey, (old) => old && { ...old, user });
+      void client.invalidateQueries({ queryKey: peopleKey });
+      void client.invalidateQueries({ queryKey: usersKey });
+    },
+  });
+};
+
+export const useUpdateProfile = () =>
+  useProfileMutation((body: { displayName: string }) =>
+    request<{ user: User }>('/api/auth/profile', json('PUT', body)),
+  );
+
+/** アイコンを PNG で送る（画面側で正方形に縮めたもの） */
+export const useUploadAvatar = () =>
+  useProfileMutation((image: Blob) =>
+    request<{ user: User }>('/api/auth/avatar', { method: 'PUT', body: image }),
+  );
+
+export const useDeleteAvatar = () =>
+  useProfileMutation(() => request<{ user: User }>('/api/auth/avatar', { method: 'DELETE' }));
+
+export const avatarUrl = (person: Pick<Person, 'id' | 'avatarVersion'>) =>
+  `/api/kagami/avatars/${person.id}?v=${person.avatarVersion}`;
+
+/** 全ユーザーの表示名とアイコン（ID → Person） */
+export const usePeople = () =>
+  useQuery({
+    queryKey: peopleKey,
+    queryFn: async () => {
+      const people = await request<Person[]>('/api/kagami/people');
+      return new Map(people.map((person) => [person.id, person]));
+    },
+    staleTime: 60 * 1000,
+  });
+
 export const useUsers = () =>
   useQuery({ queryKey: usersKey, queryFn: () => request<User[]>('/api/users') });
 
@@ -93,7 +147,7 @@ export const useUpdateUser = () =>
 export const useDeleteUser = () =>
   useUsersMutation((id: string) => request(`/api/users/${id}`, { method: 'DELETE' }));
 
-/** 予約とルールを作った人の名前（ID → 名前。削除されたユーザーは空文字） */
+/** 予約とルールを作った人（予約・ルールの ID → ユーザー ID。削除されたユーザーは空文字） */
 type Owners = { reserves: Record<string, string>; rules: Record<string, string> };
 
 export const useOwners = () =>
@@ -102,21 +156,20 @@ export const useOwners = () =>
     queryFn: () => request<Owners>('/api/kagami/owners'),
   });
 
-/** 予約した人の名前。ルールの予約はルールを作った人。Kagami を通さずに作られたものは undefined */
+/**
+ * 予約した人のユーザー ID。ルールの予約はルールを作った人。
+ * 削除されたユーザーは空文字、Kagami を通さずに作られたものは undefined
+ */
 export const reserveOwner = (
   owners: Owners | undefined,
   reserve: { id: number; ruleId?: number },
-): string | undefined => {
-  const name =
-    owners?.reserves[reserve.id] ??
-    (reserve.ruleId !== undefined ? owners?.rules[reserve.ruleId] : undefined);
-  if (name === undefined) return undefined;
-  return name === '' ? '削除されたユーザー' : name;
-};
+): string | undefined =>
+  owners?.reserves[reserve.id] ??
+  (reserve.ruleId !== undefined ? owners?.rules[reserve.ruleId] : undefined);
 
 /** チューナーを今使っている視聴と録画 */
 type TunerStatus = {
-  viewers: { name: string; channelId: number }[];
+  viewers: { userId: string; channelId: number }[];
   recordings: { name: string; channelId: number; endAt: number }[];
 };
 

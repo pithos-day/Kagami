@@ -7,6 +7,7 @@ import {
   useUpdateUser,
   useUsers,
 } from '../../api/kagami/auth.ts';
+import { UserAvatar } from '../../components/UserAvatar.tsx';
 import { useCurrentUser } from '../auth/currentUser.ts';
 
 const ROLE_LABEL: Record<Role, string> = { admin: '管理者', user: '一般' };
@@ -36,7 +37,8 @@ export const UsersPage = () => {
             onRole={(role) => updateUser.mutate({ id: user.id, role })}
             onPassword={(password) => updateUser.mutate({ id: user.id, password })}
             onDelete={() => {
-              if (window.confirm(`「${user.name}」を削除しますか？`)) deleteUser.mutate(user.id);
+              if (window.confirm(`「${user.displayName}」を削除しますか？`))
+                deleteUser.mutate(user.id);
             }}
           />
         ))}
@@ -59,11 +61,14 @@ const UserRow = ({ user, pending, onRole, onPassword, onDelete }: RowProps) => {
   return (
     <li className="list-item">
       <div>
-        <p className="list-title">
-          {user.name}
+        <p className="list-title flex items-center gap-2">
+          <UserAvatar person={user} size={24} />
+          {user.displayName}
           {user.id === me.id && <span className="badge">自分</span>}
         </p>
-        <p className="list-meta">{ROLE_LABEL[user.role]}</p>
+        <p className="list-meta">
+          ログイン名 {user.name}・{ROLE_LABEL[user.role]}
+        </p>
       </div>
       <div className="inline-fields">
         <select

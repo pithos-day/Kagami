@@ -7,12 +7,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	_ "image/jpeg" // アイコンの形式を確かめる
+	_ "image/png"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,14 +27,19 @@ import (
 const (
 	cookieName = "kagami_session"
 	sessionTTL = 180 * 24 * time.Hour
-	// transcoder に視聴者の名前を伝えるヘッダー（transcoder の api.ViewerHeader と同じ）
+	// transcoder に視聴者のユーザー ID を伝えるヘッダー（transcoder の api.ViewerHeader と同じ）
 	viewerHeader = "X-Kagami-Viewer"
+	// アイコンの画像は画面側で 256px 四方に縮めてから送る
+	maxAvatarBytes = 2 << 20
+	maxAvatarSide  = 1024
 )
 
 type Config struct {
 	EPGStationURL *url.URL
 	TranscoderURL *url.URL
-	Logger        *slog.Logger
+	// AvatarDir はアップロードされたアイコンの置き場所
+	AvatarDir string
+	Logger    *slog.Logger
 }
 
 type Server struct {
@@ -68,8 +78,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	}}
 	srv.transcoder = &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(cfg.TranscoderURL)
-		// 名前は外から指定させず、ログイン中のユーザーから付ける
-		r.Out.Header.Set(viewerHeader, url.QueryEscape(userFrom(r.In.Context()).Name))
+		// 視聴者は外から指定させず、ログイン中のユーザーから付ける
+		r.Out.Header.Set(viewerHeader, userFrom(r.In.Context()).ID)
 	}}
 
 	mux := http.NewServeMux()
@@ -78,12 +88,17 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/logout", srv.logout)
 	mux.Handle("PUT /api/auth/password", srv.requireUser(http.HandlerFunc(srv.changePassword)))
+	mux.Handle("PUT /api/auth/profile", srv.requireUser(http.HandlerFunc(srv.updateProfile)))
+	mux.Handle("PUT /api/auth/avatar", srv.requireUser(http.HandlerFunc(srv.putAvatar)))
+	mux.Handle("DELETE /api/auth/avatar", srv.requireUser(http.HandlerFunc(srv.deleteAvatar)))
 
 	mux.Handle("GET /api/users", srv.requireAdmin(http.HandlerFunc(srv.listUsers)))
 	mux.Handle("POST /api/users", srv.requireAdmin(http.HandlerFunc(srv.createUser)))
 	mux.Handle("PUT /api/users/{id}", srv.requireAdmin(http.HandlerFunc(srv.updateUser)))
 	mux.Handle("DELETE /api/users/{id}", srv.requireAdmin(http.HandlerFunc(srv.deleteUser)))
 
+	mux.Handle("GET /api/kagami/people", srv.requireUser(http.HandlerFunc(srv.people)))
+	mux.Handle("GET /api/kagami/avatars/{id}", srv.requireUser(http.HandlerFunc(srv.avatar)))
 	mux.Handle("GET /api/kagami/owners", srv.requireUser(http.HandlerFunc(srv.owners)))
 	mux.Handle("GET /api/kagami/tuner", srv.requireUser(http.HandlerFunc(srv.tuner)))
 
@@ -194,14 +209,139 @@ func sameOrigin(next http.Handler) http.Handler {
 }
 
 type userView struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Role      store.Role `json:"role"`
-	CreatedAt time.Time  `json:"createdAt"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	DisplayName   string     `json:"displayName"`
+	AvatarVersion int64      `json:"avatarVersion"`
+	Role          store.Role `json:"role"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 func viewOf(u store.User) userView {
-	return userView{ID: u.ID, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt}
+	return userView{
+		ID: u.ID, Name: u.Name, DisplayName: u.Shown(), AvatarVersion: avatarVersion(u),
+		Role: u.Role, CreatedAt: u.CreatedAt,
+	}
+}
+
+func avatarVersion(u store.User) int64 {
+	if u.Avatar == nil {
+		return 0
+	}
+	return u.Avatar.Version
+}
+
+// person はほかのユーザーにも見せてよい情報（ログイン名と権限は含めない）
+type person struct {
+	ID            string `json:"id"`
+	DisplayName   string `json:"displayName"`
+	AvatarVersion int64  `json:"avatarVersion"`
+}
+
+func (srv *Server) people(w http.ResponseWriter, _ *http.Request) {
+	users := srv.store.Users()
+	out := make([]person, len(users))
+	for i, u := range users {
+		out[i] = person{ID: u.ID, DisplayName: u.Shown(), AvatarVersion: avatarVersion(u)}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (srv *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		DisplayName string `json:"displayName"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	u := userFrom(r.Context())
+	if err := srv.store.SetDisplayName(u.ID, body.DisplayName); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	srv.writeUser(w, u.ID)
+}
+
+func (srv *Server) writeUser(w http.ResponseWriter, id string) {
+	u, _ := srv.store.User(id)
+	writeJSON(w, http.StatusOK, map[string]any{"user": viewOf(u)})
+}
+
+func (srv *Server) avatarPath(userID string) string {
+	// ID は store が作る 16 進数の文字列だが、念のためパスとして解釈させない
+	return filepath.Join(srv.cfg.AvatarDir, filepath.Base(userID))
+}
+
+// putAvatar はアイコンを保存する。PNG と JPEG だけを受け付け、中身が画像であることを確かめる
+// （SVG は同じオリジンでスクリプトを動かせてしまうので受け付けない）
+func (srv *Server) putAvatar(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAvatarBytes))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "画像は 2MB までにしてください")
+		return
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || (format != "png" && format != "jpeg") {
+		writeError(w, http.StatusBadRequest, "PNG か JPEG の画像を送ってください")
+		return
+	}
+	if cfg.Width > maxAvatarSide || cfg.Height > maxAvatarSide {
+		writeError(w, http.StatusBadRequest, "画像が大きすぎます")
+		return
+	}
+	u := userFrom(r.Context())
+	if err := writeFileAtomic(srv.avatarPath(u.ID), body); err != nil {
+		srv.cfg.Logger.Error("アイコンを保存できません", "err", err)
+		writeError(w, http.StatusInternalServerError, "アイコンを保存できません")
+		return
+	}
+	avatar := &store.Avatar{ContentType: "image/" + format, Version: time.Now().UnixMilli()}
+	if err := srv.store.SetAvatar(u.ID, avatar); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	srv.writeUser(w, u.ID)
+}
+
+func (srv *Server) deleteAvatar(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r.Context())
+	if err := srv.store.SetAvatar(u.ID, nil); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if err := os.Remove(srv.avatarPath(u.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		srv.cfg.Logger.Warn("アイコンを消せません", "err", err)
+	}
+	srv.writeUser(w, u.ID)
+}
+
+func (srv *Server) avatar(w http.ResponseWriter, r *http.Request) {
+	u, ok := srv.store.User(r.PathValue("id"))
+	if !ok || u.Avatar == nil {
+		writeError(w, http.StatusNotFound, "アイコンがありません")
+		return
+	}
+	b, err := os.ReadFile(srv.avatarPath(u.ID))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "アイコンがありません")
+		return
+	}
+	w.Header().Set("Content-Type", u.Avatar.ContentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// URL に更新時刻を付けて読むので、長くキャッシュしてよい
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	_, _ = w.Write(b)
+}
+
+func writeFileAtomic(name string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return err
+	}
+	tmp := name + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, name)
 }
 
 func (srv *Server) status(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +499,7 @@ func (srv *Server) owners(w http.ResponseWriter, _ *http.Request) {
 // tuner はチューナーを今誰が使っているか（視聴と録画）を返す
 func (srv *Server) tuner(w http.ResponseWriter, r *http.Request) {
 	type viewer struct {
-		Name      string `json:"name"`
+		UserID    string `json:"userId"`
 		ChannelID int64  `json:"channelId"`
 	}
 	type recording struct {
@@ -386,8 +526,7 @@ func (srv *Server) tuner(w http.ResponseWriter, r *http.Request) {
 	for _, s := range sessions {
 		// チューナーを使うのはライブだけ
 		if s.Source.Kind == "live" {
-			name, _ := url.QueryUnescape(s.Viewer)
-			res.Viewers = append(res.Viewers, viewer{Name: name, ChannelID: s.Source.ChannelID})
+			res.Viewers = append(res.Viewers, viewer{UserID: s.Viewer, ChannelID: s.Source.ChannelID})
 		}
 	}
 

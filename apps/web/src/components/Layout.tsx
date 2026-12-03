@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
+import { UserAvatar } from './UserAvatar.tsx';
 
 export const Layout = () => (
   <AuthGate>
@@ -29,8 +30,9 @@ const AppShell = () => {
           <NavLink to="/recorded">録画</NavLink>
           {isAdmin && <NavLink to="/users">ユーザー</NavLink>}
         </nav>
-        <NavLink to="/account" className="app-account">
-          {user.name}
+        <NavLink to="/account" className="app-account flex items-center gap-2">
+          <span className="max-w-40 truncate">{user.displayName}</span>
+          <UserAvatar person={user} size={28} />
         </NavLink>
       </header>
       <main className="app-main">
