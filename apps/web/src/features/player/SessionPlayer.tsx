@@ -5,13 +5,13 @@ import { usePlaybackSession } from './usePlaybackSession.ts';
 type Props = {
   source: PlaybackSource;
   sourceKey: string;
-  mode: number;
+  quality: string;
   onTimeUpdate?: (currentTime: number) => void;
 };
 
 /** セッションを開始して、準備ができたら HLS を再生する */
-export const SessionPlayer = ({ source, sourceKey, mode, onTimeUpdate }: Props) => {
-  const session = usePlaybackSession(source, sourceKey, mode);
+export const SessionPlayer = ({ source, sourceKey, quality, onTimeUpdate }: Props) => {
+  const session = usePlaybackSession(source, sourceKey, quality);
 
   return (
     <div className="player">
@@ -26,7 +26,7 @@ export const SessionPlayer = ({ source, sourceKey, mode, onTimeUpdate }: Props) 
           {session.status === 'error' ? (
             <p className="error">{session.error.message}</p>
           ) : (
-            <p>ストリームを準備しています…</p>
+            <p>変換を準備しています…</p>
           )}
         </div>
       )}

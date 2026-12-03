@@ -1,26 +1,29 @@
-import { epg } from '../../api/epgstation/client.ts';
-import type { PlaybackSession, StartSession } from './session.ts';
+import { epg, type StreamConfig } from '../../api/epgstation/client.ts';
+import {
+  type PlaybackSession,
+  type PlaybackSource,
+  type StartSession,
+  sleep,
+  stopOnPageHide,
+} from './session.ts';
 
 /** EPGStation は keep が途切れたストリームを止めるので、公式の画面と同じ間隔で送る */
 const KEEP_INTERVAL_MS = 10 * 1000;
 const READY_POLL_MS = 1000;
 const READY_TIMEOUT_MS = 60 * 1000;
 
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    const id = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(id);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
-  });
+/** 画質の名前を EPGStation の設定の mode（並び順）に読み替える。見つからなければ先頭 */
+const modeOf = async (source: PlaybackSource, quality: string): Promise<number> => {
+  const { data } = await epg.GET('/config');
+  const stream = data?.streamConfig as StreamConfig | undefined;
+  const names =
+    source.kind === 'live'
+      ? (stream?.live?.ts?.hls ?? stream?.live?.hls)
+      : stream?.recorded?.ts?.hls;
+  return Math.max(0, names?.indexOf(quality) ?? 0);
+};
 
-const startStream = async (...[source, mode]: Parameters<StartSession>): Promise<number> => {
+const startStream = async (source: PlaybackSource, mode: number): Promise<number> => {
   const result =
     source.kind === 'live'
       ? await epg.GET('/streams/live/{channelId}/hls', {
@@ -54,23 +57,19 @@ const waitUntilReady = async (streamId: number, signal: AbortSignal) => {
   throw new Error('ストリームの準備がタイムアウトしました');
 };
 
-export const startEpgStationSession: StartSession = async (source, mode, signal) => {
-  const streamId = await startStream(source, mode, signal);
+export const startEpgStationSession: StartSession = async ({ source, quality, signal }) => {
+  const streamId = await startStream(source, await modeOf(source, quality));
   const keepTimer = setInterval(() => {
     void epg.PUT('/streams/{streamId}/keep', { params: { path: { streamId } } });
   }, KEEP_INTERVAL_MS);
 
-  // タブを閉じたときも止める（通常の fetch はページ破棄で中断されるので keepalive を使う）
-  const stopOnPageHide = () => {
-    void fetch(`/api/epg/streams/${streamId}`, { method: 'DELETE', keepalive: true });
-  };
-  window.addEventListener('pagehide', stopOnPageHide);
+  const removePageHide = stopOnPageHide(`/api/epg/streams/${streamId}`);
 
   const session: PlaybackSession = {
     playlistUrl: `/streamfiles/stream${streamId}.m3u8`,
     stop: async () => {
       clearInterval(keepTimer);
-      window.removeEventListener('pagehide', stopOnPageHide);
+      removePageHide();
       await stopStream(streamId);
     },
   };

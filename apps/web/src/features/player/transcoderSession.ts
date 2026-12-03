@@ -1,0 +1,84 @@
+import { type PlaybackSession, type StartSession, sleep, stopOnPageHide } from './session.ts';
+
+const BASE = '/api/play';
+/** transcoder は 30 秒 heartbeat が来ないとセッションを終えるので、余裕を持って送る */
+const HEARTBEAT_MS = 10 * 1000;
+const READY_POLL_MS = 500;
+const READY_TIMEOUT_MS = 60 * 1000;
+
+type SessionResponse = {
+  sessionId: string;
+  playlistUrl: string;
+  status: 'starting' | 'ready' | 'error';
+  error?: string;
+};
+
+const request = async (path: string, init: RequestInit = {}): Promise<SessionResponse> => {
+  const response = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<SessionResponse>;
+  if (!response.ok) throw new Error(body.error ?? `transcoder: ${response.status}`);
+  return body as SessionResponse;
+};
+
+const heartbeat = (id: string, signal?: AbortSignal) =>
+  request(`/sessions/${id}/heartbeat`, { method: 'POST', signal });
+
+export const startTranscoderSession: StartSession = async ({
+  source,
+  quality,
+  signal,
+  onFailure,
+}) => {
+  const created = await request('/sessions', {
+    method: 'POST',
+    body: JSON.stringify({ source, quality }),
+    signal,
+  });
+  const id = created.sessionId;
+  const removePageHide = stopOnPageHide(`${BASE}/sessions/${id}`);
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  const session: PlaybackSession = {
+    playlistUrl: created.playlistUrl,
+    stop: async () => {
+      clearInterval(timer);
+      removePageHide();
+      await fetch(`${BASE}/sessions/${id}`, { method: 'DELETE' }).catch(() => {});
+    },
+  };
+
+  try {
+    // 準備を待つ間の heartbeat がそのまま延長にもなる
+    let state = created;
+    const deadline = Date.now() + READY_TIMEOUT_MS;
+    while (state.status === 'starting') {
+      if (Date.now() > deadline) throw new Error('変換の準備がタイムアウトしました');
+      await sleep(READY_POLL_MS, signal);
+      state = await heartbeat(id, signal);
+    }
+    if (state.status === 'error') throw new Error(state.error ?? '変換に失敗しました');
+  } catch (error) {
+    await session.stop();
+    throw error;
+  }
+
+  timer = setInterval(() => {
+    heartbeat(id).then(
+      (state) => {
+        if (state.status === 'error') {
+          clearInterval(timer);
+          onFailure(new Error(state.error ?? '変換が止まりました'));
+        }
+      },
+      (error: unknown) => {
+        clearInterval(timer);
+        onFailure(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  }, HEARTBEAT_MS);
+
+  return session;
+};

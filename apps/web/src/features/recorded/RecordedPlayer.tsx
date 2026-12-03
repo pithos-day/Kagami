@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useHlsModes, useVideoDuration } from '../../api/epgstation/queries.ts';
-import { ModeSelect } from '../player/ModeSelect.tsx';
+import { useVideoDuration } from '../../api/epgstation/queries.ts';
+import { useQualities } from '../player/backend.ts';
+import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
@@ -36,24 +37,23 @@ export const RecordedPlayer = ({ file }: { file: VideoFile }) =>
  * 下のスライダーで位置を選んだら、その位置から変換し直す。
  */
 const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
-  const modes = useHlsModes('recorded');
+  const qualities = useQualities('recorded');
   const duration = useVideoDuration(videoFileId);
-  const [mode, setMode] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const quality = selected ?? qualities.defaultName;
   const [position, setPosition] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [dragging, setDragging] = useState<number>();
   const current = dragging ?? position + elapsed;
 
-  if (modes.length === 0) {
-    return <p className="error">EPGStation の設定で録画の HLS が有効になっていません。</p>;
-  }
+  if (quality === undefined) return <p className="muted">読み込み中…</p>;
 
   return (
     <div>
       <SessionPlayer
         source={{ kind: 'recorded', videoFileId, position }}
         sourceKey={`recorded:${videoFileId}:${position}`}
-        mode={mode}
+        quality={quality}
         onTimeUpdate={setElapsed}
       />
       <div className="player-controls">
@@ -81,7 +81,7 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
           }}
         />
         <span className="list-meta">{duration.data ? formatClock(duration.data) : ''}</span>
-        <ModeSelect modes={modes} value={mode} onChange={setMode} />
+        <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { startEpgStationSession } from './epgstationSession.ts';
+import { startSession } from './backend.ts';
 import type { PlaybackSource } from './session.ts';
 
 type State =
@@ -7,25 +7,33 @@ type State =
   | { status: 'ready'; playlistUrl: string }
   | { status: 'error'; error: Error };
 
+const toError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)));
+
 /**
- * source と mode に対応するセッションを開始し、変わるか画面を離れたら止める。
+ * source と quality に対応するセッションを開始し、変わるか画面を離れたら止める。
  * source はオブジェクトなので、呼び出し側で key を文字列にして渡す。
  */
 export const usePlaybackSession = (
-  source: PlaybackSource | undefined,
+  source: PlaybackSource,
   sourceKey: string,
-  mode: number,
+  quality: string,
 ): State => {
   const [state, setState] = useState<State>({ status: 'starting' });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: source は sourceKey で比較する
   useEffect(() => {
-    if (source === undefined) return;
     const controller = new AbortController();
     let stop: (() => Promise<void>) | undefined;
     setState({ status: 'starting' });
 
-    startEpgStationSession(source, mode, controller.signal).then(
+    startSession({
+      source,
+      quality,
+      signal: controller.signal,
+      onFailure: (error) => {
+        if (!controller.signal.aborted) setState({ status: 'error', error });
+      },
+    }).then(
       (session) => {
         if (controller.signal.aborted) {
           void session.stop();
@@ -35,11 +43,7 @@ export const usePlaybackSession = (
         setState({ status: 'ready', playlistUrl: session.playlistUrl });
       },
       (error: unknown) => {
-        if (controller.signal.aborted) return;
-        setState({
-          status: 'error',
-          error: error instanceof Error ? error : new Error(String(error)),
-        });
+        if (!controller.signal.aborted) setState({ status: 'error', error: toError(error) });
       },
     );
 
@@ -47,7 +51,7 @@ export const usePlaybackSession = (
       controller.abort();
       void stop?.();
     };
-  }, [sourceKey, mode]);
+  }, [sourceKey, quality]);
 
   return state;
 };

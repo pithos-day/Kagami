@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { NavLink, useParams } from 'react-router';
-import { useBroadcasting, useChannels, useHlsModes } from '../../api/epgstation/queries.ts';
+import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
-import { ModeSelect } from '../player/ModeSelect.tsx';
+import { useQualities } from '../player/backend.ts';
+import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 
 export const LivePage = () => {
   const params = useParams();
   const channels = useChannels();
   const broadcasting = useBroadcasting();
-  const modes = useHlsModes('live');
-  const [mode, setMode] = useState(0);
+  const qualities = useQualities('live');
+  const [selected, setSelected] = useState<string>();
+  const quality = selected ?? qualities.defaultName;
 
   const channelId =
     params.channelId === undefined ? channels.data?.[0]?.id : Number(params.channelId);
@@ -27,16 +29,13 @@ export const LivePage = () => {
         ))}
       </nav>
 
-      {channelId !== undefined && modes.length > 0 && (
+      {channelId !== undefined && quality !== undefined && (
         <SessionPlayer
           key={channelId}
           source={{ kind: 'live', channelId }}
           sourceKey={`live:${channelId}`}
-          mode={mode}
+          quality={quality}
         />
-      )}
-      {channels.data && modes.length === 0 && (
-        <p className="error">EPGStation の設定でライブの HLS が有効になっていません。</p>
       )}
 
       <div className="live-info">
@@ -47,7 +46,9 @@ export const LivePage = () => {
           </p>
           <h1>{program?.name ?? ''}</h1>
         </div>
-        {modes.length > 0 && <ModeSelect modes={modes} value={mode} onChange={setMode} />}
+        {quality !== undefined && (
+          <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
+        )}
       </div>
       {program?.description && <p>{program.description}</p>}
     </section>
