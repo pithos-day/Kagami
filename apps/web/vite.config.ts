@@ -7,6 +7,8 @@ const envDir = '../..';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, envDir, '');
   const epgstation = env.EPGSTATION_URL || 'http://127.0.0.1:8888';
+  // transcoder はサーバーの 127.0.0.1 でしか待ち受けないので、別のマシンで開発するときはデプロイ先の proxy を指す
+  const play = env.PLAY_DEV_URL || `http://127.0.0.1:${env.TRANSCODER_PORT || 8082}`;
 
   return {
     envDir,
@@ -23,6 +25,10 @@ export default defineConfig(({ mode }) => {
         },
         '/streamfiles': {
           target: epgstation,
+          changeOrigin: true,
+        },
+        '/api/play': {
+          target: play,
           changeOrigin: true,
         },
         '/socket.io': {

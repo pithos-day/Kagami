@@ -38,11 +38,11 @@ docker compose up -d --build
 
 ```sh
 pnpm install
-cp .env.example .env   # EPGSTATION_URL を開発マシンから届く URL にする
+cp .env.example .env   # EPGSTATION_URL と PLAY_DEV_URL を開発マシンから届く URL にする
 pnpm dev
 ```
 
-`pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*`・`/streamfiles/*`・`/socket.io/*` は、本番の proxy と同じように EPGStation へ転送されます。
+`pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*`・`/streamfiles/*`・`/socket.io/*` は EPGStation へ、`/api/play/*` は `PLAY_DEV_URL`（既定はローカルの transcoder）へ転送されます。
 
 ### EPGStation の API 型
 

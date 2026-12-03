@@ -32,10 +32,11 @@ export const startTranscoderSession: StartSession = async ({
   signal,
   onFailure,
 }) => {
+  // 作成は中断しない。途中で止めると ID が分からず、時間切れまでチューナーを占有してしまう。
+  // 中断されていたら、作成が終わってから下の待機ですぐに止める
   const created = await request('/sessions', {
     method: 'POST',
     body: JSON.stringify({ source, quality }),
-    signal,
   });
   const id = created.sessionId;
   const removePageHide = stopOnPageHide(`${BASE}/sessions/${id}`);
@@ -52,6 +53,7 @@ export const startTranscoderSession: StartSession = async ({
 
   try {
     // 準備を待つ間の heartbeat がそのまま延長にもなる
+    signal.throwIfAborted();
     let state = created;
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (state.status === 'starting') {
