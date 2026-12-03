@@ -70,10 +70,11 @@ export const startTranscoderSession: StartSession = async ({
       if (Date.now() > deadline) throw new Error('変換の準備がタイムアウトしました');
       await sleep(READY_POLL_MS, signal);
       state = await heartbeat(id, signal);
+      // 受信が悪いと準備が終わらないので、待っている間も受信状況を知らせる
+      if (state.signal) onSignal?.(state.signal);
     }
     if (state.status === 'error') throw new Error(state.error ?? '変換に失敗しました');
     session.startPosition = state.startPosition ?? 0;
-    if (state.signal) onSignal?.(state.signal);
   } catch (error) {
     await session.stop();
     throw error;
@@ -82,11 +83,10 @@ export const startTranscoderSession: StartSession = async ({
   timer = setInterval(() => {
     heartbeat(id).then(
       (state) => {
+        if (state.signal) onSignal?.(state.signal);
         if (state.status === 'error') {
           clearInterval(timer);
           onFailure(new Error(state.error ?? '変換が止まりました'));
-        } else if (state.signal) {
-          onSignal?.(state.signal);
         }
       },
       (error: unknown) => {

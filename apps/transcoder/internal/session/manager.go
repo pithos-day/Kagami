@@ -245,19 +245,21 @@ func (m *Manager) removePipelineLocked(e *pipelineEntry) {
 	m.logger.Info("変換を停止しました", "key", e.key)
 }
 
+// stateOf は変換の状態。受信状況は準備中や失敗時も返す（受信が悪くて始まらないときに分かるように）
 func stateOf(p Pipeline) State {
+	signal := p.Signal()
 	if err := p.Err(); err != nil {
-		return State{Status: Failed, Error: err.Error()}
+		return State{Status: Failed, Error: err.Error(), Signal: signal}
 	}
 	select {
 	case <-p.Ready():
-		return State{Status: Ready, StartPosition: p.StartPosition(), Signal: p.Signal()}
+		return State{Status: Ready, StartPosition: p.StartPosition(), Signal: signal}
 	default:
 	}
 	if isDone(p) {
-		return State{Status: Failed, Error: "変換が準備前に終了しました"}
+		return State{Status: Failed, Error: "変換が準備前に終了しました", Signal: signal}
 	}
-	return State{Status: Starting}
+	return State{Status: Starting, Signal: signal}
 }
 
 func isDone(p Pipeline) bool {
