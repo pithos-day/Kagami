@@ -25,6 +25,7 @@ type env struct {
 	epgPaths   []string
 	viewerSeen string
 	memberID   string
+	lastBody   string
 }
 
 func newEnv(t *testing.T) *env {
@@ -44,10 +45,12 @@ func newEnv(t *testing.T) *env {
 	}))
 	transcoder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" && r.URL.Path == "/api/play/sessions" {
-			io.WriteString(w, `[{"viewer":"`+e.memberID+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}}]`)
+			io.WriteString(w, `[{"viewer":"`+e.memberID+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}},{"viewer":"y","source":{"kind":"live","channelId":9,"ambient":true}}]`)
 			return
 		}
 		e.viewerSeen = r.Header.Get(viewerHeader)
+		b, _ := io.ReadAll(r.Body)
+		e.lastBody = string(b)
 		w.WriteHeader(201)
 		io.WriteString(w, `{}`)
 	}))
@@ -274,4 +277,31 @@ func userID(t *testing.T, e *env, name string) string {
 	}
 	t.Fatalf("%s がいない", name)
 	return ""
+}
+
+func TestHomeChannel(t *testing.T) {
+	e := newEnv(t)
+	admin := e.client()
+	e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
+	e.memberID = userID(t, e, "pithos")
+
+	// 視聴中のチャンネルが最優先（流しておく再生は数えない）
+	code, body := e.do(admin, "GET", "/api/kagami/home", "")
+	if code != 200 || body != "{\"channelId\":5,\"reason\":\"viewing\"}\n" {
+		t.Fatalf("視聴中のチャンネル: %d %s", code, body)
+	}
+	_, body = e.do(admin, "GET", "/api/kagami/tuner", "")
+	if strings.Contains(body, `"channelId":9`) {
+		t.Fatalf("流しておく再生は視聴者に出さない: %s", body)
+	}
+
+	// 視聴を始めたチャンネルを覚える（流しておく再生は覚えない）
+	e.do(admin, "POST", "/api/play/sessions", `{"source":{"kind":"live","channelId":11},"quality":"720p"}`)
+	e.do(admin, "POST", "/api/play/sessions", `{"source":{"kind":"live","channelId":12,"ambient":true},"quality":"720p"}`)
+	if got := e.store.LastLiveChannel(); got != 11 {
+		t.Fatalf("最後に見たチャンネル: %d", got)
+	}
+	if e.lastBody == "" || !strings.Contains(e.lastBody, `"channelId":12`) {
+		t.Fatalf("本文はそのまま transcoder に渡す: %q", e.lastBody)
+	}
 }

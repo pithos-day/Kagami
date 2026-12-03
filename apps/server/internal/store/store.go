@@ -64,6 +64,8 @@ type data struct {
 	// EPGStation の予約 ID・ルール ID → 作ったユーザーの ID
 	ReserveOwners map[string]string `json:"reserveOwners"`
 	RuleOwners    map[string]string `json:"ruleOwners"`
+	// 最後にだれかが視聴したチャンネル。トップページで流すチャンネルの候補にする
+	LastLiveChannel int64 `json:"lastLiveChannel,omitempty"`
 }
 
 var (
@@ -394,6 +396,22 @@ func (s *Store) SetRuleOwner(ruleID int64, userID string) error {
 	defer s.mu.Unlock()
 	s.d.RuleOwners[strconv.FormatInt(ruleID, 10)] = userID
 	return s.saveLocked()
+}
+
+func (s *Store) SetLastLiveChannel(channelID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.LastLiveChannel == channelID {
+		return nil
+	}
+	s.d.LastLiveChannel = channelID
+	return s.saveLocked()
+}
+
+func (s *Store) LastLiveChannel() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.d.LastLiveChannel
 }
 
 // Owners は予約とルールを作ったユーザーの ID。削除されたユーザーは空文字にする

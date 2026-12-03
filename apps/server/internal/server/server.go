@@ -101,11 +101,13 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/avatars/{id}", srv.requireUser(http.HandlerFunc(srv.avatar)))
 	mux.Handle("GET /api/kagami/owners", srv.requireUser(http.HandlerFunc(srv.owners)))
 	mux.Handle("GET /api/kagami/tuner", srv.requireUser(http.HandlerFunc(srv.tuner)))
+	mux.Handle("GET /api/kagami/home", srv.requireUser(http.HandlerFunc(srv.home)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
 	// セッションの一覧には他人のセッション ID が含まれうるので、外には出さない（/api/kagami/tuner を使う）
 	mux.Handle("GET /api/play/sessions", http.NotFoundHandler())
+	mux.Handle("POST /api/play/sessions", srv.requireUser(http.HandlerFunc(srv.createPlaySession)))
 	mux.Handle("/api/play/", srv.requireUser(srv.transcoder))
 
 	return logRequests(sameOrigin(mux), cfg.Logger)
@@ -502,45 +504,141 @@ func (srv *Server) tuner(w http.ResponseWriter, r *http.Request) {
 		UserID    string `json:"userId"`
 		ChannelID int64  `json:"channelId"`
 	}
-	type recording struct {
-		Name      string `json:"name"`
-		ChannelID int64  `json:"channelId"`
-		EndAt     int64  `json:"endAt"`
-	}
 	res := struct {
-		Viewers    []viewer    `json:"viewers"`
-		Recordings []recording `json:"recordings"`
-	}{Viewers: []viewer{}, Recordings: []recording{}}
+		Viewers    []viewer        `json:"viewers"`
+		Recordings []recordingItem `json:"recordings"`
+	}{Viewers: []viewer{}, Recordings: []recordingItem{}}
 
-	var sessions []struct {
-		Viewer string `json:"viewer"`
-		Source struct {
-			Kind      string `json:"kind"`
-			ChannelID int64  `json:"channelId"`
-		} `json:"source"`
-	}
-	if err := srv.getJSON(r.Context(), srv.cfg.TranscoderURL.JoinPath("/api/play/sessions"), &sessions); err != nil {
+	sessions, err := srv.liveSessions(r.Context())
+	if err != nil {
 		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
 		return
 	}
 	for _, s := range sessions {
-		// チューナーを使うのはライブだけ
-		if s.Source.Kind == "live" {
-			res.Viewers = append(res.Viewers, viewer{UserID: s.Viewer, ChannelID: s.Source.ChannelID})
-		}
+		res.Viewers = append(res.Viewers, viewer{UserID: s.Viewer, ChannelID: s.Source.ChannelID})
 	}
 
-	var recs struct {
-		Records []recording `json:"records"`
-	}
-	u := srv.cfg.EPGStationURL.JoinPath("/api/recording")
-	u.RawQuery = "isHalfWidth=true"
-	if err := srv.getJSON(r.Context(), u, &recs); err != nil {
+	recs, err := srv.recordings(r.Context())
+	if err != nil {
 		writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
 		return
 	}
-	res.Recordings = append(res.Recordings, recs.Records...)
+	res.Recordings = append(res.Recordings, recs...)
 	writeJSON(w, http.StatusOK, res)
+}
+
+type playSession struct {
+	Viewer string `json:"viewer"`
+	Source struct {
+		Kind      string `json:"kind"`
+		ChannelID int64  `json:"channelId"`
+		Ambient   bool   `json:"ambient"`
+	} `json:"source"`
+}
+
+// liveSessions はだれかが選んで見ているライブ（チューナーを使う視聴）。トップページで流しているだけのものは除く
+func (srv *Server) liveSessions(ctx context.Context) ([]playSession, error) {
+	var sessions []playSession
+	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/api/play/sessions"), &sessions); err != nil {
+		return nil, err
+	}
+	live := sessions[:0]
+	for _, s := range sessions {
+		if s.Source.Kind == "live" && !s.Source.Ambient {
+			live = append(live, s)
+		}
+	}
+	return live, nil
+}
+
+type recordingItem struct {
+	Name      string `json:"name"`
+	ChannelID int64  `json:"channelId"`
+	EndAt     int64  `json:"endAt"`
+}
+
+func (srv *Server) recordings(ctx context.Context) ([]recordingItem, error) {
+	var recs struct {
+		Records []recordingItem `json:"records"`
+	}
+	u := srv.cfg.EPGStationURL.JoinPath("/api/recording")
+	u.RawQuery = "isHalfWidth=true"
+	if err := srv.getJSON(ctx, u, &recs); err != nil {
+		return nil, err
+	}
+	return recs.Records, nil
+}
+
+// home はトップページで流すチャンネルを決める。だれかが見ているチャンネル、録画中のチャンネル、
+// 最後に見られたチャンネルの順に選ぶ。全員に同じものを返すので、1 本のチューナーを取り合わない
+func (srv *Server) home(w http.ResponseWriter, r *http.Request) {
+	type result struct {
+		ChannelID int64 `json:"channelId"`
+		// viewing / recording / last / none
+		Reason string `json:"reason"`
+	}
+	sessions, err := srv.liveSessions(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
+		return
+	}
+	if ch := mostWatched(sessions); ch != 0 {
+		writeJSON(w, http.StatusOK, result{ChannelID: ch, Reason: "viewing"})
+		return
+	}
+	recs, err := srv.recordings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
+		return
+	}
+	if len(recs) > 0 {
+		writeJSON(w, http.StatusOK, result{ChannelID: recs[0].ChannelID, Reason: "recording"})
+		return
+	}
+	if ch := srv.store.LastLiveChannel(); ch != 0 {
+		writeJSON(w, http.StatusOK, result{ChannelID: ch, Reason: "last"})
+		return
+	}
+	writeJSON(w, http.StatusOK, result{Reason: "none"})
+}
+
+// mostWatched は視聴者が一番多いチャンネル。同じ数なら ID の小さいほう（結果を安定させる）
+func mostWatched(sessions []playSession) int64 {
+	counts := map[int64]int{}
+	for _, s := range sessions {
+		counts[s.Source.ChannelID]++
+	}
+	var best int64
+	for ch, n := range counts {
+		if best == 0 || n > counts[best] || (n == counts[best] && ch < best) {
+			best = ch
+		}
+	}
+	return best
+}
+
+// createPlaySession は視聴を始めるときに、そのチャンネルをトップページの候補として覚えてから転送する
+func (srv *Server) createPlaySession(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "リクエストの形が正しくありません")
+		return
+	}
+	var req struct {
+		Source struct {
+			Kind      string `json:"kind"`
+			ChannelID int64  `json:"channelId"`
+			Ambient   bool   `json:"ambient"`
+		} `json:"source"`
+	}
+	if json.Unmarshal(body, &req) == nil && req.Source.Kind == "live" && !req.Source.Ambient && req.Source.ChannelID > 0 {
+		if err := srv.store.SetLastLiveChannel(req.Source.ChannelID); err != nil {
+			srv.cfg.Logger.Warn("最後に見たチャンネルを保存できません", "err", err)
+		}
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	srv.transcoder.ServeHTTP(w, r)
 }
 
 func (srv *Server) getJSON(ctx context.Context, u *url.URL, v any) error {
