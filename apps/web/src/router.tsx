@@ -1,6 +1,8 @@
 import { createBrowserRouter } from 'react-router';
 import { Layout } from './components/Layout.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
+import { RecordedDetailPage } from './features/recorded/RecordedDetailPage.tsx';
+import { RecordedPage } from './features/recorded/RecordedPage.tsx';
 import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
@@ -14,6 +16,8 @@ export const router = createBrowserRouter([
       { path: 'rules', element: <RulesPage /> },
       { path: 'rules/new', element: <RuleEditPage /> },
       { path: 'rules/:ruleId', element: <RuleEditPage /> },
+      { path: 'recorded', element: <RecordedPage /> },
+      { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
     ],
   },
 ]);

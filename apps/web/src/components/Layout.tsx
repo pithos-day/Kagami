@@ -14,6 +14,7 @@ export const Layout = () => {
           </NavLink>
           <NavLink to="/reserves">予約</NavLink>
           <NavLink to="/rules">ルール</NavLink>
+          <NavLink to="/recorded">録画</NavLink>
         </nav>
       </header>
       <main className="app-main">

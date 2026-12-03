@@ -33,6 +33,8 @@ export const queryKeys = {
   reserveLists: ['reserveLists'] as const,
   rules: ['rules'] as const,
   search: ['search'] as const,
+  recorded: ['recorded'] as const,
+  storages: ['storages'] as const,
 };
 
 const useConfig = () =>
@@ -219,6 +221,81 @@ export const useDeleteRule = () => {
   return useMutation({
     mutationFn: async (ruleId: number) => {
       const { response } = await epg.DELETE('/rules/{ruleId}', { params: { path: { ruleId } } });
+      ensureOk(response);
+    },
+    onSettled: invalidate,
+  });
+};
+
+export const RECORDED_PAGE_SIZE = 24;
+
+export const useRecordedList = ({ keyword, page }: { keyword: string; page: number }) =>
+  useQuery({
+    queryKey: [...queryKeys.recorded, 'list', keyword, page],
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(
+        await epg.GET('/recorded', {
+          params: {
+            query: {
+              isHalfWidth: true,
+              limit: RECORDED_PAGE_SIZE,
+              offset: page * RECORDED_PAGE_SIZE,
+              ...(keyword === '' ? {} : { keyword }),
+            },
+          },
+        }),
+      ),
+  });
+
+export const useRecorded = (recordedId: number) =>
+  useQuery({
+    queryKey: [...queryKeys.recorded, recordedId],
+    queryFn: async () =>
+      unwrap(
+        await epg.GET('/recorded/{recordedId}', {
+          params: { path: { recordedId }, query: { isHalfWidth: true } },
+        }),
+      ),
+  });
+
+export const useStorages = () =>
+  useQuery({
+    queryKey: queryKeys.storages,
+    queryFn: async () => unwrap(await epg.GET('/storages')),
+  });
+
+const useInvalidateRecorded = () => {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.recorded }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.storages }),
+    ]);
+};
+
+export const useSetRecordedProtected = () => {
+  const invalidate = useInvalidateRecorded();
+  return useMutation({
+    mutationFn: async ({ recordedId, protect }: { recordedId: number; protect: boolean }) => {
+      const params = { params: { path: { recordedId } } };
+      const { response } = protect
+        ? await epg.PUT('/recorded/{recordedId}/protect', params)
+        : await epg.PUT('/recorded/{recordedId}/unprotect', params);
+      ensureOk(response);
+    },
+    onSettled: invalidate,
+  });
+};
+
+/** 録画を削除する。録画ファイルも消える */
+export const useDeleteRecorded = () => {
+  const invalidate = useInvalidateRecorded();
+  return useMutation({
+    mutationFn: async (recordedId: number) => {
+      const { response } = await epg.DELETE('/recorded/{recordedId}', {
+        params: { path: { recordedId } },
+      });
       ensureOk(response);
     },
     onSettled: invalidate,
