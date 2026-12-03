@@ -1,15 +1,22 @@
 import { useEffect, useRef } from 'react';
+import { attachCaptions, type Captions } from './captions.ts';
 
 type Props = {
   src: string;
   /** 録画はプレイリストに終端がなくライブ扱いされるので、先頭から再生させる */
   fromStart?: boolean;
+  /** ARIB 字幕を描画する（ライブだけ。undefined なら字幕の仕組み自体を読み込まない） */
+  captions?: boolean;
   onTimeUpdate?: (currentTime: number) => void;
 };
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
-export const HlsVideo = ({ src, fromStart = false, onTimeUpdate }: Props) => {
+export const HlsVideo = ({ src, fromStart = false, captions, onTimeUpdate }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
+  const captionsRef = useRef<Captions>(undefined);
+  const hasCaptions = captions !== undefined;
+  const captionsVisible = captions ?? false;
+  const captionsVisibleRef = useRef(captionsVisible);
 
   useEffect(() => {
     const video = ref.current;
@@ -17,6 +24,17 @@ export const HlsVideo = ({ src, fromStart = false, onTimeUpdate }: Props) => {
 
     let destroy: (() => void) | undefined;
     let cancelled = false;
+
+    if (hasCaptions) {
+      void attachCaptions(video).then((attached) => {
+        if (cancelled) {
+          attached.destroy();
+          return;
+        }
+        attached.setVisible(captionsVisibleRef.current);
+        captionsRef.current = attached;
+      });
+    }
 
     // hls.js は大きいので、再生するときだけ読み込む
     void import('hls.js').then(({ default: Hls }) => {
@@ -42,8 +60,16 @@ export const HlsVideo = ({ src, fromStart = false, onTimeUpdate }: Props) => {
     return () => {
       cancelled = true;
       destroy?.();
+      captionsRef.current?.destroy();
+      captionsRef.current = undefined;
     };
-  }, [src, fromStart]);
+  }, [src, fromStart, hasCaptions]);
+
+  // 表示の切り替えでは再生をやり直さない
+  useEffect(() => {
+    captionsVisibleRef.current = captionsVisible;
+    captionsRef.current?.setVisible(captionsVisible);
+  }, [captionsVisible]);
 
   return (
     <video
@@ -54,7 +80,7 @@ export const HlsVideo = ({ src, fromStart = false, onTimeUpdate }: Props) => {
       autoPlay
       onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}
     >
-      {/* ARIB 字幕は未対応（transcoder で対応する） */}
+      {/* ARIB 字幕は aribb24.js が canvas に描くので、track は空 */}
       <track kind="captions" />
     </video>
   );

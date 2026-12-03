@@ -5,6 +5,7 @@ import { formatRange } from '../../lib/time.ts';
 import { useQualities } from '../player/backend.ts';
 import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
+import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 
 export const LivePage = () => {
   const params = useParams();
@@ -13,6 +14,7 @@ export const LivePage = () => {
   const qualities = useQualities();
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
+  const [captions, setCaptions] = useCaptionsSetting();
 
   const channelId =
     params.channelId === undefined ? channels.data?.[0]?.id : Number(params.channelId);
@@ -35,6 +37,7 @@ export const LivePage = () => {
           source={{ kind: 'live', channelId }}
           sourceKey={`live:${channelId}`}
           quality={quality}
+          captions={captions}
         />
       )}
 
@@ -46,9 +49,19 @@ export const LivePage = () => {
           </p>
           <h1>{program?.name ?? ''}</h1>
         </div>
-        {quality !== undefined && (
-          <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
-        )}
+        <div className="inline-fields">
+          <label className="inline-fields">
+            <input
+              type="checkbox"
+              checked={captions}
+              onChange={(e) => setCaptions(e.target.checked)}
+            />
+            字幕
+          </label>
+          {quality !== undefined && (
+            <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
+          )}
+        </div>
       </div>
       {program?.description && <p>{program.description}</p>}
     </section>

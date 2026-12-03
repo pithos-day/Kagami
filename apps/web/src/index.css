@@ -675,6 +675,8 @@ a.chip.active {
 /* 再生 */
 
 .player {
+  /* 字幕の canvas を video に重ねる */
+  position: relative;
   overflow: hidden;
   border-radius: 8px;
   background: #000;

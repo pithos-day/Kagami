@@ -225,6 +225,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      aribb24.js:
+        specifier: 2.0.34
+        version: 2.0.34
       hls.js:
         specifier: ^1.7.4
         version: 1.7.4
@@ -800,6 +803,10 @@ packages:
 
   argparse@2.0.1:
     resolution: {integrity: sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==}
+
+  aribb24.js@2.0.34:
+    resolution: {integrity: sha512-ct2DrucAG53i0hDpbid5xPIJwzN6EbgNvr6LENURkBiKLeJouRwZS9AkmXlRv5tTNU6wzK59dMtzaF2HimeGYA==}
+    hasBin: true
 
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
@@ -1653,6 +1660,8 @@ snapshots:
   ansi-colors@4.1.3: {}
 
   argparse@2.0.1: {}
+
+  aribb24.js@2.0.34: {}
 
   assertion-error@2.0.1: {}
 
