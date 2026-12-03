@@ -475,21 +475,21 @@ const SeekBar = ({
             style={{ left: `${r.from * 100}%`, width: `${Math.max(0, r.to - r.from) * 100}%` }}
           />
         ))}
-        {/* 再生済み。再生できる区間の中だけ赤くする */}
+        {/* 再生済み。再生できる区間の中だけテーマの色にする */}
         {bar.ranges.map((r) => {
           const to = Math.min(r.to, bar.played);
           if (to <= r.from) return null;
           return (
             <div
               key={`played:${r.from}`}
-              className="absolute inset-y-0 bg-red-600"
+              className="absolute inset-y-0 bg-primary"
               style={{ left: `${r.from * 100}%`, width: `${(to - r.from) * 100}%` }}
             />
           );
         })}
       </div>
       <div
-        className="absolute size-3 -translate-x-1/2 rounded-full bg-red-600 transition-transform group-hover:scale-125"
+        className="absolute size-3 -translate-x-1/2 rounded-full bg-primary transition-transform group-hover:scale-125"
         style={{ left: `${position * 100}%` }}
       />
       {shown !== undefined && (
