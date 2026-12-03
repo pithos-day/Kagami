@@ -1,4 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
-  "ignore": ["apps/web/src/api/epgstation/schema.d.ts"]
+  "ignore": ["apps/web/src/api/epgstation/schema.d.ts"],
+  "ignoreBinaries": ["go", "gofmt"]
 }
