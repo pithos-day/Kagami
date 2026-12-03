@@ -1,11 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import type { Program } from '../api/epgstation/client.ts';
-import { useAddReserve, useDeleteReserve, useUnskipReserve } from '../api/epgstation/queries.ts';
+import {
+  useAddReserve,
+  useChannels,
+  useDeleteReserve,
+  useReserves,
+  useUnskipReserve,
+} from '../api/epgstation/queries.ts';
 import { reserveOwner, useOwners } from '../api/kagami/auth.ts';
 import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
+import { useTuners } from '../features/player/backend.ts';
 import { ruleKeyword } from '../lib/programName.ts';
+import { conflictingReserves } from '../lib/reserveConflict.ts';
 import { formatRange } from '../lib/time.ts';
 import { PersonLabel } from './PersonLabel.tsx';
 
@@ -32,6 +40,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const now = Date.now();
   const isPast = program.endAt <= now;
   const isOnAir = program.startAt <= now && !isPast;
+  const conflicts = useConflicts(program, mark === undefined && !isPast);
 
   useEffect(() => {
     ref.current?.showModal();
@@ -53,6 +62,12 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       )}
       {program.description && <p>{program.description}</p>}
       {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
+      {conflicts.length > 0 && (
+        <p className="error">
+          同じ時間に「{conflicts.map((r) => r.name).join('」「')}
+          」を録画するので、チューナーが足りず予約できません。
+        </p>
+      )}
       {error && <p className="error">{error.message}</p>}
       <footer className="program-dialog-actions">
         {isOnAir && (
@@ -64,7 +79,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
           <button
             type="button"
             className="primary"
-            disabled={pending || isPast}
+            disabled={pending || isPast || conflicts.length > 0}
             onClick={() => addReserve.mutate(program.id)}
           >
             予約する
@@ -100,5 +115,20 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         </button>
       </footer>
     </dialog>
+  );
+};
+
+/** 予約するとチューナーが足りなくなるなら、その時間に録画する予約。分からないうちは空（サーバーに任せる） */
+const useConflicts = (program: Program, enabled: boolean) => {
+  const reserves = useReserves();
+  const channels = useChannels();
+  const tuners = useTuners();
+  if (!enabled || !reserves.data || !channels.data || !tuners.data) return [];
+  const physical = new Map(channels.data.map((c) => [c.id, `${c.channelType}:${c.channel}`]));
+  return conflictingReserves(
+    program,
+    reserves.data.reserves,
+    (id) => physical.get(id),
+    tuners.data.total,
   );
 };
