@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
   return {
     envDir,
     plugins: [react()],
+    // 再生時だけ読み込む hls.js が単体で 500 kB を少し超える
+    build: { chunkSizeWarningLimit: 700 },
     // 本番の proxy（Caddy）と同じパスで EPGStation に転送する
     server: {
       proxy: {
@@ -18,6 +20,10 @@ export default defineConfig(({ mode }) => {
           target: epgstation,
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/epg/, '/api'),
+        },
+        '/streamfiles': {
+          target: epgstation,
+          changeOrigin: true,
         },
         '/socket.io': {
           target: epgstation,

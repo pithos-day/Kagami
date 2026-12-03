@@ -12,6 +12,7 @@ export const Layout = () => {
           <NavLink to="/" end>
             番組表
           </NavLink>
+          <NavLink to="/live">ライブ</NavLink>
           <NavLink to="/reserves">予約</NavLink>
           <NavLink to="/rules">ルール</NavLink>
           <NavLink to="/recorded">録画</NavLink>

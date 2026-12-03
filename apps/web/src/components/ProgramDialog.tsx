@@ -21,7 +21,9 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const unskipReserve = useUnskipReserve();
   const pending = addReserve.isPending || deleteReserve.isPending || unskipReserve.isPending;
   const error = addReserve.error ?? deleteReserve.error ?? unskipReserve.error;
-  const isPast = program.endAt <= Date.now();
+  const now = Date.now();
+  const isPast = program.endAt <= now;
+  const isOnAir = program.startAt <= now && !isPast;
 
   useEffect(() => {
     ref.current?.showModal();
@@ -39,6 +41,11 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
       {error && <p className="error">{error.message}</p>}
       <footer className="program-dialog-actions">
+        {isOnAir && (
+          <Link to={`/live/${program.channelId}`} className="button primary">
+            視聴する
+          </Link>
+        )}
         {mark === undefined ? (
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
   useChannels,
@@ -9,6 +9,7 @@ import {
 import { thumbnailUrl, videoDownloadUrl } from '../../api/epgstation/urls.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
+import { RecordedPlayer } from './RecordedPlayer.tsx';
 
 export const RecordedDetailPage = () => {
   const recordedId = Number(useParams().recordedId);
@@ -17,6 +18,7 @@ export const RecordedDetailPage = () => {
   const channels = useChannels();
   const setProtected = useSetRecordedProtected();
   const deleteRecorded = useDeleteRecorded();
+  const [playingFileId, setPlayingFileId] = useState<number>();
   const channelName = useMemo(
     () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
     [channels.data, recorded.data?.channelId],
@@ -29,11 +31,16 @@ export const RecordedDetailPage = () => {
   const thumbnail = item.thumbnails?.[0];
   const error = setProtected.error ?? deleteRecorded.error;
   const drop = item.dropLog;
+  const playingFile = item.videoFiles?.find((file) => file.id === playingFileId);
 
   return (
     <article className="page recorded-detail">
-      {thumbnail !== undefined && (
-        <img className="recorded-detail-thumbnail" src={thumbnailUrl(thumbnail)} alt="" />
+      {playingFile ? (
+        <RecordedPlayer key={playingFile.id} file={playingFile} />
+      ) : (
+        thumbnail !== undefined && (
+          <img className="recorded-detail-thumbnail" src={thumbnailUrl(thumbnail)} alt="" />
+        )
       )}
       <header>
         <p className="list-meta">
@@ -92,9 +99,19 @@ export const RecordedDetailPage = () => {
                   {file.type === 'ts' ? '元の TS' : 'エンコード済み'}　{formatBytes(file.size)}
                 </p>
               </div>
-              <a className="button" href={videoDownloadUrl(file.id)} download>
-                ダウンロード
-              </a>
+              <div className="list-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={file.id === playingFileId}
+                  onClick={() => setPlayingFileId(file.id)}
+                >
+                  再生
+                </button>
+                <a className="button" href={videoDownloadUrl(file.id)} download>
+                  ダウンロード
+                </a>
+              </div>
             </li>
           ))}
         </ul>

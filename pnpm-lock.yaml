@@ -225,6 +225,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      hls.js:
+        specifier: ^1.7.4
+        version: 1.7.4
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
@@ -885,6 +888,9 @@ packages:
   globster@1.0.0:
     resolution: {integrity: sha512-APS1ERVB06jZGI7HCr323vfva/KBXaZSPruNagnawp6UnKyGR823oVCRDAwETTHd7EI73outBLz2WNfUdS15+Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
+
+  hls.js@1.7.4:
+    resolution: {integrity: sha512-3GlxGdPvT2YHvQYOt+yOzT/DEior/qJVNIylHA77kgeoBTdQQqi70GwefNEUmHQeNGyjC8U62+bruqW/Tpm+tg==}
 
   https-proxy-agent@7.0.6:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
@@ -1726,6 +1732,8 @@ snapshots:
   globster@1.0.0:
     dependencies:
       picomatch: 4.0.7
+
+  hls.js@1.7.4: {}
 
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useReserveLists, useSchedules } from '../../api/epgstation/queries.ts';
 import { ProgramDialog } from '../../components/ProgramDialog.tsx';
 import {
@@ -73,9 +74,14 @@ export const GuidePage = () => {
           >
             <div className="guide-corner" />
             {schedules.data.map(({ channel }) => (
-              <div key={channel.id} className="guide-channel">
+              <Link
+                key={channel.id}
+                to={`/live/${channel.id}`}
+                className="guide-channel"
+                title="ライブで見る"
+              >
                 {channel.name}
-              </div>
+              </Link>
             ))}
 
             <div className="guide-hours">

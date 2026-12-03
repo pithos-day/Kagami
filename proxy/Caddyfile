@@ -13,6 +13,11 @@
 		reverse_proxy {$EPGSTATION_URL}
 	}
 
+	# EPGStation のストリーミング（HLS のプレイリストとセグメント）
+	handle /streamfiles/* {
+		reverse_proxy {$EPGSTATION_URL}
+	}
+
 	# EPGStation のイベント通知（socket.io）
 	handle /socket.io/* {
 		reverse_proxy {$EPGSTATION_URL}
