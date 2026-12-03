@@ -13,7 +13,7 @@ const unwrap = <T>(result: { data?: T; error?: unknown; response: Response }): T
   return result.data;
 };
 
-const queryKeys = {
+export const queryKeys = {
   config: ['config'] as const,
   channels: ['channels'] as const,
   schedules: (startAt: number, endAt: number) => ['schedules', startAt, endAt] as const,
