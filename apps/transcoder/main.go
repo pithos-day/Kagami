@@ -37,14 +37,15 @@ func run(logger *slog.Logger) error {
 	defer os.RemoveAll(cfg.WorkDir)
 
 	rt := media.Runtime{
-		FFmpeg:            cfg.FFmpeg,
-		TSReadEx:          cfg.TSReadEx,
-		Encoder:           media.Encoder{HWAccel: cfg.HWAccel, VAAPIDevice: cfg.VAAPIDevice},
-		MirakurunURL:      cfg.MirakurunURL,
-		EPGStationURL:     cfg.EPGStationURL,
-		MirakurunPriority: cfg.MirakurunPriority,
-		TuneTimeout:       cfg.TuneTimeout,
-		Logger:            logger,
+		FFmpeg:                   cfg.FFmpeg,
+		TSReadEx:                 cfg.TSReadEx,
+		Encoder:                  media.Encoder{HWAccel: cfg.HWAccel, VAAPIDevice: cfg.VAAPIDevice},
+		MirakurunURL:             cfg.MirakurunURL,
+		EPGStationURL:            cfg.EPGStationURL,
+		MirakurunPriority:        cfg.MirakurunPriority,
+		MirakurunAmbientPriority: cfg.MirakurunAmbientPriority,
+		TuneTimeout:              cfg.TuneTimeout,
+		Logger:                   logger,
 	}
 	sessions := session.NewManager(func(src media.Source, q media.Quality, dir string) session.Pipeline {
 		return rt.Start(src, q, dir)

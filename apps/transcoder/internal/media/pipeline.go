@@ -25,14 +25,15 @@ var ErrTunerBusy = errors.New("チューナーを確保できませんでした�
 var ErrLiveInterrupted = errors.New("放送の受信が止まりました（録画が優先された可能性があります）")
 
 type Runtime struct {
-	FFmpeg            string
-	TSReadEx          string
-	Encoder           Encoder
-	MirakurunURL      string
-	EPGStationURL     string
-	MirakurunPriority int
-	TuneTimeout       time.Duration
-	Logger            *slog.Logger
+	FFmpeg                   string
+	TSReadEx                 string
+	Encoder                  Encoder
+	MirakurunURL             string
+	EPGStationURL            string
+	MirakurunPriority        int
+	MirakurunAmbientPriority int
+	TuneTimeout              time.Duration
+	Logger                   *slog.Logger
 }
 
 // Pipeline は 1 本の ffmpeg による HLS 変換。
@@ -102,7 +103,11 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	var body io.ReadCloser
 	switch src.Kind {
 	case Live:
-		b, err := rt.openLive(ctx, src.ChannelID)
+		priority := rt.MirakurunPriority
+		if src.Ambient {
+			priority = rt.MirakurunAmbientPriority
+		}
+		b, err := rt.openLive(ctx, src.ChannelID, priority)
 		if err != nil {
 			return err
 		}
@@ -191,13 +196,13 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 }
 
 // openLive は Mirakurun からサービスのストリームを受け取る。応答ヘッダーが返るまでが選局待ち
-func (rt Runtime) openLive(ctx context.Context, channelID int64) (io.ReadCloser, error) {
+func (rt Runtime) openLive(ctx context.Context, channelID int64, priority int) (io.ReadCloser, error) {
 	url := rt.MirakurunURL + "/api/services/" + strconv.FormatInt(channelID, 10) + "/stream?decode=1"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Mirakurun-Priority", strconv.Itoa(rt.MirakurunPriority))
+	req.Header.Set("X-Mirakurun-Priority", strconv.Itoa(priority))
 
 	client := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: rt.TuneTimeout}}
 	res, err := client.Do(req)

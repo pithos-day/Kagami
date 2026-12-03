@@ -23,6 +23,9 @@ type Source struct {
 	Position float64 `json:"position,omitempty"`
 	// 主音声か副音声か。空なら主音声
 	Audio Audio `json:"audio,omitempty"`
+	// Ambient はトップページのように、見る人が選んだのではなく流しておく再生。
+	// チューナーを低い優先度で使い、視聴・録画・番組表の取得には譲る。視聴者としても数えない
+	Ambient bool `json:"ambient,omitempty"`
 }
 
 // Audio は聞く音声。二か国語放送（デュアルモノ）なら左右のどちら、副音声が別にあればそれを選ぶ
@@ -49,6 +52,9 @@ func (s Source) Validate() error {
 	default:
 		return fmt.Errorf("kind は live か recorded です: %q", s.Kind)
 	}
+	if s.Ambient && s.Kind != Live {
+		return fmt.Errorf("ambient はライブだけです")
+	}
 	if s.Audio != "" && s.Audio != MainAudio && s.Audio != SubAudio {
 		return fmt.Errorf("audio は main か sub です: %q", s.Audio)
 	}
@@ -59,7 +65,12 @@ func (s Source) Validate() error {
 // 同じ放送局・画質のライブは 1 本の変換を共有する。録画は再生位置が人ごとに違うので共有しない。
 func (s Source) ShareKey(quality string) (string, bool) {
 	if s.Kind == Live {
-		return "live:" + strconv.FormatInt(s.ChannelID, 10) + ":" + quality + ":" + string(s.audio()), true
+		key := "live:" + strconv.FormatInt(s.ChannelID, 10) + ":" + quality + ":" + string(s.audio())
+		// 優先度が違うので、流しておく再生と視聴は共有しない（チューナーは Mirakurun が共有する）
+		if s.Ambient {
+			key = "ambient:" + key
+		}
+		return key, true
 	}
 	return "", false
 }

@@ -81,6 +81,9 @@ func TestShareKey(t *testing.T) {
 	if k, ok := (Source{Kind: Live, ChannelID: 5}).ShareKey("720p"); !ok || k != "live:5:720p:main" {
 		t.Errorf("ライブは放送局と画質で共有する: %q %v", k, ok)
 	}
+	if k, _ := (Source{Kind: Live, ChannelID: 5, Ambient: true}).ShareKey("720p"); k != "ambient:live:5:720p:main" {
+		t.Fatalf("流しておく再生は視聴と共有しない: %q", k)
+	}
 	if _, ok := (Source{Kind: Recorded, VideoFileID: 5}).ShareKey("720p"); ok {
 		t.Error("録画は共有しない")
 	}
