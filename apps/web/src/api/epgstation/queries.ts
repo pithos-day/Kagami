@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
 
@@ -56,21 +62,33 @@ export const useChannels = () =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-export const useSchedules = (startAt: number, endAt: number) => {
+/**
+ * 番組表を 1 日ずつ取る。wanted が false の日は取りに行かない（取得済みならキャッシュを返す）。
+ * 結果は days と同じ順番
+ */
+export const useScheduleDays = (
+  days: readonly number[],
+  dayLength: number,
+  wanted: (day: number) => boolean,
+) => {
   const config = useConfig();
   const broadcast = config.data?.broadcast;
-
-  return useQuery({
-    queryKey: queryKeys.schedules(startAt, endAt),
-    enabled: broadcast !== undefined,
-    queryFn: async () => {
-      if (!broadcast) throw new Error('config が未取得です');
-      return unwrap(
-        await epg.GET('/schedules', {
-          params: { query: { startAt, endAt, isHalfWidth: true, ...broadcast } },
-        }),
-      );
-    },
+  return useQueries({
+    queries: days.map((day) => ({
+      queryKey: queryKeys.schedules(day, day + dayLength),
+      enabled: broadcast !== undefined && wanted(day),
+      staleTime: 5 * 60 * 1000,
+      queryFn: async () => {
+        if (!broadcast) throw new Error('config が未取得です');
+        return unwrap(
+          await epg.GET('/schedules', {
+            params: {
+              query: { startAt: day, endAt: day + dayLength, isHalfWidth: true, ...broadcast },
+            },
+          }),
+        );
+      },
+    })),
   });
 };
 

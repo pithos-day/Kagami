@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { useReserveLists, useSchedules } from '../../api/epgstation/queries.ts';
+import type { Program } from '../../api/epgstation/client.ts';
+import { useReserveLists, useScheduleDays } from '../../api/epgstation/queries.ts';
 import { ProgramDialog } from '../../components/ProgramDialog.tsx';
 import {
   addDays,
@@ -11,133 +12,249 @@ import {
   guideDayStart,
 } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
-import { nowOffset, PX_PER_MINUTE, programBlock } from './layout.ts';
+import { useChannelFilter } from '../channels/useChannelFilter.ts';
+import { GuideSearch } from './GuideSearch.tsx';
+import { PX_PER_MINUTE, programBlock, timeAt, timeOffset } from './layout.ts';
 import { reserveMarksByProgram } from './reserveState.ts';
 
-const DAYS_AHEAD = 8;
-const HOURS = Array.from({ length: 24 }, (_, i) => (GUIDE_DAY_START_HOUR + i) % 24);
+const DAYS = 8;
+const HOUR_MS = 60 * 60 * 1000;
+/** 画面の外も、この時間ぶんは先に描いておく（速くスクロールしても空白が見えないように） */
+const RENDER_MARGIN_MS = 3 * HOUR_MS;
+/** 表示中の前後この時間に入る日の番組表を取りに行く */
+const FETCH_MARGIN_MS = 6 * HOUR_MS;
+/** ジャンプしたとき、目的の時刻の上に空けておく高さ */
+const JUMP_OFFSET_PX = 60;
 
+type Channel = { id: number; name: string };
+
+/** 8 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
 export const GuidePage = () => {
   const now = useNow();
-  const today = guideDayStart(now);
-  const [dayStart, setDayStart] = useState(today);
-  const dayEnd = dayStart + DAY_LENGTH_MS;
-  const [selected, setSelected] = useState<{ programId: number; channelName: string }>();
+  // 表の始まりは開いた日の 4 時で固定する（日付をまたいでも位置がずれないように）
+  const [rangeStart] = useState(() => guideDayStart(Date.now()));
+  const rangeEnd = addDays(rangeStart, DAYS);
+  const days = useMemo(
+    () => Array.from({ length: DAYS }, (_, i) => addDays(rangeStart, i)),
+    [rangeStart],
+  );
 
-  const schedules = useSchedules(dayStart, dayEnd);
-  const reserveLists = useReserveLists(dayStart, dayEnd);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: 800 });
+  const viewStart = timeAt(view.top, rangeStart);
+  const viewEnd = timeAt(view.top + view.height, rangeStart);
+
+  // 一度表示した日は取り続ける（スクロールで戻ったときに消えないように）
+  const [wantedDays, setWantedDays] = useState<ReadonlySet<number>>(new Set());
+  useEffect(() => {
+    const needed = days.filter(
+      (day) => day < viewEnd + FETCH_MARGIN_MS && day + DAY_LENGTH_MS > viewStart - FETCH_MARGIN_MS,
+    );
+    setWantedDays((prev) =>
+      needed.every((day) => prev.has(day)) ? prev : new Set([...prev, ...needed]),
+    );
+  }, [days, viewStart, viewEnd]);
+  const results = useScheduleDays(days, DAY_LENGTH_MS, (day) => wantedDays.has(day));
+
+  const { showSub, setShowSub, isShown } = useChannelFilter();
+  const { channels, programsByChannel } = useMemo(() => {
+    const channels: Channel[] = [];
+    const programsByChannel = new Map<number, Map<number, Program>>();
+    for (const result of results) {
+      for (const { channel, programs } of result.data ?? []) {
+        let byId = programsByChannel.get(channel.id);
+        if (!byId) {
+          byId = new Map();
+          programsByChannel.set(channel.id, byId);
+          channels.push({ id: channel.id, name: channel.name });
+        }
+        // 日をまたぐ番組は両方の日に入っているので、ID でまとめる
+        for (const program of programs) byId.set(program.id, program);
+      }
+    }
+    return { channels, programsByChannel };
+  }, [results]);
+  const visibleChannels = channels.filter((channel) => isShown(channel.id));
+  const channelNames = useMemo(
+    () => new Map(channels.map((channel) => [channel.id, channel.name])),
+    [channels],
+  );
+
+  const reserveLists = useReserveLists(rangeStart, rangeEnd);
   const marks = useMemo(() => reserveMarksByProgram(reserveLists.data), [reserveLists.data]);
 
-  const nowTop = nowOffset(now, dayStart, dayEnd);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const hasSchedules = schedules.data !== undefined;
+  const [selected, setSelected] = useState<Program>();
+  const [highlight, setHighlight] = useState<number>();
+  const [jump, setJump] = useState<{ time: number; channelId?: number }>();
 
-  // 今日を開いたときは現在時刻の少し上までスクロールする。日付を切り替えたら先頭に戻す
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 日付の切り替えと初回描画のときだけ動かす
+  const hasData = channels.length > 0;
+  const error = results.find((result) => result.error)?.error;
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setView({ top: el.scrollTop, height: el.clientHeight });
+  };
+
+  // 最初は現在時刻の少し上を出す
   useEffect(() => {
-    if (!scrollRef.current || !hasSchedules) return;
-    scrollRef.current.scrollTop = dayStart === today && nowTop !== null ? nowTop - 60 : 0;
-  }, [dayStart, hasSchedules]);
+    if (hasData) setJump({ time: Date.now() });
+  }, [hasData]);
 
-  const selectedProgram = selected
-    ? schedules.data
-        ?.flatMap((schedule) => schedule.programs)
-        .find((program) => program.id === selected.programId)
-    : undefined;
+  // ジャンプは描画のあとで行う（サブチャンネルを出した直後は、列がまだないため）
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!jump || !el || !hasData) return;
+    el.scrollTop = Math.max(0, timeOffset(jump.time, rangeStart) - JUMP_OFFSET_PX);
+    if (jump.channelId !== undefined) {
+      const column = el.querySelector<HTMLElement>(`[data-channel-id="${jump.channelId}"]`);
+      const hours = el.querySelector<HTMLElement>('.guide-hours');
+      if (column) {
+        el.scrollLeft = Math.max(0, column.offsetLeft - (hours?.offsetWidth ?? 0));
+      }
+    }
+    setView({ top: el.scrollTop, height: el.clientHeight });
+    setJump(undefined);
+  }, [jump, hasData, rangeStart]);
+
+  const jumpToProgram = (program: Program) => {
+    if (!isShown(program.channelId)) setShowSub(true);
+    setHighlight(program.id);
+    setJump({ time: program.startAt, channelId: program.channelId });
+  };
+
+  // 強調表示は少ししたら消す
+  useEffect(() => {
+    if (highlight === undefined) return;
+    const id = setTimeout(() => setHighlight(undefined), 4000);
+    return () => clearTimeout(id);
+  }, [highlight]);
+
+  // 画面の上端が入っている日を選択中として表示する
+  const currentDay = guideDayStart(viewStart + 1);
+  const totalHeight = timeOffset(rangeEnd, rangeStart);
+  const nowTop = now >= rangeStart && now < rangeEnd ? timeOffset(now, rangeStart) : null;
+  const renderFrom = viewStart - RENDER_MARGIN_MS;
+  const renderTo = viewEnd + RENDER_MARGIN_MS;
 
   return (
     <div className="guide">
-      <div className="guide-days" role="tablist">
-        {Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(today, i)).map((day) => (
-          <button
-            key={day}
-            type="button"
-            role="tab"
-            aria-selected={day === dayStart}
-            onClick={() => setDayStart(day)}
-          >
-            {formatDate(day)}
-          </button>
-        ))}
+      <div className="guide-toolbar">
+        <div className="guide-days" role="tablist">
+          {days.map((day) => (
+            <button
+              key={day}
+              type="button"
+              role="tab"
+              aria-selected={day === currentDay}
+              onClick={() => setJump({ time: day + (JUMP_OFFSET_PX / PX_PER_MINUTE) * 60 * 1000 })}
+            >
+              {formatDate(day)}
+            </button>
+          ))}
+        </div>
+        <label className="guide-sub-toggle">
+          <input type="checkbox" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} />
+          サブチャンネル
+        </label>
+        <GuideSearch
+          rangeStart={rangeStart}
+          rangeEnd={rangeEnd}
+          channelNames={channelNames}
+          onSelect={jumpToProgram}
+        />
       </div>
 
-      {schedules.error && <p className="error">{schedules.error.message}</p>}
-      {schedules.isPending && <p className="muted">読み込み中…</p>}
+      {error && <p className="error">{error.message}</p>}
+      {!hasData && !error && <p className="muted">読み込み中…</p>}
 
-      {schedules.data && (
-        <div className="guide-scroll" ref={scrollRef}>
-          <div
-            className="guide-grid"
-            style={{
-              gridTemplateColumns: `3rem repeat(${schedules.data.length}, minmax(10rem, 1fr))`,
-            }}
-          >
-            <div className="guide-corner" />
-            {schedules.data.map(({ channel }) => (
-              <Link
-                key={channel.id}
-                to={`/live/${channel.id}`}
-                className="guide-channel"
-                title="ライブで見る"
-              >
-                {channel.name}
-              </Link>
-            ))}
+      <div className="guide-scroll" ref={scrollRef} onScroll={onScroll} hidden={!hasData}>
+        <div
+          className="guide-grid"
+          style={{
+            gridTemplateColumns: `3rem repeat(${visibleChannels.length}, minmax(10rem, 1fr))`,
+          }}
+        >
+          <div className="guide-corner" />
+          {visibleChannels.map((channel) => (
+            <Link
+              key={channel.id}
+              to={`/live/${channel.id}`}
+              className="guide-channel"
+              title="ライブで見る"
+            >
+              {channel.name}
+            </Link>
+          ))}
 
-            <div className="guide-hours">
-              {HOURS.map((hour) => (
-                <div key={hour} className="guide-hour" style={{ height: 60 * PX_PER_MINUTE }}>
+          <div className="guide-hours" style={{ height: totalHeight }}>
+            {Array.from({ length: DAYS * 24 }, (_, i) => {
+              const hour = (GUIDE_DAY_START_HOUR + i) % 24;
+              const at = rangeStart + i * HOUR_MS;
+              return (
+                <div
+                  key={at}
+                  className="guide-hour"
+                  data-day-start={i % 24 === 0 || undefined}
+                  style={{ height: 60 * PX_PER_MINUTE }}
+                >
+                  {i % 24 === 0 && <span className="guide-hour-date">{formatDate(at)}</span>}
                   {hour}
                 </div>
-              ))}
-            </div>
-
-            {schedules.data.map(({ channel, programs }) => (
-              <div
-                key={channel.id}
-                className="guide-column"
-                style={{ height: 24 * 60 * PX_PER_MINUTE }}
-              >
-                {programs.map((program) => {
-                  const block = programBlock(program, dayStart, dayEnd);
-                  if (!block) return null;
-                  const mark = marks.get(program.id);
-                  return (
-                    <button
-                      key={program.id}
-                      type="button"
-                      className="guide-program"
-                      data-reserve={mark?.state}
-                      data-genre={program.genre1}
-                      data-past={program.endAt <= now || undefined}
-                      style={{ top: block.top, height: block.height }}
-                      onClick={() =>
-                        setSelected({ programId: program.id, channelName: channel.name })
-                      }
-                    >
-                      <span className="guide-program-time">{formatTime(program.startAt)}</span>
-                      <span className="guide-program-name">{program.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-
-            {nowTop !== null && (
-              <div
-                className="guide-now"
-                style={{ top: `calc(var(--guide-header) + ${nowTop}px)` }}
-              />
-            )}
+              );
+            })}
           </div>
-        </div>
-      )}
 
-      {selected && selectedProgram && (
+          {visibleChannels.map((channel) => (
+            <div
+              key={channel.id}
+              className="guide-column"
+              data-channel-id={channel.id}
+              style={{ height: totalHeight }}
+            >
+              {[...(programsByChannel.get(channel.id)?.values() ?? [])].map((program) => {
+                if (program.endAt <= renderFrom || program.startAt >= renderTo) return null;
+                const block = programBlock(program, rangeStart, rangeEnd);
+                if (!block) return null;
+                const mark = marks.get(program.id);
+                return (
+                  <button
+                    key={program.id}
+                    type="button"
+                    className="guide-program"
+                    data-reserve={mark?.state}
+                    data-genre={program.genre1}
+                    data-past={program.endAt <= now || undefined}
+                    data-highlight={program.id === highlight || undefined}
+                    style={{ top: block.top, height: block.height }}
+                    onClick={() => setSelected(program)}
+                  >
+                    <span className="guide-program-time">{formatTime(program.startAt)}</span>
+                    <span className="guide-program-name">{program.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+
+          {days.slice(1).map((day) => (
+            <div
+              key={day}
+              className="guide-day-line"
+              style={{ top: `calc(var(--guide-header) + ${timeOffset(day, rangeStart)}px)` }}
+            />
+          ))}
+          {nowTop !== null && (
+            <div className="guide-now" style={{ top: `calc(var(--guide-header) + ${nowTop}px)` }} />
+          )}
+        </div>
+      </div>
+
+      {selected && (
         <ProgramDialog
-          program={selectedProgram}
-          channelName={selected.channelName}
-          mark={marks.get(selectedProgram.id)}
+          program={selected}
+          channelName={channelNames.get(selected.channelId) ?? ''}
+          mark={marks.get(selected.id)}
           onClose={() => setSelected(undefined)}
         />
       )}

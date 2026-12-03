@@ -218,11 +218,101 @@ button.danger {
   height: 100%;
 }
 
+.guide-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+}
+
 .guide-days {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 0.25rem;
-  padding: 0.5rem 1rem;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.guide-sub-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+
+.guide-search {
+  position: relative;
+  width: min(18rem, 40vw);
+}
+
+.guide-search-popup {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 10;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: 70svh;
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.guide-search-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+.guide-search-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-search-check {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.guide-search-result {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  text-align: left;
+}
+
+.guide-search-result:hover {
+  background: var(--accent);
+}
+
+/* 狭い画面では、日付ボタンの下に設定と検索を並べる */
+@media (max-width: 720px) {
+  .guide-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .guide-days {
+    flex-basis: 100%;
+  }
+
+  .guide-search {
+    flex: 1;
+    width: auto;
+  }
 }
 
 .guide-days button {
@@ -375,6 +465,40 @@ button.danger {
 .guide-program-time {
   margin-right: 0.35rem;
   font-weight: 700;
+}
+
+.guide-hour[data-day-start] {
+  border-top: 2px solid var(--foreground);
+}
+
+.guide-hour-date {
+  display: block;
+  font-size: 0.7rem;
+  line-height: 1.2;
+  color: var(--foreground);
+}
+
+.guide-day-line {
+  position: absolute;
+  left: 3rem;
+  right: 0;
+  height: 2px;
+  background: var(--foreground);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.guide-program[data-highlight] {
+  z-index: 1;
+  outline: 3px solid var(--primary);
+  outline-offset: -3px;
+  animation: guide-highlight 1s ease-in-out 3;
+}
+
+@keyframes guide-highlight {
+  50% {
+    outline-color: transparent;
+  }
 }
 
 .guide-now {

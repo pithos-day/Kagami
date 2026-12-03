@@ -25,6 +25,10 @@ export const programBlock = (
   };
 };
 
-/** 表示範囲内の現在時刻の位置。範囲外なら null */
-export const nowOffset = (now: number, windowStart: number, windowEnd: number): number | null =>
-  now < windowStart || now >= windowEnd ? null : ((now - windowStart) / MINUTE_MS) * PX_PER_MINUTE;
+/** 表の始まりから time までの高さ（px） */
+export const timeOffset = (time: number, rangeStart: number): number =>
+  ((time - rangeStart) / MINUTE_MS) * PX_PER_MINUTE;
+
+/** 表の上端から px の位置の時刻 */
+export const timeAt = (px: number, rangeStart: number): number =>
+  rangeStart + (px / PX_PER_MINUTE) * MINUTE_MS;

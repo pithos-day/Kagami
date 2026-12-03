@@ -20,11 +20,8 @@ const AppShell = () => {
       <header className="app-header">
         <span className="app-title">Kagami</span>
         <nav className="app-nav">
-          <NavLink to="/" end>
-            番組表
-          </NavLink>
+          <NavLink to="/guide">番組表</NavLink>
           <NavLink to="/live">ライブ</NavLink>
-          <NavLink to="/search">検索</NavLink>
           <NavLink to="/reserves">予約</NavLink>
           {isAdmin && <NavLink to="/rules">ルール</NavLink>}
           <NavLink to="/recorded">録画</NavLink>

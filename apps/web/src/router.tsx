@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import { Layout } from './components/Layout.tsx';
 import { AccountPage } from './features/account/AccountPage.tsx';
 import { AdminOnly } from './features/auth/AdminOnly.tsx';
@@ -9,17 +9,19 @@ import { RecordedPage } from './features/recorded/RecordedPage.tsx';
 import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
-import { SearchPage } from './features/search/SearchPage.tsx';
 import { UsersPage } from './features/users/UsersPage.tsx';
 
 export const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
-      { index: true, element: <GuidePage /> },
+      // トップページができるまでは番組表を出す
+      { index: true, element: <Navigate to="/guide" replace /> },
+      { path: 'guide', element: <GuidePage /> },
+      // 検索は番組表に統合した
+      { path: 'search', element: <Navigate to="/guide" replace /> },
       { path: 'live', element: <LivePage /> },
       { path: 'live/:channelId', element: <LivePage /> },
-      { path: 'search', element: <SearchPage /> },
       { path: 'reserves', element: <ReservesPage /> },
       {
         path: 'rules',

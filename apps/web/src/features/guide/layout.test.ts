@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nowOffset, PX_PER_MINUTE, programBlock } from './layout.ts';
+import { PX_PER_MINUTE, programBlock, timeAt, timeOffset } from './layout.ts';
 
 const HOUR = 60 * 60 * 1000;
 const windowStart = 0;
@@ -33,12 +33,9 @@ describe('programBlock', () => {
   });
 });
 
-describe('nowOffset', () => {
-  it('範囲内なら位置を返す', () => {
-    expect(nowOffset(HOUR, windowStart, windowEnd)).toBe(60 * PX_PER_MINUTE);
-  });
-
-  it('範囲外なら null', () => {
-    expect(nowOffset(24 * HOUR, windowStart, windowEnd)).toBeNull();
+describe('timeOffset と timeAt', () => {
+  it('時刻と高さを相互に変換する', () => {
+    expect(timeOffset(HOUR, windowStart)).toBe(60 * PX_PER_MINUTE);
+    expect(timeAt(60 * PX_PER_MINUTE, windowStart)).toBe(HOUR);
   });
 });
