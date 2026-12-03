@@ -25,6 +25,8 @@ type Pipeline interface {
 	Stop()
 	// 録画の実際の開始位置（秒）。ライブは 0
 	StartPosition() float64
+	// ライブの受信状況。録画は nil
+	Signal() *media.Signal
 }
 
 type Starter func(src media.Source, q media.Quality, dir string) Pipeline
@@ -42,6 +44,8 @@ type State struct {
 	Error  string `json:"error,omitempty"`
 	// 準備ができたときの、録画の実際の開始位置（秒）
 	StartPosition float64 `json:"startPosition"`
+	// ライブの受信状況（チューナーの受信が悪いとパケットが欠ける）
+	Signal *media.Signal `json:"signal,omitempty"`
 }
 
 var ErrNotFound = errors.New("セッションがありません（時間切れか、サーバーが再起動しました）")
@@ -221,7 +225,7 @@ func stateOf(p Pipeline) State {
 	}
 	select {
 	case <-p.Ready():
-		return State{Status: Ready, StartPosition: p.StartPosition()}
+		return State{Status: Ready, StartPosition: p.StartPosition(), Signal: p.Signal()}
 	default:
 	}
 	if isDone(p) {

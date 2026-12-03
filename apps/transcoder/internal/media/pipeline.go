@@ -42,6 +42,9 @@ type Pipeline struct {
 	done   chan struct{}
 	cancel context.CancelFunc
 
+	// signal はライブの受信状況。録画では nil
+	signal *SignalMeter
+
 	mu    sync.Mutex
 	err   error
 	start float64
@@ -56,6 +59,15 @@ func (p *Pipeline) setErr(err error)       { p.mu.Lock(); p.err = err; p.mu.Unlo
 // StartPosition は録画の実際の開始位置（秒）。バイト位置で読み始めるので、指定した位置と少しずれる
 func (p *Pipeline) StartPosition() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.start }
 
+// Signal はライブの受信状況。録画では nil
+func (p *Pipeline) Signal() *Signal {
+	if p.signal == nil {
+		return nil
+	}
+	s := p.signal.Signal()
+	return &s
+}
+
 // Stop は ffmpeg と Mirakurun の接続を止めて、出力を消す。何度呼んでもよい
 func (p *Pipeline) Stop() {
 	p.cancel()
@@ -67,6 +79,9 @@ func (p *Pipeline) Stop() {
 func (rt Runtime) Start(src Source, q Quality, dir string) *Pipeline {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Pipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
+	if src.Kind == Live {
+		p.signal = NewSignalMeter()
+	}
 	go func() {
 		defer close(p.done)
 		defer cancel()
@@ -115,6 +130,9 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 		defer r.Close()
 		filter = exec.CommandContext(ctx, rt.TSReadEx, TSReadExArgs...)
 		filter.Stdin = body
+		if p.signal != nil {
+			filter.Stdin = p.signal.Reader(body)
+		}
 		filter.Stdout = w
 		filter.Stderr = filterStderr
 		filter.WaitDelay = 5 * time.Second

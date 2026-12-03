@@ -29,6 +29,7 @@ func (f *fakePipeline) Dir() string            { return f.dir }
 func (f *fakePipeline) Ready() <-chan struct{} { return f.ready }
 func (f *fakePipeline) Done() <-chan struct{}  { return f.done }
 func (f *fakePipeline) StartPosition() float64 { return 0 }
+func (f *fakePipeline) Signal() *media.Signal  { return nil }
 func (f *fakePipeline) Err() error             { f.mu.Lock(); defer f.mu.Unlock(); return f.err }
 func (f *fakePipeline) Stop() {
 	f.mu.Lock()
