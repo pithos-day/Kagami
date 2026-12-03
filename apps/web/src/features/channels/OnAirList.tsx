@@ -24,7 +24,7 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
   if (!broadcasting.data) return <p className="muted">読み込み中…</p>;
 
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="m-0 flex list-none flex-col gap-1 p-0">
       {items.map(({ channel, program }) => {
         const progress = (now - program.startAt) / (program.endAt - program.startAt);
         return (
@@ -35,9 +35,12 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
                 'flex gap-3 rounded-lg p-2 text-inherit no-underline hover:bg-accent',
                 channel.id === currentChannelId && 'bg-accent',
               )}
-              aria-current={channel.id === currentChannelId ? 'page' : undefined}
             >
-              <ChannelLogo channelId={channel.id} name={channel.name} />
+              <ChannelLogo
+                channelId={channel.id}
+                name={channel.name}
+                hasLogo={channel.hasLogoData}
+              />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs text-muted-foreground">
                   {channel.name}　{formatTime(program.startAt)}〜{formatTime(program.endAt)}

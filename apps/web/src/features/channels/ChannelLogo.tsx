@@ -5,26 +5,34 @@ import { useState } from 'react';
 export const ChannelLogo = ({
   channelId,
   name,
+  hasLogo = true,
   className,
 }: {
   channelId: number;
   name: string;
+  /** EPGStation の hasLogoData。false ならロゴを取りに行かない */
+  hasLogo?: boolean;
   className?: string;
 }) => {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(!hasLogo);
   const classes = cn(
-    'flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white',
+    'flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md',
     className,
   );
   if (failed) {
     return (
-      <span className={cn(classes, 'bg-muted text-xs font-bold text-muted-foreground')}>
+      <span
+        className={cn(
+          classes,
+          'bg-muted px-1 text-center text-[0.65rem] font-bold leading-tight text-muted-foreground',
+        )}
+      >
         {name.slice(0, 3)}
       </span>
     );
   }
   return (
-    <span className={classes}>
+    <span className={cn(classes, 'bg-white')}>
       <img
         src={`/api/epg/channels/${channelId}/logo`}
         alt=""
