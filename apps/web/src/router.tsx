@@ -1,5 +1,7 @@
 import { createBrowserRouter } from 'react-router';
 import { Layout } from './components/Layout.tsx';
+import { AccountPage } from './features/account/AccountPage.tsx';
+import { AdminOnly } from './features/auth/AdminOnly.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
 import { LivePage } from './features/live/LivePage.tsx';
 import { RecordedDetailPage } from './features/recorded/RecordedDetailPage.tsx';
@@ -8,6 +10,7 @@ import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
 import { SearchPage } from './features/search/SearchPage.tsx';
+import { UsersPage } from './features/users/UsersPage.tsx';
 
 export const router = createBrowserRouter([
   {
@@ -18,11 +21,41 @@ export const router = createBrowserRouter([
       { path: 'live/:channelId', element: <LivePage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'reserves', element: <ReservesPage /> },
-      { path: 'rules', element: <RulesPage /> },
-      { path: 'rules/new', element: <RuleEditPage /> },
-      { path: 'rules/:ruleId', element: <RuleEditPage /> },
+      {
+        path: 'rules',
+        element: (
+          <AdminOnly>
+            <RulesPage />
+          </AdminOnly>
+        ),
+      },
+      {
+        path: 'rules/new',
+        element: (
+          <AdminOnly>
+            <RuleEditPage />
+          </AdminOnly>
+        ),
+      },
+      {
+        path: 'rules/:ruleId',
+        element: (
+          <AdminOnly>
+            <RuleEditPage />
+          </AdminOnly>
+        ),
+      },
       { path: 'recorded', element: <RecordedPage /> },
       { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
+      {
+        path: 'users',
+        element: (
+          <AdminOnly>
+            <UsersPage />
+          </AdminOnly>
+        ),
+      },
+      { path: 'account', element: <AccountPage /> },
     ],
   },
 ]);

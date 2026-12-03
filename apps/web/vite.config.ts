@@ -6,32 +6,29 @@ const envDir = '../..';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, envDir, '');
-  const epgstation = env.EPGSTATION_URL || 'http://127.0.0.1:8888';
-  // transcoder はサーバーの 127.0.0.1 でしか待ち受けないので、別のマシンで開発するときはデプロイ先の proxy を指す
-  const play = env.PLAY_DEV_URL || `http://127.0.0.1:${env.TRANSCODER_PORT || 8082}`;
+  // API はログインを確かめる server を通すので、開発中もデプロイ済みの Kagami（proxy）に転送する
+  const kagami = env.KAGAMI_DEV_URL || `http://127.0.0.1:${env.KAGAMI_PORT || 8080}`;
+
+  // changeOrigin で Host が転送先に変わるので、server の同一オリジン確認に合わせて Origin も外す
+  const api = {
+    target: kagami,
+    changeOrigin: true,
+    configure: (proxy: {
+      on: (event: 'proxyReq', cb: (req: { removeHeader: (name: string) => void }) => void) => void;
+    }) => {
+      proxy.on('proxyReq', (req) => req.removeHeader('origin'));
+    },
+  };
 
   return {
     envDir,
     plugins: [react()],
     // 再生時だけ読み込む hls.js が単体で 500 kB を少し超える
     build: { chunkSizeWarningLimit: 700 },
-    // 本番の proxy（Caddy）と同じパスで EPGStation に転送する
     server: {
       proxy: {
-        '/api/epg': {
-          target: epgstation,
-          changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api\/epg/, '/api'),
-        },
-        '/api/play': {
-          target: play,
-          changeOrigin: true,
-        },
-        '/socket.io': {
-          target: epgstation,
-          changeOrigin: true,
-          ws: true,
-        },
+        '/api': api,
+        '/socket.io': { ...api, ws: true },
       },
     },
   };

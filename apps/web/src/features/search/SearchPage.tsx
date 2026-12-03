@@ -3,10 +3,12 @@ import { Link, useSearchParams } from 'react-router';
 import { useSearchPrograms } from '../../api/epgstation/queries.ts';
 import { ProgramList } from '../../components/ProgramList.tsx';
 import { useDebounced } from '../../lib/useDebounced.ts';
+import { useIsAdmin } from '../auth/currentUser.ts';
 
 /** 番組をキーワードで探す。キーワードは URL に残し、戻ったときも同じ結果を出す */
 export const SearchPage = () => {
   const [params, setParams] = useSearchParams();
+  const isAdmin = useIsAdmin();
   const keyword = params.get('q') ?? '';
   const [withDescription, setWithDescription] = useState(params.get('desc') === '1');
   const debounced = useDebounced(keyword.trim());
@@ -32,7 +34,7 @@ export const SearchPage = () => {
     <section className="page">
       <div className="page-header">
         <h1>番組検索</h1>
-        {debounced && (
+        {isAdmin && debounced && (
           <Link to={`/rules/new?keyword=${encodeURIComponent(debounced)}`} className="button">
             このキーワードでルールを作る
           </Link>

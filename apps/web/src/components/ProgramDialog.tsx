@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import type { Program } from '../api/epgstation/client.ts';
 import { useAddReserve, useDeleteReserve, useUnskipReserve } from '../api/epgstation/queries.ts';
+import { reserveOwner, useOwners } from '../api/kagami/auth.ts';
+import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
 import { ruleKeyword } from '../lib/programName.ts';
 import { formatRange } from '../lib/time.ts';
@@ -16,6 +18,9 @@ type Props = {
 
 export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null);
+  const isAdmin = useIsAdmin();
+  const owners = useOwners();
+  const owner = mark && reserveOwner(owners.data, { id: mark.reserveId, ruleId: mark.ruleId });
   const addReserve = useAddReserve();
   const deleteReserve = useDeleteReserve();
   const unskipReserve = useUnskipReserve();
@@ -37,6 +42,12 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         </p>
         <h2>{program.name}</h2>
       </header>
+      {mark && mark.state !== 'skip' && (
+        <p className="program-dialog-meta">
+          {mark.ruleId !== undefined ? 'ルールで予約' : '予約'}：
+          {owner ?? '不明（Kagami 以外で予約）'}
+        </p>
+      )}
       {program.description && <p>{program.description}</p>}
       {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
       {error && <p className="error">{error.message}</p>}
@@ -55,7 +66,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
           >
             予約する
           </button>
-        ) : mark.state === 'skip' ? (
+        ) : !isAdmin ? null : mark.state === 'skip' ? (
           <button
             type="button"
             disabled={pending}
@@ -73,12 +84,14 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
             {mark.ruleId !== undefined ? 'ルールの予約から除外する' : '予約を取り消す'}
           </button>
         )}
-        <Link
-          to={`/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
-          className="button"
-        >
-          この番組名でルールを作る
-        </Link>
+        {isAdmin && (
+          <Link
+            to={`/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
+            className="button"
+          >
+            この番組名でルールを作る
+          </Link>
+        )}
         <button type="button" onClick={() => ref.current?.close()}>
           閉じる
         </button>

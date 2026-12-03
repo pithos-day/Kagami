@@ -9,6 +9,7 @@ import {
 import { thumbnailUrl, videoDownloadUrl } from '../../api/epgstation/urls.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
+import { useIsAdmin } from '../auth/currentUser.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 
 export const RecordedDetailPage = () => {
@@ -18,6 +19,7 @@ export const RecordedDetailPage = () => {
   const channels = useChannels();
   const setProtected = useSetRecordedProtected();
   const deleteRecorded = useDeleteRecorded();
+  const isAdmin = useIsAdmin();
   const [playingFileId, setPlayingFileId] = useState<number>();
   const channelName = useMemo(
     () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
@@ -66,23 +68,25 @@ export const RecordedDetailPage = () => {
           />
           自動削除から保護する
         </label>
-        <button
-          type="button"
-          className="danger"
-          disabled={deleteRecorded.isPending || item.isRecording || item.isProtected}
-          title={item.isProtected ? '保護を外すと削除できます' : undefined}
-          onClick={() => {
-            if (
-              window.confirm(
-                `「${item.name}」を削除しますか？録画ファイルも削除され、元に戻せません。`,
-              )
-            ) {
-              deleteRecorded.mutate(item.id, { onSuccess: () => navigate('/recorded') });
-            }
-          }}
-        >
-          削除
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            className="danger"
+            disabled={deleteRecorded.isPending || item.isRecording || item.isProtected}
+            title={item.isProtected ? '保護を外すと削除できます' : undefined}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `「${item.name}」を削除しますか？録画ファイルも削除され、元に戻せません。`,
+                )
+              ) {
+                deleteRecorded.mutate(item.id, { onSuccess: () => navigate('/recorded') });
+              }
+            }}
+          >
+            削除
+          </button>
+        )}
       </div>
 
       {item.description && <p>{item.description}</p>}

@@ -123,6 +123,31 @@ button.danger {
   text-decoration: none;
 }
 
+.app-account {
+  margin-left: auto;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-account.active {
+  color: var(--text);
+}
+
+/* ログイン・アカウントのフォーム */
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 24rem;
+}
+
+.field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 .app-nav a.active {
   color: var(--text);
   font-weight: 600;
@@ -390,6 +415,9 @@ a.button.primary {
   color: var(--accent-text);
 }
 
+input:not([type]),
+input[type='text'],
+input[type='password'],
 input[type='search'],
 input[type='number'],
 select {
@@ -765,6 +793,17 @@ a.chip.active {
 .player-seek {
   flex: 1;
   min-width: 10rem;
+}
+
+.tuner-status {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.tuner-status .badge {
+  margin: 0 0.5rem 0 0;
 }
 
 .live > * + * {

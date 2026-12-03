@@ -1,4 +1,5 @@
 import createClient from 'openapi-fetch';
+import { onUnauthorized } from '../kagami/auth.ts';
 import type { components, paths } from './schema';
 
 type Schemas = components['schemas'];
@@ -14,3 +15,10 @@ export type ReserveLists = Record<'normal' | 'conflicts' | 'skips' | 'overlaps',
 
 /** proxy（本番は Caddy、開発は Vite）が /api/epg/* を EPGStation の /api/* に転送する */
 export const epg = createClient<paths>({ baseUrl: '/api/epg' });
+
+// ログインが切れたら（別の端末でパスワードを変えたなど）ログイン画面に戻す
+epg.use({
+  onResponse: ({ response }) => {
+    if (response.status === 401) onUnauthorized();
+  },
+});

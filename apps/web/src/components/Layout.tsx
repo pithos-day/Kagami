@@ -1,8 +1,18 @@
 import { NavLink, Outlet } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
+import { AuthGate } from '../features/auth/AuthGate.tsx';
+import { useCurrentUser } from '../features/auth/currentUser.ts';
 
-export const Layout = () => {
+export const Layout = () => (
+  <AuthGate>
+    <AppShell />
+  </AuthGate>
+);
+
+const AppShell = () => {
   useEpgEvents();
+  const user = useCurrentUser();
+  const isAdmin = user.role === 'admin';
 
   return (
     <div className="app">
@@ -15,9 +25,13 @@ export const Layout = () => {
           <NavLink to="/live">ライブ</NavLink>
           <NavLink to="/search">検索</NavLink>
           <NavLink to="/reserves">予約</NavLink>
-          <NavLink to="/rules">ルール</NavLink>
+          {isAdmin && <NavLink to="/rules">ルール</NavLink>}
           <NavLink to="/recorded">録画</NavLink>
+          {isAdmin && <NavLink to="/users">ユーザー</NavLink>}
         </nav>
+        <NavLink to="/account" className="app-account">
+          {user.name}
+        </NavLink>
       </header>
       <main className="app-main">
         <Outlet />

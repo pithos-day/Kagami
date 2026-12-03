@@ -8,19 +8,40 @@ Mirakurun と EPGStation は含みません。既存の環境に URL で接続�
 ```
 compose.yml        全サービスを include するエントリーポイント
 .env.example       接続先などの環境設定
-proxy/             Caddy。web・EPGStation API・transcoder を同一オリジンにまとめる
+proxy/             Caddy。web と server を同一オリジンにまとめる
 apps/web/          フロント（Vite + React）
-apps/transcoder/   トランスコードサーバー（Go）。ライブと録画を HLS（fMP4）に変換する
+apps/server/       ログインとアカウントの管理（Go）。権限を確かめて EPGStation と transcoder に転送する
+apps/transcoder/   トランスコードサーバー（Go）。ライブと録画を HLS に変換する
+data/              server のユーザー情報（リポジトリには含めない）
 ```
 
 ## ルーティング
 
-| パス           | 転送先              |
-| -------------- | ------------------- |
-| `/api/epg/*`   | EPGStation `/api/*` |
-| `/socket.io/*` | EPGStation          |
-| `/api/play/*`  | transcoder          |
-| `/*`           | web                 |
+| パス                          | 転送先                                            |
+| ----------------------------- | ------------------------------------------------- |
+| `/api/auth/*`・`/api/users/*` | server（ログインとユーザー管理）                  |
+| `/api/epg/*`                  | server → EPGStation `/api/*`（許可した API だけ） |
+| `/api/play/*`                 | server → transcoder                               |
+| `/api/kagami/*`               | server（予約した人・チューナーの使用状況）        |
+| `/socket.io/*`                | server → EPGStation                               |
+| `/*`                          | web                                               |
+
+## アカウント
+
+最初に開くと管理者の作成画面になります。ほかの人のアカウントは管理者が「ユーザー」画面で追加します。
+
+- 一般ユーザー: 番組表・検索・予約・視聴・録画の再生ができます。誰が予約したか、誰がチューナーで視聴中かが表示されます。
+- 管理者: 加えて、予約の取り消し・除外、録画の削除、ルール、ユーザーの管理ができます。
+
+この制限は Kagami を通したときだけ効きます。EPGStation（8888）と Mirakurun（40772）のポートに直接つなげば制限なく操作できます。
+
+パスワードを忘れたときは、サーバーで次のように再設定します（動いている server を止めてから実行します）。
+
+```sh
+docker compose stop server
+echo '新しいパスワード' | docker compose run --rm -T server reset-password <ユーザー名>
+docker compose start server
+```
 
 ## セットアップ
 
@@ -37,11 +58,11 @@ docker compose up -d --build
 
 ```sh
 pnpm install
-cp .env.example .env   # EPGSTATION_URL と PLAY_DEV_URL を開発マシンから届く URL にする
+cp .env.example .env   # KAGAMI_DEV_URL をデプロイ済みの Kagami の URL にする
 pnpm dev
 ```
 
-`pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*`・`/socket.io/*` は EPGStation へ、`/api/play/*` は `PLAY_DEV_URL`（既定はローカルの transcoder）へ転送されます。
+`pnpm dev` は `apps/web` の Vite を起動します。`/api/*`・`/socket.io/*` は `KAGAMI_DEV_URL`（デプロイ済みの Kagami）へ転送するので、そこでログインしたアカウントで動きます。
 
 ### EPGStation の API 型
 

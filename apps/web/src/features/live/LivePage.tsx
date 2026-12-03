@@ -10,6 +10,7 @@ import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
+import { TunerStatus } from './TunerStatus.tsx';
 
 export const LivePage = () => {
   const params = useParams();
@@ -65,6 +66,7 @@ export const LivePage = () => {
           )}
         </div>
       </div>
+      <TunerStatus />
       {program?.description && <p>{program.description}</p>}
     </section>
   );

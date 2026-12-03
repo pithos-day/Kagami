@@ -5,10 +5,14 @@ import {
   useReserves,
   useUnskipReserve,
 } from '../../api/epgstation/queries.ts';
+import { reserveOwner, useOwners } from '../../api/kagami/auth.ts';
 import { formatRange } from '../../lib/time.ts';
+import { useIsAdmin } from '../auth/currentUser.ts';
 
 export const ReservesPage = () => {
   const reserves = useReserves();
+  const owners = useOwners();
+  const isAdmin = useIsAdmin();
   const channels = useChannels();
   const deleteReserve = useDeleteReserve();
   const unskipReserve = useUnskipReserve();
@@ -47,8 +51,12 @@ export const ReservesPage = () => {
                   {reserve.isSkip && <span className="badge">除外</span>}
                 </p>
                 <p className="list-title">{reserve.name}</p>
+                <p className="list-meta">
+                  {reserve.ruleId !== undefined ? 'ルールで予約' : '予約'}：
+                  {reserveOwner(owners.data, reserve) ?? '不明'}
+                </p>
               </div>
-              {reserve.isSkip ? (
+              {!isAdmin ? null : reserve.isSkip ? (
                 <button
                   type="button"
                   disabled={pending}

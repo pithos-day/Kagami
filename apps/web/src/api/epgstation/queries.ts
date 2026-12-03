@@ -11,10 +11,14 @@ const LIST_LIMIT = 1000;
 /** openapi-fetch の結果からエラーを例外にして data を取り出す */
 const unwrap = <T>(result: { data?: T; error?: unknown; response: Response }): T => {
   if (result.error !== undefined || result.data === undefined) {
+    // EPGStation は message、Kagami の server（権限エラーなど）は error でメッセージを返す
+    const body = typeof result.error === 'object' && result.error !== null ? result.error : {};
     const message =
-      typeof result.error === 'object' && result.error !== null && 'message' in result.error
-        ? String(result.error.message)
-        : `${result.response.status} ${result.response.statusText}`;
+      'message' in body
+        ? String(body.message)
+        : 'error' in body
+          ? String(body.error)
+          : `${result.response.status} ${result.response.statusText}`;
     throw new Error(`EPGStation: ${message}`);
   }
   return result.data;
@@ -22,6 +26,7 @@ const unwrap = <T>(result: { data?: T; error?: unknown; response: Response }): T
 
 /** 本文を返さない API（PUT / DELETE）の成否を確かめる */
 const ensureOk = (response: Response) => {
+  if (response.status === 403) throw new Error('この操作は管理者だけができます');
   if (!response.ok) throw new Error(`EPGStation: ${response.status} ${response.statusText}`);
 };
 
