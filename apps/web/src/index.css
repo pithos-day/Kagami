@@ -112,6 +112,10 @@ button.danger {
 .app-nav {
   display: flex;
   gap: 1rem;
+  /* 狭い画面では横にスクロールする */
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
 .app-nav a {
@@ -231,6 +235,48 @@ button.danger {
   font-size: 0.8rem;
   line-height: 1.35;
 }
+
+/* ジャンル（ARIB の大分類）ごとに背景を薄く色付けする */
+.guide-program[data-genre] {
+  background: color-mix(in srgb, var(--genre) 14%, var(--surface));
+}
+
+.guide-program[data-genre='0'] {
+  --genre: #3b82f6;
+} /* ニュース・報道 */
+.guide-program[data-genre='1'] {
+  --genre: #16a34a;
+} /* スポーツ */
+.guide-program[data-genre='2'] {
+  --genre: #f59e0b;
+} /* 情報・ワイドショー */
+.guide-program[data-genre='3'] {
+  --genre: #e11d48;
+} /* ドラマ */
+.guide-program[data-genre='4'] {
+  --genre: #8b5cf6;
+} /* 音楽 */
+.guide-program[data-genre='5'] {
+  --genre: #f97316;
+} /* バラエティ */
+.guide-program[data-genre='6'] {
+  --genre: #b91c1c;
+} /* 映画 */
+.guide-program[data-genre='7'] {
+  --genre: #ec4899;
+} /* アニメ・特撮 */
+.guide-program[data-genre='8'] {
+  --genre: #0d9488;
+} /* ドキュメンタリー・教養 */
+.guide-program[data-genre='9'] {
+  --genre: #a16207;
+} /* 劇場・公演 */
+.guide-program[data-genre='10'] {
+  --genre: #65a30d;
+} /* 趣味・教育 */
+.guide-program[data-genre='11'] {
+  --genre: #0891b2;
+} /* 福祉 */
 
 .guide-program:hover {
   filter: brightness(0.96);

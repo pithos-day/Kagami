@@ -7,6 +7,7 @@ import { RecordedPage } from './features/recorded/RecordedPage.tsx';
 import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
+import { SearchPage } from './features/search/SearchPage.tsx';
 
 export const router = createBrowserRouter([
   {
@@ -15,6 +16,7 @@ export const router = createBrowserRouter([
       { index: true, element: <GuidePage /> },
       { path: 'live', element: <LivePage /> },
       { path: 'live/:channelId', element: <LivePage /> },
+      { path: 'search', element: <SearchPage /> },
       { path: 'reserves', element: <ReservesPage /> },
       { path: 'rules', element: <RulesPage /> },
       { path: 'rules/new', element: <RuleEditPage /> },

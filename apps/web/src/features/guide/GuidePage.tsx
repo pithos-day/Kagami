@@ -108,6 +108,7 @@ export const GuidePage = () => {
                       type="button"
                       className="guide-program"
                       data-reserve={mark?.state}
+                      data-genre={program.genre1}
                       data-past={program.endAt <= now || undefined}
                       style={{ top: block.top, height: block.height }}
                       onClick={() =>
