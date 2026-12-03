@@ -8,7 +8,12 @@ import {
   useReserves,
   useUnskipReserve,
 } from '../api/epgstation/queries.ts';
-import { reserveOwner, useOwners } from '../api/kagami/auth.ts';
+import {
+  reserveBlockedReason,
+  reserveOwner,
+  useOwners,
+  useStorageStatus,
+} from '../api/kagami/auth.ts';
 import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
 import { useTuners } from '../features/player/backend.ts';
@@ -41,6 +46,8 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const isPast = program.endAt <= now;
   const isOnAir = program.startAt <= now && !isPast;
   const conflicts = useConflicts(program, mark === undefined && !isPast);
+  const storage = useStorageStatus();
+  const blocked = mark === undefined && !isPast ? reserveBlockedReason(storage.data) : undefined;
 
   useEffect(() => {
     ref.current?.showModal();
@@ -62,6 +69,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       )}
       {program.description && <p>{program.description}</p>}
       {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
+      {blocked && <p className="error">{blocked}</p>}
       {conflicts.length > 0 && (
         <p className="error">
           同じ時間に「{conflicts.map((r) => r.name).join('」「')}
@@ -79,7 +87,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
           <button
             type="button"
             className="primary"
-            disabled={pending || isPast || conflicts.length > 0}
+            disabled={pending || isPast || conflicts.length > 0 || blocked !== undefined}
             onClick={() => addReserve.mutate(program.id)}
           >
             予約する

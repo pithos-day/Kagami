@@ -1,15 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import {
-  RECORDED_PAGE_SIZE,
-  useChannels,
-  useRecordedList,
-  useStorages,
-} from '../../api/epgstation/queries.ts';
+import { RECORDED_PAGE_SIZE, useChannels, useRecordedList } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
+import { StorageLimitPanel, StorageSummary } from './StorageStatus.tsx';
 
 export const RecordedPage = () => {
   const [input, setInput] = useState('');
@@ -29,6 +25,7 @@ export const RecordedPage = () => {
         <h1>録画 {recorded.data?.total ?? ''} 件</h1>
         <StorageSummary />
       </div>
+      <StorageLimitPanel />
       <input
         type="search"
         className="search"
@@ -92,21 +89,5 @@ export const RecordedPage = () => {
         </nav>
       )}
     </section>
-  );
-};
-
-const StorageSummary = () => {
-  const storages = useStorages();
-  return (
-    <div className="storages">
-      {storages.data?.items.map((storage) => (
-        <div key={storage.name} className="storage" title={storage.name}>
-          <meter min={0} max={storage.total} value={storage.used} high={storage.total * 0.9} />
-          <span className="list-meta">
-            空き {formatBytes(storage.available)} / {formatBytes(storage.total)}
-          </span>
-        </div>
-      ))}
-    </div>
   );
 };

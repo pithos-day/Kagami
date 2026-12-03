@@ -66,6 +66,10 @@ type data struct {
 	RuleOwners    map[string]string `json:"ruleOwners"`
 	// 最後にだれかが視聴したチャンネル。トップページで流すチャンネルの候補にする
 	LastLiveChannel int64 `json:"lastLiveChannel,omitempty"`
+	// 録画の容量の上限と、超えたときの動き
+	StorageLimit StorageLimit `json:"storageLimit"`
+	// 上限を超えたために止めた予約・消した録画（新しい順、最大 storageEventMax 件）
+	StorageEvents []StorageEvent `json:"storageEvents,omitempty"`
 }
 
 var (
@@ -434,4 +438,71 @@ func (s *Store) Owners() Owners {
 		return out
 	}
 	return Owners{Reserves: ids(s.d.ReserveOwners), Rules: ids(s.d.RuleOwners)}
+}
+
+// 録画の容量が上限を超えたときの動き
+const (
+	// LimitBlock は録画が始まる前に予約を止める（ルールの予約は除外、手動の予約は取り消す）
+	LimitBlock = "block"
+	// LimitRemove は保護されていない録画を古い順に消す
+	LimitRemove = "remove"
+	// LimitWarn は表示するだけ
+	LimitWarn = "warn"
+)
+
+type StorageLimit struct {
+	// 0 なら上限なし
+	Bytes  int64  `json:"bytes"`
+	Action string `json:"action"`
+}
+
+var ErrInvalidStorageLimit = errors.New("容量の上限と動作の指定が正しくありません")
+
+func (l StorageLimit) normalized() StorageLimit {
+	if l.Action == "" {
+		l.Action = LimitBlock
+	}
+	return l
+}
+
+func (s *Store) StorageLimit() StorageLimit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.d.StorageLimit.normalized()
+}
+
+func (s *Store) SetStorageLimit(l StorageLimit) error {
+	if l.Bytes < 0 || (l.Action != LimitBlock && l.Action != LimitRemove && l.Action != LimitWarn) {
+		return ErrInvalidStorageLimit
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.d.StorageLimit = l
+	return s.saveLocked()
+}
+
+const storageEventMax = 50
+
+// StorageEvent は上限のために止めた予約か消した録画
+type StorageEvent struct {
+	At int64 `json:"at"`
+	// skipped（予約を除外した）/ canceled（予約を取り消した）/ removed（録画を消した）
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+func (s *Store) AddStorageEvent(e StorageEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.d.StorageEvents = append([]StorageEvent{e}, s.d.StorageEvents...)
+	if len(s.d.StorageEvents) > storageEventMax {
+		s.d.StorageEvents = s.d.StorageEvents[:storageEventMax]
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) StorageEvents() []StorageEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]StorageEvent{}, s.d.StorageEvents...)
 }

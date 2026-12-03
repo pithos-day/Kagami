@@ -50,6 +50,7 @@ type Server struct {
 	socket     *httputil.ReverseProxy
 	transcoder *httputil.ReverseProxy
 	client     *http.Client
+	usage      usageCache
 }
 
 type ctxKey struct{}
@@ -103,6 +104,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/owners", srv.requireUser(http.HandlerFunc(srv.owners)))
 	mux.Handle("GET /api/kagami/tuner", srv.requireUser(http.HandlerFunc(srv.tuner)))
 	mux.Handle("GET /api/kagami/home", srv.requireUser(http.HandlerFunc(srv.home)))
+	mux.Handle("GET /api/kagami/storage", srv.requireUser(http.HandlerFunc(srv.storage)))
+	mux.Handle("PUT /api/kagami/storage", srv.requireAdmin(http.HandlerFunc(srv.updateStorageLimit)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
@@ -155,6 +158,12 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 	case !allowed:
 		writeError(w, http.StatusForbidden, "この操作は管理者だけができます")
 	default:
+		if r.Method == http.MethodPost && epgPath(r.URL.Path) == "/api/reserves" {
+			if reason := srv.reserveBlocked(r.Context()); reason != "" {
+				writeError(w, http.StatusConflict, reason)
+				return
+			}
+		}
 		srv.epg.ServeHTTP(w, r)
 	}
 }

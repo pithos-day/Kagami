@@ -79,6 +79,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		defer close(warmDone)
 		server.KeepHomeWarm(ctx, cfg, s, warm)
 	}()
+	go server.KeepStorageLimit(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()
