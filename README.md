@@ -30,3 +30,13 @@ cd /data/kagami
 cp .env.example .env   # 接続先を環境に合わせて編集
 docker compose up -d
 ```
+
+## 開発
+
+```sh
+pnpm install
+cp .env.example .env   # EPGSTATION_URL を開発マシンから届く URL にする
+pnpm dev
+```
+
+`pnpm dev` は `apps/web` の Vite を起動します。`/api/epg/*` と `/socket.io/*` は、本番の proxy と同じように EPGStation へ転送されます。
