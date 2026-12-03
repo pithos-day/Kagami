@@ -1,0 +1,32 @@
+# Kagami
+
+Mirakurun + EPGStation の上で動く視聴・録画予約フロントエンドです。
+Mirakurun と EPGStation は含みません。既存の環境に URL で接続します。
+
+## ディレクトリ構成
+
+```
+compose.yml        全サービスを include するエントリーポイント
+.env.example       接続先などの環境設定
+proxy/             Caddy。web・EPGStation API・transcoder を同一オリジンにまとめる
+apps/web/          フロント（未実装）
+apps/transcoder/   トランスコードサーバー（未実装）
+```
+
+## ルーティング
+
+| パス | 転送先 |
+|---|---|
+| `/api/epg/*` | EPGStation `/api/*` |
+| `/socket.io/*` | EPGStation |
+| `/api/play/*` | transcoder（未実装） |
+| `/*` | web |
+
+## セットアップ
+
+```sh
+git clone https://github.com/pithos-day/Kagami.git /data/kagami
+cd /data/kagami
+cp .env.example .env   # 接続先を環境に合わせて編集
+docker compose up -d
+```

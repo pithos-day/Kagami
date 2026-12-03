@@ -1,0 +1,21 @@
+services:
+  proxy:
+    image: caddy:2.10.2-alpine
+    container_name: kagami-proxy
+    # Mirakurun / EPGStation が host ネットワークで動いているので揃える
+    network_mode: host
+    environment:
+      TZ: Asia/Tokyo
+      KAGAMI_PORT: ${KAGAMI_PORT:-8080}
+      EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./placeholder:/srv:ro
+      - ./data:/data
+      - ./config:/config
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "1"
+        max-size: 10m

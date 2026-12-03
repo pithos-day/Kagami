@@ -1,0 +1,32 @@
+{
+	# LAN 内の HTTP 専用。TLS が必要になったら外す
+	auto_https off
+	admin off
+}
+
+:{$KAGAMI_PORT} {
+	encode zstd gzip
+
+	# EPGStation API: /api/epg/* → EPGStation の /api/*
+	handle_path /api/epg/* {
+		rewrite * /api{uri}
+		reverse_proxy {$EPGSTATION_URL}
+	}
+
+	# EPGStation のイベント通知（socket.io）
+	handle /socket.io/* {
+		reverse_proxy {$EPGSTATION_URL}
+	}
+
+	# トランスコードサーバー（transcoder 追加時に有効化）
+	# handle_path /api/play/* {
+	# 	reverse_proxy 127.0.0.1:{$TRANSCODER_PORT}
+	# }
+
+	# フロント（web 追加時に reverse_proxy へ置き換え）
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

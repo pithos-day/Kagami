@@ -1,0 +1,6 @@
+name: kagami
+
+include:
+  - proxy/compose.yml
+  # - apps/web/compose.yml
+  # - apps/transcoder/compose.yml
