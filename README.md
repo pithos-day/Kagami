@@ -15,12 +15,12 @@ apps/transcoder/   トランスコードサーバー（未実装）
 
 ## ルーティング
 
-| パス | 転送先 |
-|---|---|
-| `/api/epg/*` | EPGStation `/api/*` |
-| `/socket.io/*` | EPGStation |
-| `/api/play/*` | transcoder（未実装） |
-| `/*` | web |
+| パス           | 転送先               |
+| -------------- | -------------------- |
+| `/api/epg/*`   | EPGStation `/api/*`  |
+| `/socket.io/*` | EPGStation           |
+| `/api/play/*`  | transcoder（未実装） |
+| `/*`           | web                  |
 
 ## セットアップ
 

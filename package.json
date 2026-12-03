@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @kagami/web dev",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write ."
   },
   "author": "pithos",
   "repository": {
@@ -22,5 +24,8 @@
       "onFail": "download"
     }
   },
-  "packageManager": "pnpm@11.8.0"
+  "packageManager": "pnpm@11.8.0",
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9"
+  }
 }
