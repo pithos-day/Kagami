@@ -5,7 +5,7 @@ type Props = {
   src: string;
   /** 録画はプレイリストに終端がなくライブ扱いされるので、先頭から再生させる */
   fromStart?: boolean;
-  /** ARIB 字幕を描画する（ライブだけ。undefined なら字幕の仕組み自体を読み込まない） */
+  /** ARIB 字幕を描画する（undefined なら字幕の仕組み自体を読み込まない） */
   captions?: boolean;
   onTimeUpdate?: (currentTime: number) => void;
 };

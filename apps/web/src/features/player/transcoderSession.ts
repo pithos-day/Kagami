@@ -11,6 +11,7 @@ type SessionResponse = {
   playlistUrl: string;
   status: 'starting' | 'ready' | 'error';
   error?: string;
+  startPosition?: number;
 };
 
 const request = async (path: string, init: RequestInit = {}): Promise<SessionResponse> => {
@@ -44,6 +45,7 @@ export const startTranscoderSession: StartSession = async ({
 
   const session: PlaybackSession = {
     playlistUrl: created.playlistUrl,
+    startPosition: 0,
     stop: async () => {
       clearInterval(timer);
       removePageHide();
@@ -62,6 +64,7 @@ export const startTranscoderSession: StartSession = async ({
       state = await heartbeat(id, signal);
     }
     if (state.status === 'error') throw new Error(state.error ?? '変換に失敗しました');
+    session.startPosition = state.startPosition ?? 0;
   } catch (error) {
     await session.stop();
     throw error;

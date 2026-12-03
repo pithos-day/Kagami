@@ -104,7 +104,6 @@ func TestHeartbeatAndDelete(t *testing.T) {
 func TestServeHLSFiles(t *testing.T) {
 	f, h := setup(t)
 	_ = os.WriteFile(filepath.Join(f.dir, "index.m3u8"), []byte("#EXTM3U\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(f.dir, "seg000001.m4s"), []byte("x"), 0o644)
 
 	rec := do(h, "GET", "/api/play/sessions/abc/hls/index.m3u8", "")
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/vnd.apple.mpegurl" {
@@ -112,13 +111,11 @@ func TestServeHLSFiles(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(f.dir, "seg000002.ts"), []byte("x"), 0o644)
 	if rec := do(h, "GET", "/api/play/sessions/abc/hls/seg000002.ts", ""); rec.Code != 200 || rec.Header().Get("Content-Type") != "video/mp2t" {
-		t.Fatalf("ライブの TS セグメントを返す: %d %q", rec.Code, rec.Header().Get("Content-Type"))
-	}
-	if rec := do(h, "GET", "/api/play/sessions/abc/hls/seg000001.m4s", ""); rec.Code != 200 {
-		t.Fatalf("セグメントを返す: %d", rec.Code)
+		t.Fatalf("TS セグメントを返す: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	for _, path := range []string{
 		"/api/play/sessions/abc/hls/other.txt",
+		"/api/play/sessions/abc/hls/seg000001.m4s",
 		"/api/play/sessions/abc/hls/..%2Fsecret",
 		"/api/play/sessions/zzz/hls/index.m3u8",
 	} {

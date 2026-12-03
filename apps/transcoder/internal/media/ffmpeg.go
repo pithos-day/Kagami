@@ -15,15 +15,12 @@ type Encoder struct {
 	VAAPIDevice string
 }
 
-// Args は ffmpeg の引数を組み立てる。input はライブなら pipe:0、録画なら EPGStation の動画 URL。
-func (e Encoder) Args(src Source, q Quality, input string) []string {
+// Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
+func (e Encoder) Args(src Source, q Quality) []string {
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
 	// 放送の TS は先頭が壊れていることが多い。解析の窓を広げ過ぎると開始が遅れるので、実測で決めた値にする
 	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", "3M", "-probesize", "4M")
-	if src.Kind == Recorded && src.Position > 0 {
-		args = append(args, "-ss", strconv.FormatFloat(src.Position, 'f', 3, 64))
-	}
 	if e.HWAccel == "vaapi" {
 		args = append(args,
 			"-hwaccel", "vaapi",
@@ -33,16 +30,10 @@ func (e Encoder) Args(src Source, q Quality, input string) []string {
 	}
 	// 二か国語放送は主音声だけにする（デコーダーのオプションなので -i の前に置く）
 	args = append(args, "-dual_mono_mode", "main")
-	if src.Kind == Live {
-		args = append(args, "-f", "mpegts")
-	}
-	args = append(args, "-i", input)
+	args = append(args, "-f", "mpegts", "-i", "pipe:0")
 
-	args = append(args, "-map", "0:v:0", "-map", "0:a:0")
-	if src.Kind == Live {
-		// tsreadex が字幕を変換した ID3 timed metadata
-		args = append(args, "-map", "0:d?")
-	}
+	// 0:d は tsreadex が字幕を変換した ID3 timed metadata
+	args = append(args, "-map", "0:v:0", "-map", "0:a:0", "-map", "0:d?")
 
 	gop := strconv.Itoa(SegmentSeconds * 30)
 	vb := strconv.Itoa(q.VideoBitrate) + "k"
@@ -67,17 +58,14 @@ func (e Encoder) Args(src Source, q Quality, input string) []string {
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(q.AudioBitrate)+"k",
 	)
 
-	args = append(args, "-f", "hls", "-hls_time", strconv.Itoa(SegmentSeconds))
-	if src.Kind == Live {
-		// 字幕の ID3 は fMP4 に入らないので、ライブは TS セグメントにする
-		args = append(args, "-c:d", "copy", "-hls_segment_type", "mpegts", "-hls_segment_filename", "seg%06d.ts")
-	} else {
-		args = append(args,
-			"-hls_segment_type", "fmp4",
-			"-hls_fmp4_init_filename", "init.mp4",
-			"-hls_segment_filename", "seg%06d.m4s",
-		)
-	}
+	// 字幕の ID3 は fMP4 に入らないので、TS セグメントにする
+	args = append(args,
+		"-c:d", "copy",
+		"-f", "hls",
+		"-hls_time", strconv.Itoa(SegmentSeconds),
+		"-hls_segment_type", "mpegts",
+		"-hls_segment_filename", "seg%06d.ts",
+	)
 	if src.Kind == Live {
 		// ライブは直近だけを残す
 		args = append(args, "-hls_list_size", "6", "-hls_flags", "delete_segments+independent_segments")

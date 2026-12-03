@@ -42,8 +42,9 @@ type Pipeline struct {
 	done   chan struct{}
 	cancel context.CancelFunc
 
-	mu  sync.Mutex
-	err error
+	mu    sync.Mutex
+	err   error
+	start float64
 }
 
 func (p *Pipeline) Dir() string            { return p.dir }
@@ -51,6 +52,9 @@ func (p *Pipeline) Ready() <-chan struct{} { return p.ready }
 func (p *Pipeline) Done() <-chan struct{}  { return p.done }
 func (p *Pipeline) Err() error             { p.mu.Lock(); defer p.mu.Unlock(); return p.err }
 func (p *Pipeline) setErr(err error)       { p.mu.Lock(); p.err = err; p.mu.Unlock() }
+
+// StartPosition は録画の実際の開始位置（秒）。バイト位置で読み始めるので、指定した位置と少しずれる
+func (p *Pipeline) StartPosition() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.start }
 
 // Stop は ffmpeg と Mirakurun の接続を止めて、出力を消す。何度呼んでもよい
 func (p *Pipeline) Stop() {
@@ -79,19 +83,31 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 		return fmt.Errorf("出力先を作れません: %w", err)
 	}
 
-	var stdin io.Reader
-	input := ""
-	// ライブは Mirakurun → tsreadex → ffmpeg とつなぐ
-	var filter *exec.Cmd
-	filterStderr := &tailBuffer{max: 2048}
+	// Mirakurun（ライブ）か EPGStation（録画）→ tsreadex → ffmpeg とつなぐ
+	var body io.ReadCloser
 	switch src.Kind {
 	case Live:
-		body, err := rt.openLive(ctx, src.ChannelID)
+		b, err := rt.openLive(ctx, src.ChannelID)
 		if err != nil {
 			return err
 		}
-		defer body.Close()
+		body = b
+	case Recorded:
+		b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position)
+		if err != nil {
+			return err
+		}
+		body = b
+		p.mu.Lock()
+		p.start = start
+		p.mu.Unlock()
+	}
+	defer body.Close()
 
+	var stdin io.Reader
+	var filter *exec.Cmd
+	filterStderr := &tailBuffer{max: 2048}
+	{
 		r, w, err := os.Pipe()
 		if err != nil {
 			return err
@@ -115,13 +131,11 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 				rt.Logger.Debug("tsreadex が終了しました", "err", err, "stderr", filterStderr.String())
 			}
 		}()
-		stdin, input = r, "pipe:0"
-	case Recorded:
-		input = rt.EPGStationURL + "/api/videos/" + strconv.FormatInt(src.VideoFileID, 10)
+		stdin = r
 	}
 
 	stderr := &tailBuffer{max: 4096}
-	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, input)...)
+	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q)...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr

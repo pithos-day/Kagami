@@ -6,9 +6,10 @@ type Props = {
   source: PlaybackSource;
   sourceKey: string;
   quality: string;
-  /** ARIB 字幕を表示するか（ライブだけ） */
+  /** ARIB 字幕を表示するか */
   captions?: boolean;
-  onTimeUpdate?: (currentTime: number) => void;
+  /** 再生位置（録画の先頭からの秒） */
+  onTimeUpdate?: (position: number) => void;
 };
 
 /** セッションを開始して、準備ができたら HLS を再生する */
@@ -22,7 +23,7 @@ export const SessionPlayer = ({ source, sourceKey, quality, captions, onTimeUpda
           src={session.playlistUrl}
           fromStart={source.kind === 'recorded'}
           captions={captions}
-          onTimeUpdate={onTimeUpdate}
+          onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />
       ) : (
         <div className="player-placeholder">

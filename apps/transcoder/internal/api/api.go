@@ -32,7 +32,7 @@ type sessionResponse struct {
 }
 
 // 配信してよいファイル名。パスの外を読ませないよう、ffmpeg が書く名前だけを通す
-var hlsFile = regexp.MustCompile(`^(index\.m3u8|init\.mp4|seg\d+\.(m4s|ts))$`)
+var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts)$`)
 
 func NewHandler(s Sessions, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
@@ -99,10 +99,6 @@ func NewHandler(s Sessions, logger *slog.Logger) http.Handler {
 		case ".m3u8":
 			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 			w.Header().Set("Cache-Control", "no-cache")
-		case ".mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-		case ".m4s":
-			w.Header().Set("Content-Type", "video/iso.segment")
 		case ".ts":
 			w.Header().Set("Content-Type", "video/mp2t")
 		}

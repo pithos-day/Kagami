@@ -10,7 +10,7 @@ func indexOf(args []string, v string) int { return slices.Index(args, v) }
 
 func TestArgsVAAPILive(t *testing.T) {
 	q, _ := FindQuality("720p")
-	args := Encoder{HWAccel: "vaapi", VAAPIDevice: "/dev/dri/renderD128"}.Args(Source{Kind: Live, ChannelID: 1}, q, "pipe:0")
+	args := Encoder{HWAccel: "vaapi", VAAPIDevice: "/dev/dri/renderD128"}.Args(Source{Kind: Live, ChannelID: 1}, q)
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -22,14 +22,12 @@ func TestArgsVAAPILive(t *testing.T) {
 		"-hls_list_size 6",
 		"delete_segments",
 		"-map 0:d? ",
-		"-c:d copy -hls_segment_type mpegts -hls_segment_filename seg%06d.ts",
+		"-c:d copy -f hls",
+		"-hls_segment_type mpegts -hls_segment_filename seg%06d.ts",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("引数に %q がない: %s", want, joined)
 		}
-	}
-	if strings.Contains(joined, "-ss") {
-		t.Errorf("ライブに -ss は付けない: %s", joined)
 	}
 	// デコーダーのオプションは入力より前
 	if indexOf(args, "-dual_mono_mode") > indexOf(args, "-i") {
@@ -42,19 +40,25 @@ func TestArgsVAAPILive(t *testing.T) {
 
 func TestArgsSoftwareRecorded(t *testing.T) {
 	q, _ := FindQuality("480p")
-	args := Encoder{HWAccel: "software"}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, "http://epg/api/videos/2")
+	args := Encoder{HWAccel: "software"}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q)
 	joined := strings.Join(args, " ")
 
-	for _, want := range []string{"-ss 90.500", "-c:v libx264", "scale=854:480", "-hls_playlist_type event", "-hls_list_size 0", "-hls_segment_type fmp4"} {
+	for _, want := range []string{
+		"-f mpegts -i pipe:0",
+		"-map 0:d?",
+		"-c:v libx264",
+		"scale=854:480",
+		"-hls_segment_type mpegts",
+		"-hls_playlist_type event",
+		"-hls_list_size 0",
+	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("引数に %q がない: %s", want, joined)
 		}
 	}
-	if strings.Contains(joined, "vaapi") || strings.Contains(joined, "-f mpegts") || strings.Contains(joined, "0:d") {
-		t.Errorf("ソフトウェアの録画に vaapi や -f mpegts は付けない: %s", joined)
-	}
-	if indexOf(args, "-ss") > indexOf(args, "-i") {
-		t.Errorf("-ss は入力側に置いて高速にシークする: %s", joined)
+	// 位置は Range で合わせるので、ffmpeg ではシークしない
+	if strings.Contains(joined, "vaapi") || strings.Contains(joined, "-ss") {
+		t.Errorf("ソフトウェアの録画に vaapi や -ss は付けない: %s", joined)
 	}
 }
 

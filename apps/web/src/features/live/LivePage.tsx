@@ -3,6 +3,7 @@ import { NavLink, useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useQualities } from '../player/backend.ts';
+import { CaptionsToggle } from '../player/CaptionsToggle.tsx';
 import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
@@ -50,14 +51,7 @@ export const LivePage = () => {
           <h1>{program?.name ?? ''}</h1>
         </div>
         <div className="inline-fields">
-          <label className="inline-fields">
-            <input
-              type="checkbox"
-              checked={captions}
-              onChange={(e) => setCaptions(e.target.checked)}
-            />
-            字幕
-          </label>
+          <CaptionsToggle checked={captions} onChange={setCaptions} />
           {quality !== undefined && (
             <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
           )}

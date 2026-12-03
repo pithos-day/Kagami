@@ -23,6 +23,8 @@ type Pipeline interface {
 	Done() <-chan struct{}
 	Err() error
 	Stop()
+	// 録画の実際の開始位置（秒）。ライブは 0
+	StartPosition() float64
 }
 
 type Starter func(src media.Source, q media.Quality, dir string) Pipeline
@@ -38,6 +40,8 @@ const (
 type State struct {
 	Status Status `json:"status"`
 	Error  string `json:"error,omitempty"`
+	// 準備ができたときの、録画の実際の開始位置（秒）
+	StartPosition float64 `json:"startPosition"`
 }
 
 var ErrNotFound = errors.New("セッションがありません（時間切れか、サーバーが再起動しました）")
@@ -194,7 +198,7 @@ func stateOf(p Pipeline) State {
 	}
 	select {
 	case <-p.Ready():
-		return State{Status: Ready}
+		return State{Status: Ready, StartPosition: p.StartPosition()}
 	default:
 	}
 	if isDone(p) {

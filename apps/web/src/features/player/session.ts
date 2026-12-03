@@ -8,6 +8,8 @@ export type PlaybackSource =
 export type PlaybackSession = {
   /** hls.js か video 要素に渡す m3u8 の URL */
   playlistUrl: string;
+  /** 録画の実際の開始位置（秒）。バイト位置で読み始めるので、指定した位置と少しずれる */
+  startPosition: number;
   stop: () => Promise<void>;
 };
 

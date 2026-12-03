@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { useQualities } from '../player/backend.ts';
+import { CaptionsToggle } from '../player/CaptionsToggle.tsx';
 import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
+import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
 
@@ -34,7 +36,8 @@ export const RecordedPlayer = ({ file }: { file: VideoFile }) =>
 
 /**
  * TS の HLS 変換は開始位置を指定して始めるので、変換済みの範囲より先へは video のシークで飛べない。
- * 下のスライダーで位置を選んだら、その位置から変換し直す。
+ * 下のスライダーで位置を選んだら、その位置から変換し直す。開始位置はバイト位置からの概算なので数秒ずれることがあり、
+ * 表示する時刻は transcoder が返す実際の開始位置から数える。
  */
 const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
   const qualities = useQualities();
@@ -42,9 +45,16 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
   const [position, setPosition] = useState(0);
-  const [elapsed, setElapsed] = useState(0);
+  const [playing, setPlaying] = useState(0);
   const [dragging, setDragging] = useState<number>();
-  const current = dragging ?? position + elapsed;
+  const [captions, setCaptions] = useCaptionsSetting();
+  const current = dragging ?? playing;
+  const seek = () => {
+    if (dragging === undefined) return;
+    setPosition(dragging);
+    setPlaying(dragging);
+    setDragging(undefined);
+  };
 
   if (quality === undefined) return <p className="muted">読み込み中…</p>;
 
@@ -54,7 +64,8 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
         source={{ kind: 'recorded', videoFileId, position }}
         sourceKey={`recorded:${videoFileId}:${position}`}
         quality={quality}
-        onTimeUpdate={setElapsed}
+        captions={captions}
+        onTimeUpdate={setPlaying}
       />
       <div className="player-controls">
         <span className="list-meta">{formatClock(current)}</span>
@@ -67,20 +78,11 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
           value={current}
           aria-label="再生位置"
           onChange={(e) => setDragging(Number(e.target.value))}
-          onPointerUp={() => {
-            if (dragging === undefined) return;
-            setPosition(dragging);
-            setElapsed(0);
-            setDragging(undefined);
-          }}
-          onKeyUp={() => {
-            if (dragging === undefined) return;
-            setPosition(dragging);
-            setElapsed(0);
-            setDragging(undefined);
-          }}
+          onPointerUp={seek}
+          onKeyUp={seek}
         />
         <span className="list-meta">{duration.data ? formatClock(duration.data) : ''}</span>
+        <CaptionsToggle checked={captions} onChange={setCaptions} />
         <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
       </div>
     </div>
