@@ -7,7 +7,8 @@
     "dev": "pnpm --filter @kagami/web dev",
     "build": "pnpm -r build",
     "lint": "biome check .",
-    "lint:fix": "biome check --write ."
+    "lint:fix": "biome check --write .",
+    "prepare": "husky"
   },
   "author": "pithos",
   "repository": {
@@ -25,7 +26,12 @@
     }
   },
   "packageManager": "pnpm@11.8.0",
+  "lint-staged": {
+    "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css,html,svg,yaml,yml,md}": "biome check --write --no-errors-on-unmatched"
+  },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9"
+    "@biomejs/biome": "^2.6.9",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3"
   }
 }
