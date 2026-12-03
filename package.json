@@ -11,7 +11,8 @@
     "prepare": "husky",
     "knip": "knip",
     "typecheck": "pnpm -r typecheck",
-    "check": "pnpm lint && pnpm typecheck && pnpm knip"
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip",
+    "test": "pnpm -r test"
   },
   "author": "pithos",
   "license": "MIT",
