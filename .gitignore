@@ -13,6 +13,9 @@ dist
 .env.*
 !.env.example
 
+# Kagami のユーザー情報など（apps/server）
+/data/
+
 # Caddy
 proxy/data/
 proxy/config/

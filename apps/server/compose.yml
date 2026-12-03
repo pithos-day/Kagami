@@ -1,0 +1,21 @@
+services:
+  server:
+    build: .
+    image: kagami-server:local
+    container_name: kagami-server
+    network_mode: host
+    environment:
+      TZ: Asia/Tokyo
+      SERVER_LISTEN: 127.0.0.1:${SERVER_PORT:-8083}
+      SERVER_DATA_DIR: /data
+      TRANSCODER_URL: http://127.0.0.1:${TRANSCODER_PORT:-8082}
+      EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
+    # ユーザーとログインの情報。リポジトリには含めない
+    volumes:
+      - ../../data/server:/data
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "1"
+        max-size: 10m

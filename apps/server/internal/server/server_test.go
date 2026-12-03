@@ -1,0 +1,193 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+type env struct {
+	t          *testing.T
+	srv        *httptest.Server
+	store      *store.Store
+	epgPaths   []string
+	viewerSeen string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{t: t}
+	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.epgPaths = append(e.epgPaths, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/reserves":
+			w.WriteHeader(201)
+			io.WriteString(w, `{"reserveId":42}`)
+		case r.URL.Path == "/api/recording":
+			io.WriteString(w, `{"records":[{"name":"ニュース","channelId":7,"endAt":1}],"total":1}`)
+		default:
+			io.WriteString(w, `[]`)
+		}
+	}))
+	transcoder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/play/sessions" {
+			io.WriteString(w, `[{"viewer":"`+url.QueryEscape("家族")+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}}]`)
+			return
+		}
+		e.viewerSeen = r.Header.Get(viewerHeader)
+		w.WriteHeader(201)
+		io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(epg.Close)
+	t.Cleanup(transcoder.Close)
+
+	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.store = s
+	epgURL, _ := url.Parse(epg.URL)
+	trURL, _ := url.Parse(transcoder.URL)
+	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, Logger: slog.New(slog.DiscardHandler)}, s))
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+func (e *env) client() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar}
+}
+
+func (e *env) do(c *http.Client, method, path, body string) (int, string) {
+	e.t.Helper()
+	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
+	res, err := c.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
+func (e *env) login(name, password string) *http.Client {
+	c := e.client()
+	if code, body := e.do(c, "POST", "/api/auth/login", `{"name":"`+name+`","password":"`+password+`"}`); code != 200 {
+		e.t.Fatalf("ログイン: %d %s", code, body)
+	}
+	return c
+}
+
+func TestSetupThenRoles(t *testing.T) {
+	e := newEnv(t)
+	anon := e.client()
+
+	if code, body := e.do(anon, "GET", "/api/auth/status", ""); code != 200 || !strings.Contains(body, `"setupRequired":true`) {
+		t.Fatalf("最初は初期設定が必要: %d %s", code, body)
+	}
+	if code, _ := e.do(anon, "GET", "/api/epg/channels", ""); code != 401 {
+		t.Fatalf("ログインしていなければ 401: %d", code)
+	}
+
+	admin := e.client()
+	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
+		t.Fatalf("初期設定: %d %s", code, body)
+	}
+	if code, _ := e.do(anon, "POST", "/api/auth/setup", `{"name":"evil","password":"password1"}`); code != 409 {
+		t.Fatalf("初期設定は一度だけ: %d", code)
+	}
+	if code, _ := e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`); code != 201 {
+		t.Fatalf("管理者はユーザーを作れる: %d", code)
+	}
+
+	member := e.login("家族", "password1")
+	if code, _ := e.do(member, "POST", "/api/users", `{"name":"x","password":"password1"}`); code != 403 {
+		t.Fatalf("一般ユーザーはユーザーを作れない: %d", code)
+	}
+	if code, _ := e.do(member, "GET", "/api/epg/schedules", ""); code != 200 {
+		t.Fatalf("番組表は見られる: %d", code)
+	}
+	if code, _ := e.do(member, "DELETE", "/api/epg/reserves/1", ""); code != 403 {
+		t.Fatalf("一般ユーザーは予約を消せない: %d", code)
+	}
+	if code, _ := e.do(member, "GET", "/api/epg/rules", ""); code != 403 {
+		t.Fatalf("一般ユーザーはルールを見られない: %d", code)
+	}
+	if code, _ := e.do(admin, "DELETE", "/api/epg/reserves/1", ""); code != 200 {
+		t.Fatalf("管理者は予約を消せる: %d", code)
+	}
+	if code, _ := e.do(admin, "DELETE", "/api/epg/streams", ""); code != 404 {
+		t.Fatalf("許可リストにない API は管理者でも 404: %d", code)
+	}
+	if code, _ := e.do(admin, "GET", "/api/epg/../epg/streams", ""); code != 404 {
+		t.Fatalf("パスを崩しても通さない: %d", code)
+	}
+	for _, p := range e.epgPaths {
+		if strings.Contains(p, "streams") {
+			t.Errorf("EPGStation に届いてはいけない: %s", p)
+		}
+	}
+}
+
+func TestReserveOwnerAndViewer(t *testing.T) {
+	e := newEnv(t)
+	admin := e.client()
+	e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
+	e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`)
+	member := e.login("家族", "password1")
+
+	if code, body := e.do(member, "POST", "/api/epg/reserves", `{"programId":1}`); code != 201 || body != `{"reserveId":42}` {
+		t.Fatalf("予約の応答はそのまま返す: %d %s", code, body)
+	}
+	_, body := e.do(admin, "GET", "/api/kagami/owners", "")
+	var owners store.Owners
+	_ = json.Unmarshal([]byte(body), &owners)
+	if owners.Reserves["42"] != "家族" {
+		t.Fatalf("予約した人を記録する: %s", body)
+	}
+
+	// 視聴者の名前はヘッダーを偽っても上書きする
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/play/sessions", strings.NewReader(`{}`))
+	req.Header.Set(viewerHeader, "someone-else")
+	res, err := member.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if name, _ := url.QueryUnescape(e.viewerSeen); name != "家族" {
+		t.Fatalf("transcoder には本人の名前を渡す: %q", e.viewerSeen)
+	}
+	if code, _ := e.do(member, "GET", "/api/play/sessions", ""); code != 404 {
+		t.Fatalf("セッションの一覧は外に出さない: %d", code)
+	}
+
+	code, body := e.do(member, "GET", "/api/kagami/tuner", "")
+	if code != 200 || !strings.Contains(body, `"viewers":[{"name":"家族","channelId":5}]`) || !strings.Contains(body, `"recordings":[{"name":"ニュース","channelId":7,"endAt":1}]`) {
+		t.Fatalf("ライブの視聴者と録画中の番組: %d %s", code, body)
+	}
+}
+
+func TestCrossOriginWrite(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	e.do(c, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/epg/reserves", strings.NewReader(`{}`))
+	req.Header.Set("Origin", "http://evil.example")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("別のサイトからの書き込みは断る: %d", res.StatusCode)
+	}
+}

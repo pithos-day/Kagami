@@ -1,0 +1,363 @@
+// Package store は Kagami のユーザー、ログインセッション、予約とルールの作成者を JSON ファイルに保存する。
+// 家庭内で使う規模なので、全部をメモリに持ち、変わるたびにファイルを書き直す。
+package store
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+type Role string
+
+const (
+	Admin  Role = "admin"
+	Member Role = "user"
+)
+
+type User struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Role         Role      `json:"role"`
+	PasswordHash string    `json:"passwordHash"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+type session struct {
+	UserID    string    `json:"userId"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type data struct {
+	Users []User `json:"users"`
+	// キーはトークンの SHA-256。ファイルが漏れてもそのままログインには使えない
+	Sessions map[string]session `json:"sessions"`
+	// EPGStation の予約 ID・ルール ID → 作ったユーザーの ID
+	ReserveOwners map[string]string `json:"reserveOwners"`
+	RuleOwners    map[string]string `json:"ruleOwners"`
+}
+
+var (
+	ErrNotFound      = errors.New("ユーザーが見つかりません")
+	ErrNameTaken     = errors.New("その名前はすでに使われています")
+	ErrInvalidName   = errors.New("名前は 1〜32 文字で、空白や記号の / は使えません")
+	ErrShortPassword = errors.New("パスワードは 8 文字以上にしてください")
+	ErrLastAdmin     = errors.New("管理者がいなくなるので、この操作はできません")
+	ErrWrongPassword = errors.New("ユーザー名かパスワードが違います")
+	ErrAlreadySetup  = errors.New("初期設定は済んでいます")
+)
+
+type Store struct {
+	path string
+	now  func() time.Time
+
+	mu sync.Mutex
+	d  data
+}
+
+// Open はファイルを読む。なければ空で始める
+func Open(path string) (*Store, error) {
+	s := &Store{path: path, now: time.Now}
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		if err := json.Unmarshal(b, &s.d); err != nil {
+			return nil, fmt.Errorf("%s を読めません: %w", path, err)
+		}
+	}
+	if s.d.Sessions == nil {
+		s.d.Sessions = map[string]session{}
+	}
+	if s.d.ReserveOwners == nil {
+		s.d.ReserveOwners = map[string]string{}
+	}
+	if s.d.RuleOwners == nil {
+		s.d.RuleOwners = map[string]string{}
+	}
+	return s, nil
+}
+
+// saveLocked は一時ファイルに書いてから置き換える（書き込み中に落ちても壊れないように）
+func (s *Store) saveLocked() error {
+	b, err := json.MarshalIndent(s.d, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func newID(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func validName(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n >= 1 && n <= 32 && strings.TrimSpace(name) == name && !strings.ContainsAny(name, "/\t\n\r")
+}
+
+// SetupRequired はユーザーがまだいないとき true。最初のユーザーは管理者になる
+func (s *Store) SetupRequired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.d.Users) == 0
+}
+
+// Setup は最初の管理者を作る。すでにユーザーがいれば失敗する
+func (s *Store) Setup(name, password string) (User, error) {
+	return s.createUser(name, password, Admin, true)
+}
+
+func (s *Store) CreateUser(name, password string, role Role) (User, error) {
+	return s.createUser(name, password, role, false)
+}
+
+func (s *Store) createUser(name, password string, role Role, setup bool) (User, error) {
+	if !validName(name) {
+		return User{}, ErrInvalidName
+	}
+	if len(password) < 8 {
+		return User{}, ErrShortPassword
+	}
+	if role != Admin && role != Member {
+		return User{}, fmt.Errorf("権限が正しくありません: %q", role)
+	}
+	// ハッシュは重いので、ロックの外で計算する
+	hash, err := hashPassword(password)
+	if err != nil {
+		return User{}, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if setup && len(s.d.Users) > 0 {
+		return User{}, ErrAlreadySetup
+	}
+	if s.findByNameLocked(name) != nil {
+		return User{}, ErrNameTaken
+	}
+	u := User{ID: newID(8), Name: name, Role: role, PasswordHash: hash, CreatedAt: s.now()}
+	s.d.Users = append(s.d.Users, u)
+	return u, s.saveLocked()
+}
+
+func (s *Store) findByNameLocked(name string) *User {
+	for i := range s.d.Users {
+		if strings.EqualFold(s.d.Users[i].Name, name) {
+			return &s.d.Users[i]
+		}
+	}
+	return nil
+}
+
+func (s *Store) findLocked(id string) *User {
+	for i := range s.d.Users {
+		if s.d.Users[i].ID == id {
+			return &s.d.Users[i]
+		}
+	}
+	return nil
+}
+
+func (s *Store) Users() []User {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.d.Users)
+}
+
+// Authenticate は名前とパスワードを確かめる
+func (s *Store) Authenticate(name, password string) (User, error) {
+	s.mu.Lock()
+	u := s.findByNameLocked(name)
+	var found User
+	if u != nil {
+		found = *u
+	}
+	s.mu.Unlock()
+	if u == nil || !verifyPassword(found.PasswordHash, password) {
+		return User{}, ErrWrongPassword
+	}
+	return found, nil
+}
+
+func (s *Store) SetPassword(id, password string) error {
+	if len(password) < 8 {
+		return ErrShortPassword
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.findLocked(id)
+	if u == nil {
+		return ErrNotFound
+	}
+	u.PasswordHash = hash
+	// パスワードを変えたら、ほかの端末のログインは切る
+	for token, sess := range s.d.Sessions {
+		if sess.UserID == id {
+			delete(s.d.Sessions, token)
+		}
+	}
+	return s.saveLocked()
+}
+
+// SetPasswordByName はコマンドラインからのパスワードの再設定に使う
+func (s *Store) SetPasswordByName(name, password string) error {
+	s.mu.Lock()
+	u := s.findByNameLocked(name)
+	s.mu.Unlock()
+	if u == nil {
+		return ErrNotFound
+	}
+	return s.SetPassword(u.ID, password)
+}
+
+func (s *Store) adminCountLocked() int {
+	n := 0
+	for _, u := range s.d.Users {
+		if u.Role == Admin {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Store) SetRole(id string, role Role) error {
+	if role != Admin && role != Member {
+		return fmt.Errorf("権限が正しくありません: %q", role)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.findLocked(id)
+	if u == nil {
+		return ErrNotFound
+	}
+	if u.Role == Admin && role != Admin && s.adminCountLocked() == 1 {
+		return ErrLastAdmin
+	}
+	u.Role = role
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteUser(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.findLocked(id)
+	if u == nil {
+		return ErrNotFound
+	}
+	if u.Role == Admin && s.adminCountLocked() == 1 {
+		return ErrLastAdmin
+	}
+	s.d.Users = slices.DeleteFunc(s.d.Users, func(x User) bool { return x.ID == id })
+	for token, sess := range s.d.Sessions {
+		if sess.UserID == id {
+			delete(s.d.Sessions, token)
+		}
+	}
+	return s.saveLocked()
+}
+
+func tokenKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// CreateSession はログインのトークンを発行する
+func (s *Store) CreateSession(userID string, ttl time.Duration) (string, error) {
+	token := newID(32)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	for key, sess := range s.d.Sessions {
+		if now.After(sess.ExpiresAt) {
+			delete(s.d.Sessions, key)
+		}
+	}
+	s.d.Sessions[tokenKey(token)] = session{UserID: userID, ExpiresAt: now.Add(ttl)}
+	return token, s.saveLocked()
+}
+
+// SessionUser はトークンのユーザーを返す
+func (s *Store) SessionUser(token string) (User, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.d.Sessions[tokenKey(token)]
+	if !ok || s.now().After(sess.ExpiresAt) {
+		return User{}, false
+	}
+	u := s.findLocked(sess.UserID)
+	if u == nil {
+		return User{}, false
+	}
+	return *u, true
+}
+
+func (s *Store) DeleteSession(token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.d.Sessions, tokenKey(token))
+	return s.saveLocked()
+}
+
+func (s *Store) SetReserveOwner(reserveID int64, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.d.ReserveOwners[strconv.FormatInt(reserveID, 10)] = userID
+	return s.saveLocked()
+}
+
+func (s *Store) SetRuleOwner(ruleID int64, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.d.RuleOwners[strconv.FormatInt(ruleID, 10)] = userID
+	return s.saveLocked()
+}
+
+// Owners は予約とルールの作成者の名前。削除されたユーザーは空文字にする
+type Owners struct {
+	Reserves map[string]string `json:"reserves"`
+	Rules    map[string]string `json:"rules"`
+}
+
+func (s *Store) Owners() Owners {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := func(owners map[string]string) map[string]string {
+		out := make(map[string]string, len(owners))
+		for id, userID := range owners {
+			name := ""
+			if u := s.findLocked(userID); u != nil {
+				name = u.Name
+			}
+			out[id] = name
+		}
+		return out
+	}
+	return Owners{Reserves: names(s.d.ReserveOwners), Rules: names(s.d.RuleOwners)}
+}

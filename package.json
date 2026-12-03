@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "pnpm --filter @kagami/web dev",
     "build": "pnpm -r build",
-    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder)\"",
-    "lint:fix": "biome check --write . && gofmt -w apps/transcoder",
+    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder apps/server)\"",
+    "lint:fix": "biome check --write . && gofmt -w apps/transcoder apps/server",
     "prepare": "husky",
     "knip": "knip",
-    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./...",
+    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./... && go -C apps/server vet ./...",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip",
-    "test": "pnpm -r test && go -C apps/transcoder test ./..."
+    "test": "pnpm -r test && go -C apps/transcoder test ./... && go -C apps/server test ./..."
   },
   "author": "pithos",
   "license": "MIT",

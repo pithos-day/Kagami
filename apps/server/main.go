@@ -1,0 +1,109 @@
+// kagami-server は Kagami の入り口。ログインとアカウントを管理し、EPGStation と transcoder に転送する。
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/server"
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	dataFile := filepath.Join(env("SERVER_DATA_DIR", "/data"), "kagami.json")
+
+	if len(os.Args) > 1 {
+		if err := runCommand(os.Args[1:], dataFile); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if err := run(logger, dataFile); err != nil {
+		logger.Error("起動できません", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger, dataFile string) error {
+	epg, err := url.Parse(strings.TrimRight(env("EPGSTATION_URL", "http://127.0.0.1:8888"), "/"))
+	if err != nil {
+		return err
+	}
+	transcoder, err := url.Parse(strings.TrimRight(env("TRANSCODER_URL", "http://127.0.0.1:8082"), "/"))
+	if err != nil {
+		return err
+	}
+	s, err := store.Open(dataFile)
+	if err != nil {
+		return err
+	}
+
+	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
+	httpServer := &http.Server{
+		Addr:              listen,
+		Handler:           server.New(server.Config{EPGStationURL: epg, TranscoderURL: transcoder, Logger: logger}, s),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdown)
+	}()
+
+	logger.Info("起動しました", "listen", listen, "setupRequired", s.SetupRequired())
+	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// runCommand は管理用のコマンド。サーバーを止めてから実行する（動いているサーバーが上書きするため）
+func runCommand(args []string, dataFile string) error {
+	switch args[0] {
+	case "reset-password":
+		if len(args) != 2 {
+			return errors.New("使い方: kagami-server reset-password <ユーザー名>（新しいパスワードを標準入力から読む）")
+		}
+		s, err := store.Open(dataFile)
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(os.Stderr, "新しいパスワード: ")
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return err
+		}
+		if err := s.SetPasswordByName(args[1], strings.TrimRight(line, "\r\n")); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "変更しました")
+		return nil
+	default:
+		return fmt.Errorf("不明なコマンド: %s", args[0])
+	}
+}
