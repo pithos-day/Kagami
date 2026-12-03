@@ -7,10 +7,10 @@ services:
     environment:
       TZ: Asia/Tokyo
       KAGAMI_PORT: ${KAGAMI_PORT:-8080}
+      WEB_PORT: ${WEB_PORT:-8081}
       EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./placeholder:/srv:ro
       - ./data:/data
       - ./config:/config
     restart: unless-stopped

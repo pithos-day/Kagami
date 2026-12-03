@@ -9,7 +9,7 @@ Mirakurun と EPGStation は含みません。既存の環境に URL で接続�
 compose.yml        全サービスを include するエントリーポイント
 .env.example       接続先などの環境設定
 proxy/             Caddy。web・EPGStation API・transcoder を同一オリジンにまとめる
-apps/web/          フロント（未実装）
+apps/web/          フロント（Vite + React）
 apps/transcoder/   トランスコードサーバー（未実装）
 ```
 
