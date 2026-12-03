@@ -16,7 +16,11 @@ export const SessionPlayer = ({ source, sourceKey, mode, onTimeUpdate }: Props) 
   return (
     <div className="player">
       {session.status === 'ready' ? (
-        <HlsVideo src={session.playlistUrl} onTimeUpdate={onTimeUpdate} />
+        <HlsVideo
+          src={session.playlistUrl}
+          fromStart={source.kind === 'recorded'}
+          onTimeUpdate={onTimeUpdate}
+        />
       ) : (
         <div className="player-placeholder">
           {session.status === 'error' ? (

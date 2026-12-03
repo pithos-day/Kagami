@@ -8,6 +8,7 @@ const READY_TIMEOUT_MS = 60 * 1000;
 
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
     const id = setTimeout(resolve, ms);
     signal.addEventListener(
       'abort',
@@ -42,6 +43,8 @@ const stopStream = (streamId: number) =>
 const waitUntilReady = async (streamId: number, signal: AbortSignal) => {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
+    // 準備中に画面を離れたりチャンネルを変えたりしたら、待たずに止める
+    signal.throwIfAborted();
     const { data } = await epg.GET('/streams', { params: { query: { isHalfWidth: true } } });
     const item = data?.items.find((i) => i.streamId === streamId);
     if (item === undefined) throw new Error('ストリームが停止しました');

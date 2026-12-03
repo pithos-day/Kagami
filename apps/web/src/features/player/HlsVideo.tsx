@@ -2,11 +2,13 @@ import { useEffect, useRef } from 'react';
 
 type Props = {
   src: string;
+  /** 録画はプレイリストに終端がなくライブ扱いされるので、先頭から再生させる */
+  fromStart?: boolean;
   onTimeUpdate?: (currentTime: number) => void;
 };
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
-export const HlsVideo = ({ src, onTimeUpdate }: Props) => {
+export const HlsVideo = ({ src, fromStart = false, onTimeUpdate }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -28,7 +30,7 @@ export const HlsVideo = ({ src, onTimeUpdate }: Props) => {
         };
         return;
       }
-      const hls = new Hls();
+      const hls = new Hls(fromStart ? { startPosition: 0 } : {});
       hls.loadSource(src);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -41,7 +43,7 @@ export const HlsVideo = ({ src, onTimeUpdate }: Props) => {
       cancelled = true;
       destroy?.();
     };
-  }, [src]);
+  }, [src, fromStart]);
 
   return (
     <video
