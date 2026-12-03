@@ -101,7 +101,6 @@ const HomeHero = () => {
             sourceKey={`home:${channelId}:${retry}`}
             quality={quality}
             muted={muted}
-            controls={false}
             onError={() => setFailed(true)}
           />
         ) : (

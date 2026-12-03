@@ -1,3 +1,4 @@
+import type Hls from 'hls.js';
 import { useEffect, useRef } from 'react';
 import { attachCaptions, type Captions } from './captions.ts';
 
@@ -10,9 +11,11 @@ type Props = {
   onTimeUpdate?: (currentTime: number) => void;
   /** 音を消して再生する（音ありの自動再生はブラウザに止められる） */
   muted?: boolean;
-  /** 再生バーなどの操作部を出す */
-  controls?: boolean;
+  /** 再生の準備ができたら video と hls.js（ネイティブ再生なら undefined）を渡す。終わったら undefined */
+  onMedia?: (media: Media | undefined) => void;
 };
+
+export type Media = { video: HTMLVideoElement; hls: Hls | undefined };
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
 export const HlsVideo = ({
@@ -21,9 +24,11 @@ export const HlsVideo = ({
   captions,
   onTimeUpdate,
   muted = false,
-  controls = true,
+  onMedia,
 }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
+  const onMediaRef = useRef(onMedia);
+  onMediaRef.current = onMedia;
   const captionsRef = useRef<Captions>(undefined);
   const hasCaptions = captions !== undefined;
   const captionsVisible = captions ?? false;
@@ -53,19 +58,26 @@ export const HlsVideo = ({
       if (!Hls.isSupported()) {
         video.src = src;
         void video.play().catch(() => {});
+        onMediaRef.current?.({ video, hls: undefined });
         destroy = () => {
+          onMediaRef.current?.(undefined);
           video.removeAttribute('src');
           video.load();
         };
         return;
       }
-      const hls = new Hls(fromStart ? { startPosition: 0 } : {});
+      // ライブは巻き戻せる区間が長くなるので、再生位置より前のバッファは 2 分だけ持つ
+      const hls = new Hls(fromStart ? { startPosition: 0 } : { backBufferLength: 120 });
       hls.loadSource(src);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         void video.play().catch(() => {});
       });
-      destroy = () => hls.destroy();
+      onMediaRef.current?.({ video, hls });
+      destroy = () => {
+        onMediaRef.current?.(undefined);
+        hls.destroy();
+      };
     });
 
     return () => {
@@ -91,10 +103,9 @@ export const HlsVideo = ({
     <video
       ref={ref}
       className="player-video"
-      controls={controls}
+      // 操作部は自前（PlayerControls）。標準の操作部は字幕・全画面が二重になるので出さない
+      controls={false}
       muted={muted}
-      // 標準の全画面では字幕が消えるので、プレイヤーの枠ごと全画面にするボタンを別に置く（Chrome 系だけ効く）
-      controlsList="nofullscreen"
       playsInline
       autoPlay
       onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}

@@ -4,11 +4,8 @@ import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
-import { AudioSelect } from '../player/AudioSelect.tsx';
 import { useQualities } from '../player/backend.ts';
-import { CaptionsToggle } from '../player/CaptionsToggle.tsx';
-import { FullscreenButton } from '../player/FullscreenButton.tsx';
-import { QualitySelect } from '../player/QualitySelect.tsx';
+import { PlayerControls } from '../player/PlayerControls.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import type { AudioTrack, Signal } from '../player/session.ts';
@@ -46,10 +43,24 @@ export const LivePage = () => {
             captions={captions}
             onSignal={(value) => setSignal({ key: sourceKey, value })}
             ref={playerRef}
+            renderControls={(media) => (
+              <PlayerControls
+                media={media}
+                timeline={{
+                  kind: 'live',
+                  programStart: program?.startAt,
+                  programEnd: program?.endAt,
+                }}
+                fullscreenTarget={playerRef}
+                captions={{ value: captions, onChange: setCaptions }}
+                audio={{ value: audio, onChange: setAudio }}
+                quality={{ names: qualities.names, value: quality, onChange: setSelected }}
+              />
+            )}
           />
         )}
 
-        {/* 番組名の長さで操作の位置が変わらないよう、番組の情報と操作は別の行に置く */}
+        {/* 受信状況は番組名の長さで位置が変わらないよう、右端に固定する */}
         <div className="flex items-start gap-3">
           {channel && (
             <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />
@@ -63,16 +74,6 @@ export const LivePage = () => {
           </div>
           <div className="shrink-0 pt-1">
             <SignalBars signal={signal?.key === sourceKey ? signal.value : undefined} />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="inline-fields">
-            <CaptionsToggle checked={captions} onChange={setCaptions} />
-            <AudioSelect value={audio} onChange={setAudio} />
-            <FullscreenButton target={playerRef} />
-            {quality !== undefined && (
-              <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
-            )}
           </div>
         </div>
         <TunerStatus />

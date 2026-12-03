@@ -1,5 +1,5 @@
-import { type Ref, useEffect } from 'react';
-import { HlsVideo } from './HlsVideo.tsx';
+import { type ReactNode, type Ref, useEffect, useState } from 'react';
+import { HlsVideo, type Media } from './HlsVideo.tsx';
 import type { PlaybackSource, Signal } from './session.ts';
 import { usePlaybackSession } from './usePlaybackSession.ts';
 
@@ -15,8 +15,8 @@ type Props = {
   onSignal?: (signal: Signal) => void;
   /** 音を消して再生する */
   muted?: boolean;
-  /** 再生バーなどの操作部を出す */
-  controls?: boolean;
+  /** 再生中に重ねる操作部 */
+  renderControls?: (media: Media, startPosition: number) => ReactNode;
   /** 開始に失敗したか、再生中に止まったとき */
   onError?: (error: Error) => void;
   /** プレイヤーの枠。全画面にするときに使う */
@@ -32,12 +32,13 @@ export const SessionPlayer = ({
   onTimeUpdate,
   onSignal,
   muted,
-  controls,
+  renderControls,
   onError,
   ref,
 }: Props) => {
   const session = usePlaybackSession(source, sourceKey, quality, onSignal);
   const error = session.status === 'error' ? session.error : undefined;
+  const [media, setMedia] = useState<Media>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: エラーが変わったときだけ知らせる
   useEffect(() => {
     if (error) onError?.(error);
@@ -51,7 +52,7 @@ export const SessionPlayer = ({
           fromStart={source.kind === 'recorded'}
           captions={captions}
           muted={muted}
-          controls={controls}
+          onMedia={setMedia}
           onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />
       ) : (
@@ -63,6 +64,7 @@ export const SessionPlayer = ({
           )}
         </div>
       )}
+      {session.status === 'ready' && media && renderControls?.(media, session.startPosition)}
     </div>
   );
 };
