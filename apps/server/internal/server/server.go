@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg" // アイコンの形式を確かめる
 	_ "image/png"
@@ -110,7 +111,36 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("POST /api/play/sessions", srv.requireUser(http.HandlerFunc(srv.createPlaySession)))
 	mux.Handle("/api/play/", srv.requireUser(srv.transcoder))
 
-	return logRequests(sameOrigin(mux), cfg.Logger)
+	// ヘルスチェックは頻繁に来るので、ログに残さない
+	root := http.NewServeMux()
+	root.HandleFunc("GET /healthz", srv.healthz)
+	root.Handle("/", logRequests(sameOrigin(mux), cfg.Logger))
+	return root
+}
+
+// healthz は Docker のヘルスチェック用。EPGStation と transcoder（その先の Mirakurun）に届くかを返す
+func (srv *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	checks := map[string]string{}
+	healthy := true
+	for name, u := range map[string]*url.URL{
+		"epgstation": srv.cfg.EPGStationURL.JoinPath("/api/version"),
+		"transcoder": srv.cfg.TranscoderURL.JoinPath("/healthz"),
+	} {
+		var v any
+		if err := srv.getJSON(ctx, u, &v); err != nil {
+			checks[name] = err.Error()
+			healthy = false
+		} else {
+			checks[name] = "ok"
+		}
+	}
+	status := http.StatusOK
+	if !healthy {
+		status = http.StatusServiceUnavailable
+	}
+	writeJSON(w, status, checks)
 }
 
 func epgPath(p string) string {
@@ -569,37 +599,49 @@ func (srv *Server) recordings(ctx context.Context) ([]recordingItem, error) {
 	return recs.Records, nil
 }
 
-// home はトップページで流すチャンネルを決める。だれかが見ているチャンネル、録画中のチャンネル、
-// 最後に見られたチャンネルの順に選ぶ。全員に同じものを返すので、1 本のチューナーを取り合わない
-func (srv *Server) home(w http.ResponseWriter, r *http.Request) {
-	type result struct {
-		ChannelID int64 `json:"channelId"`
-		// viewing / recording / last / none
-		Reason string `json:"reason"`
-	}
-	sessions, err := srv.liveSessions(r.Context())
+// homeChannel はトップページで流すチャンネルを決める。だれかが見ているチャンネル、録画中のチャンネル、
+// 最後に見られたチャンネル、最初のチャンネルの順に選ぶ。全員に同じものを返すので、チューナーを取り合わない
+func (srv *Server) homeChannel(ctx context.Context) (int64, string, error) {
+	sessions, err := srv.liveSessions(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
-		return
+		return 0, "", fmt.Errorf("transcoder に接続できません: %w", err)
 	}
 	if ch := mostWatched(sessions); ch != 0 {
-		writeJSON(w, http.StatusOK, result{ChannelID: ch, Reason: "viewing"})
-		return
+		return ch, "viewing", nil
 	}
-	recs, err := srv.recordings(r.Context())
+	recs, err := srv.recordings(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
-		return
+		return 0, "", fmt.Errorf("EPGStation に接続できません: %w", err)
 	}
 	if len(recs) > 0 {
-		writeJSON(w, http.StatusOK, result{ChannelID: recs[0].ChannelID, Reason: "recording"})
-		return
+		return recs[0].ChannelID, "recording", nil
 	}
 	if ch := srv.store.LastLiveChannel(); ch != 0 {
-		writeJSON(w, http.StatusOK, result{ChannelID: ch, Reason: "last"})
+		return ch, "last", nil
+	}
+	var channels []struct {
+		ID   int64 `json:"id"`
+		Type int   `json:"type"`
+	}
+	if err := srv.getJSON(ctx, srv.cfg.EPGStationURL.JoinPath("/api/channels"), &channels); err != nil {
+		return 0, "", fmt.Errorf("EPGStation に接続できません: %w", err)
+	}
+	// 並びの先頭のテレビサービス（同じ物理チャンネルではサービス ID の小さい本チャンネルが先に来る）
+	for _, c := range channels {
+		if c.Type == 1 {
+			return c.ID, "default", nil
+		}
+	}
+	return 0, "none", nil
+}
+
+func (srv *Server) home(w http.ResponseWriter, r *http.Request) {
+	ch, reason, err := srv.homeChannel(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, result{Reason: "none"})
+	writeJSON(w, http.StatusOK, map[string]any{"channelId": ch, "reason": reason})
 }
 
 // mostWatched は視聴者が一番多いチャンネル。同じ数なら ID の小さいほう（結果を安定させる）

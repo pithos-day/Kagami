@@ -168,7 +168,10 @@ export const reserveOwner = (
   (reserve.ruleId !== undefined ? owners?.rules[reserve.ruleId] : undefined);
 
 /** トップページで流すチャンネル。全員に同じものを返す（1 本のチューナーを取り合わないように） */
-type HomeChannel = { channelId: number; reason: 'viewing' | 'recording' | 'last' | 'none' };
+type HomeChannel = {
+  channelId: number;
+  reason: 'viewing' | 'recording' | 'last' | 'default' | 'none';
+};
 
 export const useHomeChannel = () =>
   useQuery({

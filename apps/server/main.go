@@ -59,15 +59,31 @@ func run(logger *slog.Logger, dataFile string) error {
 		return err
 	}
 
+	warm := env("HOME_WARM", server.WarmAuto)
+	if warm != server.WarmAuto && warm != server.WarmOn && warm != server.WarmOff {
+		return fmt.Errorf("HOME_WARM は auto / on / off のどれか: %s", warm)
+	}
+
+	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), Logger: logger}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,
-		Handler:           server.New(server.Config{EPGStationURL: epg, TranscoderURL: transcoder, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), Logger: logger}, s),
+		Handler:           server.New(cfg, s),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	warmDone := make(chan struct{})
+	go func() {
+		defer close(warmDone)
+		server.KeepHomeWarm(ctx, cfg, s, warm)
+	}()
+	// 終了時は流しておいた変換を止めてから抜ける
+	defer func() {
+		stop()
+		<-warmDone
+	}()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -75,7 +91,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		_ = httpServer.Shutdown(shutdown)
 	}()
 
-	logger.Info("起動しました", "listen", listen, "setupRequired", s.SetupRequired())
+	logger.Info("起動しました", "listen", listen, "setupRequired", s.SetupRequired(), "homeWarm", warm)
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
