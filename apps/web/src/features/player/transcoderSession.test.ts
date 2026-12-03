@@ -41,7 +41,7 @@ describe('startTranscoderSession', () => {
 
     await expect(
       startTranscoderSession({
-        source: { kind: 'live', channelId: 1 },
+        source: { kind: 'live', channelId: 1, audio: 'main' },
         quality: '720p',
         signal: controller.signal,
         onFailure: () => {},
@@ -60,7 +60,7 @@ describe('startTranscoderSession', () => {
     );
 
     const session = await startTranscoderSession({
-      source: { kind: 'live', channelId: 1 },
+      source: { kind: 'live', channelId: 1, audio: 'main' },
       quality: '720p',
       signal: new AbortController().signal,
       onFailure: () => {},

@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
+import { AudioSelect } from '../player/AudioSelect.tsx';
 import { useQualities } from '../player/backend.ts';
 import { CaptionsToggle } from '../player/CaptionsToggle.tsx';
 import { FullscreenButton } from '../player/FullscreenButton.tsx';
 import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
+import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
@@ -50,6 +52,7 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
   const [dragging, setDragging] = useState<number>();
   const [captions, setCaptions] = useCaptionsSetting();
   const playerRef = useRef<HTMLDivElement>(null);
+  const [audio, setAudio] = useState<AudioTrack>('main');
   const current = dragging ?? playing;
   const seek = () => {
     if (dragging === undefined) return;
@@ -63,8 +66,8 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
   return (
     <div>
       <SessionPlayer
-        source={{ kind: 'recorded', videoFileId, position }}
-        sourceKey={`recorded:${videoFileId}:${position}`}
+        source={{ kind: 'recorded', videoFileId, position, audio }}
+        sourceKey={`recorded:${videoFileId}:${position}:${audio}`}
         quality={quality}
         captions={captions}
         ref={playerRef}
@@ -85,6 +88,14 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
           onKeyUp={seek}
         />
         <span className="list-meta">{duration.data ? formatClock(duration.data) : ''}</span>
+        <AudioSelect
+          value={audio}
+          onChange={(next) => {
+            // 音声を変えたら、今の位置から変換し直す
+            setPosition(playing);
+            setAudio(next);
+          }}
+        />
         <CaptionsToggle checked={captions} onChange={setCaptions} />
         <FullscreenButton target={playerRef} />
         <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />

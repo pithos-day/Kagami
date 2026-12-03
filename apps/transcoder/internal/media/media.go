@@ -21,7 +21,17 @@ type Source struct {
 	VideoFileID int64 `json:"videoFileId,omitempty"`
 	// Recorded の再生開始位置（秒）
 	Position float64 `json:"position,omitempty"`
+	// 主音声か副音声か。空なら主音声
+	Audio Audio `json:"audio,omitempty"`
 }
+
+// Audio は聞く音声。二か国語放送（デュアルモノ）なら左右のどちら、副音声が別にあればそれを選ぶ
+type Audio string
+
+const (
+	MainAudio Audio = "main"
+	SubAudio  Audio = "sub"
+)
 
 func (s Source) Validate() error {
 	switch s.Kind {
@@ -39,6 +49,9 @@ func (s Source) Validate() error {
 	default:
 		return fmt.Errorf("kind は live か recorded です: %q", s.Kind)
 	}
+	if s.Audio != "" && s.Audio != MainAudio && s.Audio != SubAudio {
+		return fmt.Errorf("audio は main か sub です: %q", s.Audio)
+	}
 	return nil
 }
 
@@ -46,9 +59,16 @@ func (s Source) Validate() error {
 // 同じ放送局・画質のライブは 1 本の変換を共有する。録画は再生位置が人ごとに違うので共有しない。
 func (s Source) ShareKey(quality string) (string, bool) {
 	if s.Kind == Live {
-		return "live:" + strconv.FormatInt(s.ChannelID, 10) + ":" + quality, true
+		return "live:" + strconv.FormatInt(s.ChannelID, 10) + ":" + quality + ":" + string(s.audio()), true
 	}
 	return "", false
+}
+
+func (s Source) audio() Audio {
+	if s.Audio == SubAudio {
+		return SubAudio
+	}
+	return MainAudio
 }
 
 type Quality struct {

@@ -1,9 +1,18 @@
 /**
  * 再生セッション。画面はこのインターフェイスだけを使い、どのサーバーが変換するかを知らない。
  */
+/** 主音声か副音声か（二か国語放送や解説放送） */
+export type AudioTrack = 'main' | 'sub';
+
 export type PlaybackSource =
-  | { kind: 'live'; channelId: number }
-  | { kind: 'recorded'; videoFileId: number /** 再生開始位置（秒） */; position: number };
+  | { kind: 'live'; channelId: number; audio: AudioTrack }
+  | {
+      kind: 'recorded';
+      videoFileId: number;
+      /** 再生開始位置（秒） */
+      position: number;
+      audio: AudioTrack;
+    };
 
 export type PlaybackSession = {
   /** hls.js か video 要素に渡す m3u8 の URL */

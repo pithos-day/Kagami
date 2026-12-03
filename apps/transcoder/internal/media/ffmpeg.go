@@ -28,12 +28,18 @@ func (e Encoder) Args(src Source, q Quality) []string {
 			"-hwaccel_output_format", "vaapi",
 		)
 	}
-	// 二か国語放送は主音声だけにする（デコーダーのオプションなので -i の前に置く）
-	args = append(args, "-dual_mono_mode", "main")
+	// tsreadex が第 2 音声を必ず用意する（なければ第 1 音声の複製）。
+	// 主音声は第 1 音声の左、副音声は第 2 音声の右を聞く。デュアルモノでなければ dual_mono_mode は効かない
+	// （デコーダーのオプションなので -i の前に置く）
+	audioIndex, dualMono := "0:a:0", "main"
+	if src.audio() == SubAudio {
+		audioIndex, dualMono = "0:a:1", "sub"
+	}
+	args = append(args, "-dual_mono_mode", dualMono)
 	args = append(args, "-f", "mpegts", "-i", "pipe:0")
 
 	// 0:d は tsreadex が字幕を変換した ID3 timed metadata
-	args = append(args, "-map", "0:v:0", "-map", "0:a:0", "-map", "0:d?")
+	args = append(args, "-map", "0:v:0", "-map", audioIndex, "-map", "0:d?")
 
 	gop := strconv.Itoa(SegmentSeconds * 30)
 	vb := strconv.Itoa(q.VideoBitrate) + "k"

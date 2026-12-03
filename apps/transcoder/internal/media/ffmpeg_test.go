@@ -62,8 +62,23 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 	}
 }
 
+func TestArgsSubAudio(t *testing.T) {
+	q, _ := FindQuality("720p")
+	joined := strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q), " ")
+	if !strings.Contains(joined, "-dual_mono_mode sub") || !strings.Contains(joined, "-map 0:a:1") {
+		t.Errorf("副音声は第 2 音声の右: %s", joined)
+	}
+	joined = strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1}, q), " ")
+	if !strings.Contains(joined, "-dual_mono_mode main") || !strings.Contains(joined, "-map 0:a:0") {
+		t.Errorf("既定は主音声: %s", joined)
+	}
+}
+
 func TestShareKey(t *testing.T) {
-	if k, ok := (Source{Kind: Live, ChannelID: 5}).ShareKey("720p"); !ok || k != "live:5:720p" {
+	if k, ok := (Source{Kind: Live, ChannelID: 5, Audio: SubAudio}).ShareKey("720p"); !ok || k != "live:5:720p:sub" {
+		t.Errorf("音声が違えば別の変換にする: %q", k)
+	}
+	if k, ok := (Source{Kind: Live, ChannelID: 5}).ShareKey("720p"); !ok || k != "live:5:720p:main" {
 		t.Errorf("ライブは放送局と画質で共有する: %q %v", k, ok)
 	}
 	if _, ok := (Source{Kind: Recorded, VideoFileID: 5}).ShareKey("720p"); ok {
@@ -81,6 +96,8 @@ func TestValidate(t *testing.T) {
 		{Source{Kind: Recorded, VideoFileID: 1, Position: 10}, true},
 		{Source{Kind: Recorded, VideoFileID: 1, Position: -1}, false},
 		{Source{Kind: "other"}, false},
+		{Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, true},
+		{Source{Kind: Live, ChannelID: 1, Audio: "left"}, false},
 	}
 	for _, c := range cases {
 		if err := c.src.Validate(); (err == nil) != c.ok {
