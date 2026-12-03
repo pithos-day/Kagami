@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 
@@ -22,7 +24,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir,
-    plugins: [react()],
+    plugins: [react(), tailwindcss()],
+    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     // 再生時だけ読み込む hls.js が単体で 500 kB を少し超える
     build: { chunkSizeWarningLimit: 700 },
     server: {

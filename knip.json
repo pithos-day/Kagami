@@ -1,5 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
   "ignore": ["apps/web/src/api/epgstation/schema.d.ts"],
-  "ignoreBinaries": ["go", "gofmt"]
+  "ignoreBinaries": ["go", "gofmt"],
+  "workspaces": {
+    ".": {},
+    "apps/web": {
+      "entry": ["src/components/ui/*.tsx"]
+    }
+  }
 }

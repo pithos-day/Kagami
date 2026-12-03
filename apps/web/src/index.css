@@ -1,17 +1,49 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+/* ダークモードは OS の設定に従う */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/* 色は shadcn の名前で定義する。Kagami 固有の状態色（予約・重複・放送中）もここに置く */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
   font-size: 15px;
   line-height: 1.5;
 
-  --bg: #f7f7f8;
-  --surface: #ffffff;
-  --text: #1c1d21;
-  --muted: #6b6f7a;
+  --radius: 0.5rem;
+  --background: #f7f7f8;
+  --foreground: #1c1d21;
+  --card: #ffffff;
+  --card-foreground: #1c1d21;
+  --popover: #ffffff;
+  --popover-foreground: #1c1d21;
+  --primary: #3b6fd8;
+  --primary-foreground: #ffffff;
+  --secondary: #eceef1;
+  --secondary-foreground: #1c1d21;
+  --muted: #eceef1;
+  --muted-foreground: #6b6f7a;
+  --accent: #eceef1;
+  --accent-foreground: #1c1d21;
+  --destructive: #c4382f;
   --border: #dcdee3;
-  --accent: #3b6fd8;
-  --accent-text: #ffffff;
-  --danger: #c4382f;
+  --input: #dcdee3;
+  --ring: #3b6fd8;
+  --chart-1: #3b6fd8;
+  --chart-2: #16a34a;
+  --chart-3: #e0912a;
+  --chart-4: #c4382f;
+  --chart-5: #8b5cf6;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1c1d21;
+  --sidebar-primary: #3b6fd8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eceef1;
+  --sidebar-accent-foreground: #1c1d21;
+  --sidebar-border: #dcdee3;
+  --sidebar-ring: #3b6fd8;
+
   --reserved-bg: #fde7c8;
   --reserved-border: #e0912a;
   --conflict-bg: #f8d3d0;
@@ -22,14 +54,33 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #15161a;
-    --surface: #1e2026;
-    --text: #e6e7ea;
-    --muted: #9a9ea8;
+    --background: #15161a;
+    --foreground: #e6e7ea;
+    --card: #1e2026;
+    --card-foreground: #e6e7ea;
+    --popover: #1e2026;
+    --popover-foreground: #e6e7ea;
+    --primary: #6b95ec;
+    --primary-foreground: #0f1115;
+    --secondary: #2a2d34;
+    --secondary-foreground: #e6e7ea;
+    --muted: #2a2d34;
+    --muted-foreground: #9a9ea8;
+    --accent: #2a2d34;
+    --accent-foreground: #e6e7ea;
+    --destructive: #f07167;
     --border: #33363e;
-    --accent: #6b95ec;
-    --accent-text: #0f1115;
-    --danger: #f07167;
+    --input: #33363e;
+    --ring: #6b95ec;
+    --sidebar: #1e2026;
+    --sidebar-foreground: #e6e7ea;
+    --sidebar-primary: #6b95ec;
+    --sidebar-primary-foreground: #0f1115;
+    --sidebar-accent: #2a2d34;
+    --sidebar-accent-foreground: #e6e7ea;
+    --sidebar-border: #33363e;
+    --sidebar-ring: #6b95ec;
+
     --reserved-bg: #4a3415;
     --reserved-border: #d89238;
     --conflict-bg: #4c1f1d;
@@ -43,8 +94,8 @@
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--background);
+  color: var(--foreground);
 }
 
 h1,
@@ -56,7 +107,7 @@ p {
 button {
   font: inherit;
   color: inherit;
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.35rem 0.9rem;
@@ -69,22 +120,22 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 button.danger {
-  color: var(--danger);
-  border-color: var(--danger);
+  color: var(--destructive);
+  border-color: var(--destructive);
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .error {
-  color: var(--danger);
+  color: var(--destructive);
 }
 
 /* レイアウト */
@@ -100,7 +151,7 @@ button.danger {
   align-items: center;
   gap: 1.5rem;
   padding: 0.5rem 1rem;
-  background: var(--surface);
+  background: var(--card);
   border-bottom: 1px solid var(--border);
 }
 
@@ -119,19 +170,19 @@ button.danger {
 }
 
 .app-nav a {
-  color: var(--muted);
+  color: var(--muted-foreground);
   text-decoration: none;
 }
 
 .app-account {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--muted-foreground);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .app-account.active {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 /* ログイン・アカウントのフォーム */
@@ -149,7 +200,7 @@ button.danger {
 }
 
 .app-nav a.active {
-  color: var(--text);
+  color: var(--foreground);
   font-weight: 600;
 }
 
@@ -179,9 +230,9 @@ button.danger {
 }
 
 .guide-days button[aria-selected='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .guide-scroll {
@@ -203,7 +254,7 @@ button.danger {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--surface);
+  background: var(--card);
   border-bottom: 1px solid var(--border);
 }
 
@@ -230,14 +281,14 @@ button.danger {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--card);
 }
 
 .guide-hour {
   padding-top: 0.25rem;
   text-align: center;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--muted-foreground);
   border-bottom: 1px solid var(--border);
 }
 
@@ -255,7 +306,7 @@ button.danger {
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  background: var(--surface);
+  background: var(--card);
   text-align: left;
   font-size: 0.8rem;
   line-height: 1.35;
@@ -263,7 +314,7 @@ button.danger {
 
 /* ジャンル（ARIB の大分類）ごとに背景を薄く色付けする */
 .guide-program[data-genre] {
-  background: color-mix(in srgb, var(--genre) 14%, var(--surface));
+  background: color-mix(in srgb, var(--genre) 14%, var(--card));
 }
 
 .guide-program[data-genre='0'] {
@@ -341,11 +392,12 @@ button.danger {
 .program-dialog {
   width: min(40rem, calc(100vw - 2rem));
   max-height: calc(100svh - 4rem);
+  margin: auto; /* Tailwind のリセットで消える既定の中央寄せを戻す */
   padding: 1.25rem;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
+  background: var(--card);
+  color: var(--foreground);
 }
 
 .program-dialog::backdrop {
@@ -361,7 +413,7 @@ button.danger {
 }
 
 .program-dialog-meta {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.9rem;
 }
 
@@ -403,16 +455,16 @@ a.button {
   padding: 0.35rem 0.9rem;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--card);
   color: inherit;
   text-decoration: none;
   white-space: nowrap;
 }
 
 a.button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 input:not([type]),
@@ -423,7 +475,7 @@ input[type='number'],
 select {
   font: inherit;
   color: inherit;
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.35rem 0.6rem;
@@ -445,7 +497,7 @@ input[type='number'] {
   list-style: none;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--card);
   overflow: hidden;
 }
 
@@ -475,7 +527,7 @@ input[type='number'] {
 }
 
 .list-meta {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.85rem;
 }
 
@@ -484,7 +536,7 @@ input[type='number'] {
 }
 
 .list-item[data-disabled] .list-title {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .list-actions {
@@ -503,8 +555,8 @@ input[type='number'] {
 }
 
 .badge-danger {
-  color: var(--danger);
-  border-color: var(--danger);
+  color: var(--destructive);
+  border-color: var(--destructive);
 }
 
 .badge-reserved {
@@ -531,7 +583,7 @@ input[type='number'] {
 }
 
 .field-hint {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.85rem;
 }
 
@@ -569,7 +621,7 @@ input[type='number'] {
   padding: 0.2rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--card);
   cursor: pointer;
   font-size: 0.9rem;
 }
@@ -581,9 +633,9 @@ a.chip {
 }
 
 a.chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .chip input {
@@ -593,13 +645,13 @@ a.chip.active {
 }
 
 .chip:has(input:checked) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .chip:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -699,7 +751,7 @@ a.chip.active {
 }
 
 .thumbnail-badges .badge {
-  background: var(--surface);
+  background: var(--card);
 }
 
 .recorded-card-title {
@@ -820,4 +872,80 @@ a.chip.active {
 
 .live-info h1 {
   font-size: 1.2rem;
+}
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--primary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted-foreground);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+
+  /* Tailwind のリセット前と同じ見た目にするため、まだ置き換えていない画面向けにブラウザの既定値を戻す */
+  h1,
+  h2,
+  h3 {
+    font-weight: bold;
+  }
+  h1 {
+    font-size: 2em;
+  }
+  h2 {
+    font-size: 1.5em;
+  }
+  h3 {
+    font-size: 1.17em;
+  }
+  ul {
+    margin-block: 1em;
+    padding-left: 40px;
+    list-style: disc;
+  }
 }

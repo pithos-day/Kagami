@@ -39,6 +39,9 @@
     "formatter": {
       "enabled": true,
       "quoteStyle": "single"
+    },
+    "parser": {
+      "tailwindDirectives": true
     }
   },
   "linter": {
