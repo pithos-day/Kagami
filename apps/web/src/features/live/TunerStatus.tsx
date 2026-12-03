@@ -37,8 +37,11 @@ export const TunerStatus = () => {
       {[...viewersByChannel].map(([channelId, ids]) => (
         <li key={`view-${channelId}`}>
           <span className="badge badge-reserved">視聴中</span>
-          {[...ids].map((id) => (
-            <PersonLabel key={id} userId={id} />
+          {[...ids].map((id, i) => (
+            <span key={id}>
+              {i > 0 && '、'}
+              <PersonLabel userId={id} />
+            </span>
           ))}{' '}
           が {name(channelId)} を視聴中
         </li>

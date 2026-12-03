@@ -15,7 +15,9 @@ export const PersonLabel = ({ userId, unknownLabel = '不明' }: Props) => {
   return (
     <span className="inline-flex items-center gap-1.5 align-middle">
       <UserAvatar person={person ?? { id: userId, avatarVersion: 0 }} size={20} />
-      <span>{person?.displayName ?? (userId === '' ? '削除されたユーザー' : '…')}</span>
+      <span>
+        {person?.displayName ?? (userId === '' || people.data ? '削除されたユーザー' : '…')}
+      </span>
     </span>
   );
 };
