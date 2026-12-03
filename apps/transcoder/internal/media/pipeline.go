@@ -26,6 +26,7 @@ var ErrLiveInterrupted = errors.New("放送の受信が止まりました（録�
 
 type Runtime struct {
 	FFmpeg            string
+	TSReadEx          string
 	Encoder           Encoder
 	MirakurunURL      string
 	EPGStationURL     string
@@ -80,6 +81,9 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 
 	var stdin io.Reader
 	input := ""
+	// ライブは Mirakurun → tsreadex → ffmpeg とつなぐ
+	var filter *exec.Cmd
+	filterStderr := &tailBuffer{max: 2048}
 	switch src.Kind {
 	case Live:
 		body, err := rt.openLive(ctx, src.ChannelID)
@@ -87,7 +91,31 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 			return err
 		}
 		defer body.Close()
-		stdin, input = body, "pipe:0"
+
+		r, w, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		filter = exec.CommandContext(ctx, rt.TSReadEx, TSReadExArgs...)
+		filter.Stdin = body
+		filter.Stdout = w
+		filter.Stderr = filterStderr
+		filter.WaitDelay = 5 * time.Second
+		err = filter.Start()
+		// 書き込み側は tsreadex だけが持つ。親が持ったままだと、tsreadex が止まっても ffmpeg に EOF が届かない
+		w.Close()
+		if err != nil {
+			return fmt.Errorf("tsreadex を起動できません: %w", err)
+		}
+		defer func() {
+			// ffmpeg が先に終わったときは、Mirakurun の接続を閉じて tsreadex の入力を止める
+			body.Close()
+			if err := filter.Wait(); err != nil && ctx.Err() == nil {
+				rt.Logger.Debug("tsreadex が終了しました", "err", err, "stderr", filterStderr.String())
+			}
+		}()
+		stdin, input = r, "pipe:0"
 	case Recorded:
 		input = rt.EPGStationURL + "/api/videos/" + strconv.FormatInt(src.VideoFileID, 10)
 	}
@@ -98,18 +126,26 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Start(); err != nil {
+	err := cmd.Start()
+	// 読み込み側は ffmpeg だけが持つ。ffmpeg が止まれば tsreadex の書き込みが失敗して終わる
+	if f, ok := stdin.(*os.File); ok {
+		f.Close()
+	}
+	if err != nil {
+		if filter != nil {
+			_ = filter.Process.Kill()
+		}
 		return fmt.Errorf("ffmpeg を起動できません: %w", err)
 	}
 
 	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.ready)
 
-	err := cmd.Wait()
+	err = cmd.Wait()
 	if ctx.Err() != nil {
 		return nil // Stop された
 	}
 	if err != nil {
-		rt.Logger.Warn("ffmpeg が異常終了しました", "err", err, "stderr", stderr.String())
+		rt.Logger.Warn("ffmpeg が異常終了しました", "err", err, "stderr", stderr.String(), "tsreadex", filterStderr.String())
 		if src.Kind == Live {
 			return ErrLiveInterrupted
 		}

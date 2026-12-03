@@ -38,6 +38,7 @@ func run(logger *slog.Logger) error {
 
 	rt := media.Runtime{
 		FFmpeg:            cfg.FFmpeg,
+		TSReadEx:          cfg.TSReadEx,
 		Encoder:           media.Encoder{HWAccel: cfg.HWAccel, VAAPIDevice: cfg.VAAPIDevice},
 		MirakurunURL:      cfg.MirakurunURL,
 		EPGStationURL:     cfg.EPGStationURL,

@@ -16,6 +16,8 @@ type Config struct {
 	// HLS の出力先。起動時と終了時に中身を消す
 	WorkDir string
 	FFmpeg  string
+	// ライブの TS を整える tsreadex
+	TSReadEx string
 	// vaapi か software
 	HWAccel     string
 	VAAPIDevice string
@@ -34,6 +36,7 @@ func Load() (Config, error) {
 		EPGStationURL:     strings.TrimRight(env("EPGSTATION_URL", "http://127.0.0.1:8888"), "/"),
 		WorkDir:           env("TRANSCODER_WORK_DIR", "/tmp/kagami-transcoder"),
 		FFmpeg:            env("FFMPEG", "ffmpeg"),
+		TSReadEx:          env("TSREADEX", "tsreadex"),
 		HWAccel:           env("TRANSCODER_HWACCEL", "vaapi"),
 		VAAPIDevice:       env("VAAPI_DEVICE", "/dev/dri/renderD128"),
 		MirakurunPriority: 0,
