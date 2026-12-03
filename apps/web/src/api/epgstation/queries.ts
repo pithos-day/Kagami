@@ -89,8 +89,15 @@ export const useScheduleDays = (
         );
       },
     })),
+    // 結果の配列は毎回作り直されるので、データだけを取り出して変わったときだけ別の参照にする
+    combine: scheduleData,
   });
 };
+
+const scheduleData = <T>(results: readonly { data?: T; error: Error | null }[]) => ({
+  data: results.map((result) => result.data),
+  error: results.find((result) => result.error)?.error ?? undefined,
+});
 
 export const useReserves = () =>
   useQuery({

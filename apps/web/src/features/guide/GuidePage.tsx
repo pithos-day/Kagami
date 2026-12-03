@@ -54,14 +54,16 @@ export const GuidePage = () => {
       needed.every((day) => prev.has(day)) ? prev : new Set([...prev, ...needed]),
     );
   }, [days, viewStart, viewEnd]);
-  const results = useScheduleDays(days, DAY_LENGTH_MS, (day) => wantedDays.has(day));
+  const { data: schedules, error } = useScheduleDays(days, DAY_LENGTH_MS, (day) =>
+    wantedDays.has(day),
+  );
 
   const { showSub, setShowSub, isShown } = useChannelFilter();
   const { channels, programsByChannel } = useMemo(() => {
     const channels: Channel[] = [];
     const programsByChannel = new Map<number, Map<number, Program>>();
-    for (const result of results) {
-      for (const { channel, programs } of result.data ?? []) {
+    for (const schedule of schedules) {
+      for (const { channel, programs } of schedule ?? []) {
         let byId = programsByChannel.get(channel.id);
         if (!byId) {
           byId = new Map();
@@ -73,7 +75,7 @@ export const GuidePage = () => {
       }
     }
     return { channels, programsByChannel };
-  }, [results]);
+  }, [schedules]);
   const visibleChannels = channels.filter((channel) => isShown(channel.id));
   const channelNames = useMemo(
     () => new Map(channels.map((channel) => [channel.id, channel.name])),
@@ -88,7 +90,6 @@ export const GuidePage = () => {
   const [jump, setJump] = useState<{ time: number; channelId?: number }>();
 
   const hasData = channels.length > 0;
-  const error = results.find((result) => result.error)?.error;
 
   const onScroll = () => {
     const el = scrollRef.current;
