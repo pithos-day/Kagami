@@ -1,0 +1,26 @@
+{
+  "name": "kagami",
+  "description": "Mirakurun + EPGStation の上で動く視聴・録画予約フロントエンド",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @kagami/web dev",
+    "build": "pnpm -r build"
+  },
+  "author": "pithos",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pithos-day/Kagami.git"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "11.8.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@11.8.0"
+}

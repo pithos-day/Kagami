@@ -1,0 +1,5 @@
+packages:
+  - apps/*
+
+# packageManagerDependencies がある環境で pnpm run のたびに install が走るため無効化
+verifyDepsBeforeRun: false
