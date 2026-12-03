@@ -70,7 +70,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           api.NewHandler(sessions, logger),
+		Handler:           api.NewHandler(sessions, rt.Tuners, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)

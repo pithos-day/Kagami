@@ -44,6 +44,10 @@ func newEnv(t *testing.T) *env {
 		}
 	}))
 	transcoder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			io.WriteString(w, `{"status":"ok"}`)
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/api/play/sessions" {
 			io.WriteString(w, `[{"viewer":"`+e.memberID+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}},{"viewer":"y","source":{"kind":"live","channelId":9,"ambient":true}}]`)
 			return
@@ -303,5 +307,13 @@ func TestHomeChannel(t *testing.T) {
 	}
 	if e.lastBody == "" || !strings.Contains(e.lastBody, `"channelId":12`) {
 		t.Fatalf("本文はそのまま transcoder に渡す: %q", e.lastBody)
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	e := newEnv(t)
+	// ログインしなくても見られる（Docker のヘルスチェックから呼ぶ）
+	if code, body := e.do(e.client(), "GET", "/healthz", ""); code != 200 || !strings.Contains(body, `"epgstation":"ok"`) || !strings.Contains(body, `"transcoder":"ok"`) {
+		t.Fatalf("healthz: %d %s", code, body)
 	}
 }

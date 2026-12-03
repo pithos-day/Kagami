@@ -270,30 +270,49 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
-// TunersBusy は Mirakurun のチューナーに空きがないとき true。分からないときも true（流しておく再生を譲らせる側に倒す）
-func (rt Runtime) TunersBusy(logger *slog.Logger) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+// Tuners は Mirakurun のチューナーの数と、そのうち空いている数
+type Tuners struct {
+	Total int `json:"total"`
+	Free  int `json:"free"`
+}
+
+// Tuners は Mirakurun にチューナーの状態を問い合わせる
+func (rt Runtime) Tuners(ctx context.Context) (Tuners, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.MirakurunURL+"/api/tuners", nil)
 	if err != nil {
-		return true
+		return Tuners{}, err
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		logger.Warn("チューナーの状態を取得できません", "err", err)
-		return true
+		return Tuners{}, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return Tuners{}, fmt.Errorf("Mirakurun: %s", res.Status)
+	}
 	var tuners []struct {
 		IsFree bool `json:"isFree"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&tuners); err != nil {
-		return true
+		return Tuners{}, err
 	}
-	for _, t := range tuners {
-		if t.IsFree {
-			return false
+	t := Tuners{Total: len(tuners)}
+	for _, tuner := range tuners {
+		if tuner.IsFree {
+			t.Free++
 		}
 	}
-	return true
+	return t, nil
+}
+
+// TunersBusy は Mirakurun のチューナーに空きがないとき true。分からないときも true（流しておく再生を譲らせる側に倒す）
+func (rt Runtime) TunersBusy(logger *slog.Logger) bool {
+	t, err := rt.Tuners(context.Background())
+	if err != nil {
+		logger.Warn("チューナーの状態を取得できません", "err", err)
+		return true
+	}
+	return t.Free == 0
 }

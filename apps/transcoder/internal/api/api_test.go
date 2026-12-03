@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -56,7 +57,7 @@ func (f *fakeSessions) Delete(id string) error {
 
 func setup(t *testing.T) (*fakeSessions, http.Handler) {
 	f := &fakeSessions{dir: t.TempDir()}
-	return f, NewHandler(f, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return f, NewHandler(f, func(context.Context) (media.Tuners, error) { return media.Tuners{Total: 1, Free: 1}, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func do(h http.Handler, method, path, body string) *httptest.ResponseRecorder {

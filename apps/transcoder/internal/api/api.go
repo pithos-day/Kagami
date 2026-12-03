@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -38,8 +39,30 @@ const ViewerHeader = "X-Kagami-Viewer"
 // 配信してよいファイル名。パスの外を読ませないよう、ffmpeg が書く名前だけを通す
 var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts)$`)
 
-func NewHandler(s Sessions, logger *slog.Logger) http.Handler {
+// TunersFunc は Mirakurun のチューナーの状態を返す
+type TunersFunc func(ctx context.Context) (media.Tuners, error)
+
+func NewHandler(s Sessions, tuners TunersFunc, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
+
+	// Docker のヘルスチェック用。Mirakurun に届かなければ変換できないので unhealthy にする
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := tuners(r.Context()); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "Mirakurun に接続できません: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	// チューナーの数と空き。server がトップページの再生を流し続けてよいか決めるのに使う
+	mux.HandleFunc("GET /api/play/tuners", func(w http.ResponseWriter, r *http.Request) {
+		t, err := tuners(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "Mirakurun に接続できません")
+			return
+		}
+		writeJSON(w, http.StatusOK, t)
+	})
 
 	mux.HandleFunc("GET /api/play/qualities", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"qualities": media.Qualities, "default": media.DefaultQuality})
