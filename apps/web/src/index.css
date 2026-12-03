@@ -168,6 +168,7 @@
     /* 狭い画面では横にスクロールする */
     min-width: 0;
     overflow-x: auto;
+    scrollbar-width: none;
     white-space: nowrap;
   }
 
