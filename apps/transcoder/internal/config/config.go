@@ -23,9 +23,6 @@ type Config struct {
 	VAAPIDevice string
 	// ライブ視聴で Mirakurun に渡す優先度。EPGStation の録画（既定 2）より低くして、録画に譲る
 	MirakurunPriority int
-	// トップページで流しておく再生の優先度。Mirakurun の番組表の取得と同じ -1 にして、
-	// 視聴（0 以上）と録画に必ず譲る。0 以上でないと使用中のチューナーを奪わないので、番組表の取得も邪魔しない
-	MirakurunAmbientPriority int
 	// heartbeat がこの時間来なければセッションを終える
 	SessionTimeout time.Duration
 	// 選局を待つ最大時間。チューナーが空かないと Mirakurun は応答を返さずに待たせる
@@ -34,18 +31,17 @@ type Config struct {
 
 func Load() (Config, error) {
 	c := Config{
-		ListenAddr:               env("TRANSCODER_LISTEN", "127.0.0.1:8082"),
-		MirakurunURL:             strings.TrimRight(env("MIRAKURUN_URL", "http://127.0.0.1:40772"), "/"),
-		EPGStationURL:            strings.TrimRight(env("EPGSTATION_URL", "http://127.0.0.1:8888"), "/"),
-		WorkDir:                  env("TRANSCODER_WORK_DIR", "/tmp/kagami-transcoder"),
-		FFmpeg:                   env("FFMPEG", "ffmpeg"),
-		TSReadEx:                 env("TSREADEX", "tsreadex"),
-		HWAccel:                  env("TRANSCODER_HWACCEL", "vaapi"),
-		VAAPIDevice:              env("VAAPI_DEVICE", "/dev/dri/renderD128"),
-		MirakurunPriority:        0,
-		MirakurunAmbientPriority: -1,
-		SessionTimeout:           30 * time.Second,
-		TuneTimeout:              15 * time.Second,
+		ListenAddr:        env("TRANSCODER_LISTEN", "127.0.0.1:8082"),
+		MirakurunURL:      strings.TrimRight(env("MIRAKURUN_URL", "http://127.0.0.1:40772"), "/"),
+		EPGStationURL:     strings.TrimRight(env("EPGSTATION_URL", "http://127.0.0.1:8888"), "/"),
+		WorkDir:           env("TRANSCODER_WORK_DIR", "/tmp/kagami-transcoder"),
+		FFmpeg:            env("FFMPEG", "ffmpeg"),
+		TSReadEx:          env("TSREADEX", "tsreadex"),
+		HWAccel:           env("TRANSCODER_HWACCEL", "vaapi"),
+		VAAPIDevice:       env("VAAPI_DEVICE", "/dev/dri/renderD128"),
+		MirakurunPriority: 0,
+		SessionTimeout:    30 * time.Second,
+		TuneTimeout:       15 * time.Second,
 	}
 	if c.HWAccel != "vaapi" && c.HWAccel != "software" {
 		return c, fmt.Errorf("TRANSCODER_HWACCEL は vaapi か software: %q", c.HWAccel)

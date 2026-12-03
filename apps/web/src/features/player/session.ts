@@ -9,7 +9,7 @@ export type PlaybackSource =
       kind: 'live';
       channelId: number;
       audio: AudioTrack;
-      /** トップページで流しておく再生。チューナーを低い優先度で使い、視聴者として数えない */
+      /** トップページで流しておく再生。チューナーが足りなければ視聴に譲り、視聴者として数えない */
       ambient?: boolean;
     }
   | {

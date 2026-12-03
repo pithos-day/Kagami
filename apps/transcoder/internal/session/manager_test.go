@@ -162,6 +162,31 @@ func TestExpireRemovesIdleSessions(t *testing.T) {
 	}
 }
 
+func TestAmbientYieldsToViewerWhenTunersAreBusy(t *testing.T) {
+	h := newHarness()
+	busy := false
+	h.m.SetTunerBusy(func() bool { return busy })
+	q, _ := media.FindQuality("720p")
+
+	ambient := h.m.Create(media.Source{Kind: media.Live, ChannelID: 1, Ambient: true}, q, "")
+	sameChannel := h.m.Create(media.Source{Kind: media.Live, ChannelID: 2, Ambient: true}, q, "")
+	// 空きがあれば止めない
+	h.m.Create(media.Source{Kind: media.Live, ChannelID: 3}, q, "a")
+	if _, err := h.m.Heartbeat(ambient); err != nil {
+		t.Fatal("空きがあるうちは流し続ける")
+	}
+
+	busy = true
+	h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q, "b")
+	if _, err := h.m.Heartbeat(ambient); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("別のチャンネルで流していた再生は止める: %v", err)
+	}
+	eventually(t, h.started[0].isStopped)
+	if _, err := h.m.Heartbeat(sameChannel); err != nil {
+		t.Fatal("同じチャンネルはチューナーを共有できるので止めない")
+	}
+}
+
 func TestCloseStopsEverything(t *testing.T) {
 	h := newHarness()
 	h.m.Create(liveHBC, q720, "viewer")

@@ -24,7 +24,7 @@ type Source struct {
 	// 主音声か副音声か。空なら主音声
 	Audio Audio `json:"audio,omitempty"`
 	// Ambient はトップページのように、見る人が選んだのではなく流しておく再生。
-	// チューナーを低い優先度で使い、視聴・録画・番組表の取得には譲る。視聴者としても数えない
+	// チューナーが足りなければ視聴に譲り（session.Manager が止める）、視聴者としても数えない
 	Ambient bool `json:"ambient,omitempty"`
 }
 

@@ -52,6 +52,7 @@ var ErrNotFound = errors.New("セッションがありません（時間切れ�
 
 type pipelineEntry struct {
 	key      string
+	source   media.Source
 	pipeline Pipeline
 	viewers  int
 }
@@ -81,6 +82,9 @@ type Manager struct {
 	now     func() time.Time
 	logger  *slog.Logger
 
+	// tunerBusy は空いているチューナーがないとき true を返す。nil なら常に空きがあるとみなす
+	tunerBusy func() bool
+
 	mu        sync.Mutex
 	sessions  map[string]*session
 	pipelines map[string]*pipelineEntry
@@ -98,10 +102,21 @@ func NewManager(start Starter, workDir string, timeout time.Duration, logger *sl
 	}
 }
 
+// SetTunerBusy は、空いているチューナーがあるかを調べる関数を設定する
+func (m *Manager) SetTunerBusy(f func() bool) { m.tunerBusy = f }
+
 // Create はセッションを作る。共有できる変換がすでにあれば相乗りする
 func (m *Manager) Create(src media.Source, q media.Quality, viewer string) string {
+	// トップページで流しているだけの再生は、見る人が選んだライブに必ず譲る。
+	// Mirakurun の優先度は 0 未満にできず、同じ優先度では奪い合えないので、ここで止める
+	yield := src.Kind == media.Live && !src.Ambient && m.tunerBusy != nil && m.tunerBusy()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if yield {
+		m.stopAmbientLocked(src.ChannelID)
+	}
 
 	id := newID()
 	key, shareable := src.ShareKey(q.Name)
@@ -116,7 +131,7 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 		ok = false
 	}
 	if !ok {
-		entry = &pipelineEntry{key: key, pipeline: m.start(src, q, filepath.Join(m.workDir, newID()))}
+		entry = &pipelineEntry{key: key, source: src, pipeline: m.start(src, q, filepath.Join(m.workDir, newID()))}
 		m.pipelines[key] = entry
 		m.logger.Info("変換を開始しました", "key", key)
 	}
@@ -207,6 +222,17 @@ func (m *Manager) removeSessionLocked(s *session) {
 	// 最後の視聴者がいなくなったら、すぐに止めてチューナーを返す
 	if s.entry.viewers <= 0 {
 		m.removePipelineLocked(s.entry)
+	}
+}
+
+// stopAmbientLocked は channelID 以外のチャンネルで流しておく再生を止める（同じチャンネルならチューナーを共有できる）。
+// そのセッションも消すので、トップページは次の heartbeat で止まったことに気づく
+func (m *Manager) stopAmbientLocked(channelID int64) {
+	for _, s := range m.sessions {
+		if src := s.entry.source; src.Ambient && src.ChannelID != channelID {
+			m.logger.Info("視聴のためにトップページの再生を止めます", "key", s.entry.key)
+			m.removeSessionLocked(s)
+		}
 	}
 }
 
