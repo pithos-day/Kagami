@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { HlsVideo } from './HlsVideo.tsx';
 import type { PlaybackSource } from './session.ts';
 import { usePlaybackSession } from './usePlaybackSession.ts';
@@ -10,14 +11,23 @@ type Props = {
   captions?: boolean;
   /** 再生位置（録画の先頭からの秒） */
   onTimeUpdate?: (position: number) => void;
+  /** プレイヤーの枠。全画面にするときに使う */
+  ref?: Ref<HTMLDivElement>;
 };
 
 /** セッションを開始して、準備ができたら HLS を再生する */
-export const SessionPlayer = ({ source, sourceKey, quality, captions, onTimeUpdate }: Props) => {
+export const SessionPlayer = ({
+  source,
+  sourceKey,
+  quality,
+  captions,
+  onTimeUpdate,
+  ref,
+}: Props) => {
   const session = usePlaybackSession(source, sourceKey, quality);
 
   return (
-    <div className="player">
+    <div className="player" ref={ref}>
       {session.status === 'ready' ? (
         <HlsVideo
           src={session.playlistUrl}

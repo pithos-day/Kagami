@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { NavLink, useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useQualities } from '../player/backend.ts';
 import { CaptionsToggle } from '../player/CaptionsToggle.tsx';
+import { FullscreenButton } from '../player/FullscreenButton.tsx';
 import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
@@ -16,6 +17,7 @@ export const LivePage = () => {
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
   const [captions, setCaptions] = useCaptionsSetting();
+  const playerRef = useRef<HTMLDivElement>(null);
 
   const channelId =
     params.channelId === undefined ? channels.data?.[0]?.id : Number(params.channelId);
@@ -39,6 +41,7 @@ export const LivePage = () => {
           sourceKey={`live:${channelId}`}
           quality={quality}
           captions={captions}
+          ref={playerRef}
         />
       )}
 
@@ -52,6 +55,7 @@ export const LivePage = () => {
         </div>
         <div className="inline-fields">
           <CaptionsToggle checked={captions} onChange={setCaptions} />
+          <FullscreenButton target={playerRef} />
           {quality !== undefined && (
             <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
           )}

@@ -735,6 +735,17 @@ a.chip.active {
   background: #000;
 }
 
+.player:fullscreen {
+  display: flex;
+  align-items: center;
+  border-radius: 0;
+}
+
+.player:fullscreen .player-video {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
 .player-placeholder {
   display: flex;
   align-items: center;

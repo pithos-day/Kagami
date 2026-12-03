@@ -76,6 +76,8 @@ export const HlsVideo = ({ src, fromStart = false, captions, onTimeUpdate }: Pro
       ref={ref}
       className="player-video"
       controls
+      // 標準の全画面では字幕が消えるので、プレイヤーの枠ごと全画面にするボタンを別に置く（Chrome 系だけ効く）
+      controlsList="nofullscreen"
       playsInline
       autoPlay
       onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}

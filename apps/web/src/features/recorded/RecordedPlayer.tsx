@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { useQualities } from '../player/backend.ts';
 import { CaptionsToggle } from '../player/CaptionsToggle.tsx';
+import { FullscreenButton } from '../player/FullscreenButton.tsx';
 import { QualitySelect } from '../player/QualitySelect.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
@@ -48,6 +49,7 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
   const [playing, setPlaying] = useState(0);
   const [dragging, setDragging] = useState<number>();
   const [captions, setCaptions] = useCaptionsSetting();
+  const playerRef = useRef<HTMLDivElement>(null);
   const current = dragging ?? playing;
   const seek = () => {
     if (dragging === undefined) return;
@@ -65,6 +67,7 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
         sourceKey={`recorded:${videoFileId}:${position}`}
         quality={quality}
         captions={captions}
+        ref={playerRef}
         onTimeUpdate={setPlaying}
       />
       <div className="player-controls">
@@ -83,6 +86,7 @@ const TsPlayer = ({ videoFileId }: { videoFileId: number }) => {
         />
         <span className="list-meta">{duration.data ? formatClock(duration.data) : ''}</span>
         <CaptionsToggle checked={captions} onChange={setCaptions} />
+        <FullscreenButton target={playerRef} />
         <QualitySelect names={qualities.names} value={quality} onChange={setSelected} />
       </div>
     </div>
