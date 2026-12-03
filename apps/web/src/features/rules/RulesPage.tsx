@@ -1,0 +1,109 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router';
+import {
+  useChannels,
+  useDeleteRule,
+  useRules,
+  useSetRuleEnabled,
+} from '../../api/epgstation/queries.ts';
+import { ALL_WEEK, weekLabel } from './ruleForm.ts';
+
+export const RulesPage = () => {
+  const rules = useRules();
+  const channels = useChannels();
+  const setEnabled = useSetRuleEnabled();
+  const deleteRule = useDeleteRule();
+  const channelNames = useMemo(
+    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
+    [channels.data],
+  );
+
+  if (rules.error) return <p className="page error">{rules.error.message}</p>;
+  if (rules.isPending) return <p className="page muted">読み込み中…</p>;
+
+  const error = setEnabled.error ?? deleteRule.error;
+
+  return (
+    <section className="page">
+      <div className="page-header">
+        <h1>ルール {rules.data.total} 件</h1>
+        <Link to="/rules/new" className="button primary">
+          ルールを追加
+        </Link>
+      </div>
+      {error && <p className="error">{error.message}</p>}
+      {rules.data.rules.length === 0 ? (
+        <p className="muted">
+          ルールはありません。キーワードや放送局を指定すると、一致する番組が自動で予約されます。
+        </p>
+      ) : (
+        <ul className="list">
+          {rules.data.rules.map((rule) => {
+            const s = rule.searchOption;
+            const time = s.times?.[0];
+            const conditions = [
+              s.channelIds?.map((id) => channelNames.get(id) ?? id).join('・') || '全局',
+              time && time.week !== ALL_WEEK ? weekLabel(time.week) : undefined,
+              time?.start !== undefined && time.range !== undefined
+                ? `${time.start}時から${time.range}時間`
+                : undefined,
+              s.ignoreKeyword ? `除外: ${s.ignoreKeyword}` : undefined,
+            ].filter(Boolean);
+
+            return (
+              <li
+                key={rule.id}
+                className="list-item"
+                data-disabled={!rule.reserveOption.enable || undefined}
+              >
+                <div>
+                  <p className="list-title">
+                    {s.keyword || '（キーワードなし）'}
+                    {rule.isTimeSpecification && <span className="badge">時刻指定</span>}
+                  </p>
+                  <p className="list-meta">
+                    {conditions.join('　')}　予約 {rule.reservesCnt ?? 0} 件
+                  </p>
+                </div>
+                <div className="list-actions">
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={rule.reserveOption.enable}
+                      disabled={setEnabled.isPending}
+                      onChange={(e) =>
+                        setEnabled.mutate({ ruleId: rule.id, enable: e.target.checked })
+                      }
+                    />
+                    有効
+                  </label>
+                  {!rule.isTimeSpecification && (
+                    <Link to={`/rules/${rule.id}`} className="button">
+                      編集
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={deleteRule.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `「${s.keyword || 'キーワードなし'}」のルールと、その予約を削除しますか？`,
+                        )
+                      ) {
+                        deleteRule.mutate(rule.id);
+                      }
+                    }}
+                  >
+                    削除
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+};

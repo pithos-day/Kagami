@@ -130,7 +130,7 @@ export const GuidePage = () => {
         <ProgramDialog
           program={selectedProgram}
           channelName={selected.channelName}
-          reserveId={marks.get(selectedProgram.id)?.reserveId}
+          mark={marks.get(selectedProgram.id)}
           onClose={() => setSelected(undefined)}
         />
       )}

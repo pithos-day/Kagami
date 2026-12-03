@@ -2,7 +2,7 @@ import type { ReserveLists } from '../../api/epgstation/client.ts';
 
 type ReserveState = 'normal' | 'conflict' | 'skip' | 'overlap';
 
-type ReserveMark = { reserveId: number; state: ReserveState };
+export type ReserveMark = { reserveId: number; state: ReserveState; ruleId?: number };
 
 const ORDER: [keyof ReserveLists, ReserveState][] = [
   ['normal', 'normal'],
@@ -20,7 +20,7 @@ export const reserveMarksByProgram = (
   for (const [key, state] of ORDER) {
     for (const item of lists[key]) {
       if (item.programId !== undefined) {
-        marks.set(item.programId, { reserveId: item.reserveId, state });
+        marks.set(item.programId, { reserveId: item.reserveId, state, ruleId: item.ruleId });
       }
     }
   }

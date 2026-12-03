@@ -1,22 +1,26 @@
 import { useEffect, useRef } from 'react';
+import { Link } from 'react-router';
 import type { Program } from '../api/epgstation/client.ts';
-import { useAddReserve, useDeleteReserve } from '../api/epgstation/queries.ts';
+import { useAddReserve, useDeleteReserve, useUnskipReserve } from '../api/epgstation/queries.ts';
+import type { ReserveMark } from '../features/guide/reserveState.ts';
+import { ruleKeyword } from '../lib/programName.ts';
 import { formatRange } from '../lib/time.ts';
 
 type Props = {
   program: Program;
   channelName: string;
-  /** 予約済みなら reserveId */
-  reserveId: number | undefined;
+  /** 予約済み（除外も含む）なら予約の状態 */
+  mark: ReserveMark | undefined;
   onClose: () => void;
 };
 
-export const ProgramDialog = ({ program, channelName, reserveId, onClose }: Props) => {
+export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null);
   const addReserve = useAddReserve();
   const deleteReserve = useDeleteReserve();
-  const pending = addReserve.isPending || deleteReserve.isPending;
-  const error = addReserve.error ?? deleteReserve.error;
+  const unskipReserve = useUnskipReserve();
+  const pending = addReserve.isPending || deleteReserve.isPending || unskipReserve.isPending;
+  const error = addReserve.error ?? deleteReserve.error ?? unskipReserve.error;
   const isPast = program.endAt <= Date.now();
 
   useEffect(() => {
@@ -35,7 +39,7 @@ export const ProgramDialog = ({ program, channelName, reserveId, onClose }: Prop
       {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
       {error && <p className="error">{error.message}</p>}
       <footer className="program-dialog-actions">
-        {reserveId === undefined ? (
+        {mark === undefined ? (
           <button
             type="button"
             className="primary"
@@ -44,16 +48,30 @@ export const ProgramDialog = ({ program, channelName, reserveId, onClose }: Prop
           >
             予約する
           </button>
+        ) : mark.state === 'skip' ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => unskipReserve.mutate(mark.reserveId)}
+          >
+            除外を解除
+          </button>
         ) : (
           <button
             type="button"
             className="danger"
             disabled={pending}
-            onClick={() => deleteReserve.mutate(reserveId)}
+            onClick={() => deleteReserve.mutate(mark.reserveId)}
           >
-            予約を取り消す
+            {mark.ruleId !== undefined ? 'ルールの予約から除外する' : '予約を取り消す'}
           </button>
         )}
+        <Link
+          to={`/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
+          className="button"
+        >
+          この番組名でルールを作る
+        </Link>
         <button type="button" onClick={() => ref.current?.close()}>
           閉じる
         </button>
