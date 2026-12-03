@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import { type Ref, useEffect } from 'react';
 import { HlsVideo } from './HlsVideo.tsx';
 import type { PlaybackSource, Signal } from './session.ts';
 import { usePlaybackSession } from './usePlaybackSession.ts';
@@ -17,6 +17,8 @@ type Props = {
   muted?: boolean;
   /** 再生バーなどの操作部を出す */
   controls?: boolean;
+  /** 開始に失敗したか、再生中に止まったとき */
+  onError?: (error: Error) => void;
   /** プレイヤーの枠。全画面にするときに使う */
   ref?: Ref<HTMLDivElement>;
 };
@@ -31,9 +33,15 @@ export const SessionPlayer = ({
   onSignal,
   muted,
   controls,
+  onError,
   ref,
 }: Props) => {
   const session = usePlaybackSession(source, sourceKey, quality, onSignal);
+  const error = session.status === 'error' ? session.error : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: エラーが変わったときだけ知らせる
+  useEffect(() => {
+    if (error) onError?.(error);
+  }, [error]);
 
   return (
     <div className="player" ref={ref}>

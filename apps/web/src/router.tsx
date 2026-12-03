@@ -3,6 +3,7 @@ import { Layout } from './components/Layout.tsx';
 import { AccountPage } from './features/account/AccountPage.tsx';
 import { AdminOnly } from './features/auth/AdminOnly.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
+import { HomePage } from './features/home/HomePage.tsx';
 import { LivePage } from './features/live/LivePage.tsx';
 import { RecordedDetailPage } from './features/recorded/RecordedDetailPage.tsx';
 import { RecordedPage } from './features/recorded/RecordedPage.tsx';
@@ -15,8 +16,7 @@ export const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
-      // トップページができるまでは番組表を出す
-      { index: true, element: <Navigate to="/guide" replace /> },
+      { index: true, element: <HomePage /> },
       { path: 'guide', element: <GuidePage /> },
       // 検索は番組表に統合した
       { path: 'search', element: <Navigate to="/guide" replace /> },

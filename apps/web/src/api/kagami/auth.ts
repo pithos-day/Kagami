@@ -167,6 +167,16 @@ export const reserveOwner = (
   owners?.reserves[reserve.id] ??
   (reserve.ruleId !== undefined ? owners?.rules[reserve.ruleId] : undefined);
 
+/** トップページで流すチャンネル。全員に同じものを返す（1 本のチューナーを取り合わないように） */
+type HomeChannel = { channelId: number; reason: 'viewing' | 'recording' | 'last' | 'none' };
+
+export const useHomeChannel = () =>
+  useQuery({
+    queryKey: ['home'],
+    queryFn: () => request<HomeChannel>('/api/kagami/home'),
+    refetchInterval: 15 * 1000,
+  });
+
 /** チューナーを今使っている視聴と録画 */
 type TunerStatus = {
   viewers: { userId: string; channelId: number }[];
