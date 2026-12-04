@@ -148,6 +148,14 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       };
     };
 
+    /** 放送時刻 wall の時点で画面を流れている途中のはずのコメントを、途中から出す */
+    const showInFlight = (wall: number) => {
+      for (let i = firstAfter(comments, wall - SCROLL_MS); i < comments.length; i++) {
+        if (comments[i].at > wall) break;
+        show(comments[i], wall - comments[i].at);
+      }
+    };
+
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
       const playing = !video.paused && !video.seeking;
@@ -166,10 +174,7 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       if (lastWall === undefined || wall < lastWall || wall - lastWall > JUMP_MS) {
         // 最初とシークしたあとは、その時点で画面を流れている途中のはずのコメントを途中から出す
         if (lastWall !== undefined) clear();
-        for (let i = firstAfter(comments, wall - SCROLL_MS); i < comments.length; i++) {
-          if (comments[i].at > wall) break;
-          show(comments[i], wall - comments[i].at);
-        }
+        showInFlight(wall);
         lastWall = wall;
         return;
       }
@@ -182,7 +187,21 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
     };
     frame = requestAnimationFrame(tick);
 
+    // 文字の大きさと位置は出したときの画面の大きさで決めているので、
+    // フルスクリーンの切り替えなどで大きさが変わったら、流れているコメントを出し直す
+    let lastSize = { width: root.clientWidth, height: root.clientHeight };
+    const observer = new ResizeObserver(() => {
+      const size = { width: root.clientWidth, height: root.clientHeight };
+      if (size.width === lastSize.width && size.height === lastSize.height) return;
+      lastSize = size;
+      if (lastWall === undefined) return;
+      clear();
+      showInFlight(lastWall);
+    });
+    observer.observe(root);
+
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(frame);
       clear();
     };
