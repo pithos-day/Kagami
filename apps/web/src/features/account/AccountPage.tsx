@@ -5,72 +5,33 @@ import {
   useUpdateProfile,
   useUploadAvatar,
 } from '../../api/kagami/auth.ts';
+import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { UserAvatar } from '../../components/UserAvatar.tsx';
+import { Button } from '../../components/ui/button.tsx';
+import { Input } from '../../components/ui/input.tsx';
+import { Label } from '../../components/ui/label.tsx';
+import { t } from '../../i18n/index.ts';
 import { squareImage } from '../../lib/squareImage.ts';
 import { useCurrentUser } from '../auth/currentUser.ts';
 
+/** アカウント設定。プロフィール・パスワード（ログアウトは右上のユーザーメニューにある） */
 export const AccountPage = () => {
   const user = useCurrentUser();
-  const changePassword = useChangePassword();
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    changePassword.mutate(
-      { currentPassword, newPassword },
-      {
-        onSuccess: () => {
-          setCurrentPassword('');
-          setNewPassword('');
-        },
-      },
-    );
-  };
-
   return (
-    <section className="page account">
-      {/* ログアウトは右上のユーザーメニューにある */}
-      <div className="page-header">
-        <h1>{user.displayName}</h1>
-      </div>
-      <p className="muted">
-        ログイン名 {user.name}・{user.role === 'admin' ? '管理者' : '一般ユーザー'}
-      </p>
-
+    <SettingsPage title={t('account.title')} description={t('account.description')}>
       <ProfileForm />
-
-      <form className="login" onSubmit={submit}>
-        <h2>パスワードの変更</h2>
-        <label className="field-label">
-          今のパスワード
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            required
-            onChange={(e) => setCurrentPassword(e.target.value)}
-          />
-        </label>
-        <label className="field-label">
-          新しいパスワード（8 文字以上）
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            required
-            minLength={8}
-            onChange={(e) => setNewPassword(e.target.value)}
-          />
-        </label>
-        <p className="muted">変更すると、ほかの端末ではログインし直しになります。</p>
-        {changePassword.error && <p className="error">{changePassword.error.message}</p>}
-        {changePassword.isSuccess && <p>変更しました。</p>}
-        <button type="submit" className="primary" disabled={changePassword.isPending}>
-          変更する
-        </button>
-      </form>
-    </section>
+      <PasswordForm />
+      <SettingsPanel title={t('account.info')}>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">{t('account.loginName')}</dt>
+          <dd className="m-0 font-medium">{user.name}</dd>
+          <dt className="text-muted-foreground">{t('account.role')}</dt>
+          <dd className="m-0 font-medium">
+            {t(user.role === 'admin' ? 'role.admin' : 'role.user')}
+          </dd>
+        </dl>
+      </SettingsPanel>
+    </SettingsPage>
   );
 };
 
@@ -105,39 +66,126 @@ const ProfileForm = () => {
   };
 
   return (
-    <form className="login" onSubmit={submit}>
-      <h2>プロフィール</h2>
-      <div className="flex items-center gap-4">
-        <UserAvatar person={user} size={80} />
-        <div className="flex flex-wrap gap-2">
-          <label className="button">
-            画像を選ぶ
-            <input type="file" accept="image/*" className="sr-only" onChange={pickImage} />
-          </label>
-          {user.avatarVersion > 0 && (
-            <button
-              type="button"
-              disabled={deleteAvatar.isPending}
-              onClick={() => deleteAvatar.mutate()}
-            >
-              初期アイコンに戻す
-            </button>
-          )}
+    <form onSubmit={submit}>
+      <SettingsPanel
+        title={t('account.profile')}
+        description={t('account.profile.description')}
+        footer={
+          <>
+            {updateProfile.isSuccess && (
+              <span className="mr-auto text-sm text-muted-foreground">{t('account.saved')}</span>
+            )}
+            <Button type="submit" disabled={updateProfile.isPending}>
+              {t('account.save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-5">
+          <UserAvatar person={user} size={88} />
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">{t('account.avatar')}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" asChild>
+                <label className="cursor-pointer">
+                  {t('account.avatar.pick')}
+                  <input type="file" accept="image/*" className="sr-only" onChange={pickImage} />
+                </label>
+              </Button>
+              {user.avatarVersion > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={deleteAvatar.isPending}
+                  onClick={() => deleteAvatar.mutate()}
+                >
+                  {t('account.avatar.reset')}
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
-      <label className="field-label">
-        表示名（空にするとログイン名を表示）
-        <input
-          value={displayName}
-          maxLength={32}
-          onChange={(e) => setDisplayName(e.target.value)}
-        />
-      </label>
-      {error && <p className="error">{error}</p>}
-      {updateProfile.isSuccess && <p>保存しました。</p>}
-      <button type="submit" className="primary" disabled={updateProfile.isPending}>
-        保存する
-      </button>
+        <div className="flex max-w-sm flex-col gap-2">
+          <Label htmlFor="display-name">{t('account.displayName')}</Label>
+          <Input
+            id="display-name"
+            value={displayName}
+            maxLength={32}
+            placeholder={user.name}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+          <p className="m-0 text-xs text-muted-foreground">{t('account.displayName.hint')}</p>
+        </div>
+        {error && <p className="error m-0">{error}</p>}
+      </SettingsPanel>
+    </form>
+  );
+};
+
+const PasswordForm = () => {
+  const changePassword = useChangePassword();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    changePassword.mutate(
+      { currentPassword, newPassword },
+      {
+        onSuccess: () => {
+          setCurrentPassword('');
+          setNewPassword('');
+        },
+      },
+    );
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <SettingsPanel
+        title={t('account.password')}
+        description={t('account.password.description')}
+        footer={
+          <>
+            {changePassword.isSuccess && (
+              <span className="mr-auto text-sm text-muted-foreground">
+                {t('account.password.changed')}
+              </span>
+            )}
+            <Button type="submit" disabled={changePassword.isPending}>
+              {t('account.password.submit')}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid max-w-sm gap-4">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="current-password">{t('account.password.current')}</Label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              required
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="new-password">{t('account.password.new')}</Label>
+            <Input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              required
+              minLength={8}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </div>
+        </div>
+        {changePassword.error && <p className="error m-0">{changePassword.error.message}</p>}
+      </SettingsPanel>
     </form>
   );
 };
