@@ -104,8 +104,9 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 			stop()
 		}
 	})
-	filterErr := filter.Wait()
+	// StdoutPipe は読み終えてから Wait する（先に Wait すると読んでいる途中でパイプが閉じられる）
 	wg.Wait()
+	filterErr := filter.Wait()
 	mainWait := mainCmd.Wait()
 	subWait := subCmd.Wait()
 	if ctx.Err() != nil {
