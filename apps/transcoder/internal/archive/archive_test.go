@@ -3,6 +3,10 @@ package archive
 import (
 	"bytes"
 	"encoding/base64"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -121,5 +125,19 @@ func TestParseProbe(t *testing.T) {
 	r, err := parseProbe([]byte(`{"streams":[{"codec_type":"video"},{"codec_type":"audio"}],"format":{"duration":"12.5"}}`))
 	if err != nil || !r.video || !r.audio || r.duration != 12.5 {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestNewKeepsDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(dir, Tools{}, "", slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("中身が残っている: %v %v", entries, err)
 	}
 }

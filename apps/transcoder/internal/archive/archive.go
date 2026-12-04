@@ -86,11 +86,18 @@ type job struct {
 // New は作業用のディレクトリを空にして Manager を作る。
 // 前回の途中で終わったジョブは残さない（server が失敗とみなしてやり直す）
 func New(dir string, tools Tools, epgStationURL string, logger *slog.Logger) (*Manager, error) {
-	if err := os.RemoveAll(dir); err != nil {
-		return nil, err
-	}
+	// dir はマウントしたボリュームのことがあるので、dir そのものではなく中身を消す
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return nil, err
+		}
 	}
 	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, logger: logger}, nil
 }
