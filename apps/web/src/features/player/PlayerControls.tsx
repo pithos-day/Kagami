@@ -22,15 +22,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
 import { formatTime } from '../../lib/time.ts';
-import {
-  COMMENT_DELAY_LIMIT,
-  clampDelay,
-  setCommentAppearance,
-  useCommentAppearance,
-} from '../jikkyo/commentStyle.ts';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { AudioTrack } from './session.ts';
@@ -116,8 +109,6 @@ export const PlayerControls = ({
   const sound = media.sound ?? video;
   const playback = usePlayback(video, sound);
   const fragments = useFragments(hls);
-  // コメントを流しているときだけ、設定にずらす秒数を出す
-  const commentsOn = comments?.value === true && comments.disabledReason === undefined;
   const [visible, setVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -391,7 +382,7 @@ export const PlayerControls = ({
               )}
             </IconButton>
           )}
-          {(audio || quality || commentsOn) && (
+          {(audio || quality) && (
             <div className="relative">
               <IconButton
                 label="設定"
@@ -401,12 +392,7 @@ export const PlayerControls = ({
                 <Settings className={cn('size-5 transition-transform', menuOpen && 'rotate-45')} />
               </IconButton>
               {menuOpen && (
-                <SettingsMenu
-                  audio={audio}
-                  quality={quality}
-                  commentDelay={commentsOn}
-                  onClose={() => setMenuOpen(false)}
-                />
+                <SettingsMenu audio={audio} quality={quality} onClose={() => setMenuOpen(false)} />
               )}
             </div>
           )}
@@ -851,16 +837,13 @@ const TimeLabel = ({
 const SettingsMenu = ({
   audio,
   quality,
-  commentDelay,
   onClose,
 }: {
   audio: Props['audio'];
   quality: Props['quality'];
-  commentDelay: boolean;
   onClose: () => void;
 }) => (
   <div className="absolute right-0 bottom-11 z-10 w-64 rounded-lg bg-black/90 p-2 text-sm shadow-lg">
-    {commentDelay && <CommentDelaySetting />}
     {audio && (
       <MenuGroup title="音声">
         {(
@@ -900,64 +883,6 @@ const SettingsMenu = ({
     )}
   </div>
 );
-
-/** 実況コメントを映像からずらす秒数。スライダーと数値のどちらでも変えられる */
-const CommentDelaySetting = () => {
-  const { delay } = useCommentAppearance();
-  // 入力中の文字（「-」だけのような途中の状態も持てるように、確定した値とは別に持つ）
-  const [draft, setDraft] = useState<string>();
-  const setDelay = (value: number) => setCommentAppearance({ delay: clampDelay(value) });
-  return (
-    <MenuGroup title={t('player.commentDelay')}>
-      <div className="flex items-center gap-2 px-2 py-1">
-        <Slider
-          aria-label={t('player.commentDelay')}
-          className="flex-1"
-          min={-COMMENT_DELAY_LIMIT}
-          max={COMMENT_DELAY_LIMIT}
-          step={0.5}
-          value={[delay]}
-          onValueChange={([value]) => {
-            setDraft(undefined);
-            setDelay(value);
-          }}
-        />
-        <input
-          type="number"
-          inputMode="decimal"
-          aria-label={t('player.commentDelay.seconds')}
-          className="w-14 rounded border border-white/30 bg-transparent px-1 py-0.5 text-right text-white tabular-nums"
-          min={-COMMENT_DELAY_LIMIT}
-          max={COMMENT_DELAY_LIMIT}
-          step={0.5}
-          value={draft ?? String(delay)}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            const value = e.target.valueAsNumber;
-            if (Number.isFinite(value)) setDelay(value);
-          }}
-          onBlur={() => setDraft(undefined)}
-        />
-        <span className="text-white/70">{t('player.commentDelay.unit')}</span>
-      </div>
-      <p className="m-0 flex items-center justify-between px-2 text-xs text-white/60">
-        {t('player.commentDelay.hint')}
-        {delay !== 0 && (
-          <button
-            type="button"
-            className="shrink-0 rounded border-0 bg-transparent px-1 py-0.5 text-xs whitespace-nowrap text-white underline hover:bg-white/15"
-            onClick={() => {
-              setDraft(undefined);
-              setDelay(0);
-            }}
-          >
-            {t('player.commentDelay.reset')}
-          </button>
-        )}
-      </p>
-    </MenuGroup>
-  );
-};
 
 const MenuGroup = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="py-1">
