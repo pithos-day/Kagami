@@ -84,6 +84,8 @@ type RecordedMeta struct {
 	MyFavorites []string `json:"myFavorites"`
 	// 録画 ID → 見ている人がどこまで見たか（秒）
 	Progress map[string]float64 `json:"progress"`
+	// 録画 ID → 保存用の mp4 にエンコードした記録
+	Archives map[string]Archive `json:"archives"`
 }
 
 func (s *Store) RecordedMeta(userID string) RecordedMeta {
@@ -94,6 +96,10 @@ func (s *Store) RecordedMeta(userID string) RecordedMeta {
 		Favorites:   make(map[string]int, len(s.d.Favorites)),
 		MyFavorites: []string{},
 		Progress:    map[string]float64{},
+		Archives:    make(map[string]Archive, len(s.d.Archives)),
+	}
+	for id, a := range s.d.Archives {
+		m.Archives[id] = a
 	}
 	for id, owner := range s.d.RecordedOwners {
 		if s.findLocked(owner) == nil {
@@ -135,6 +141,10 @@ func (s *Store) ForgetRecorded(recordedIDs ...int64) error {
 				changed = true
 			}
 		}
+		if _, ok := s.d.Archives[key]; ok {
+			delete(s.d.Archives, key)
+			changed = true
+		}
 	}
 	if !changed {
 		return nil
@@ -157,6 +167,9 @@ func (s *Store) KnownRecorded() []int64 {
 		for id := range m {
 			seen[id] = true
 		}
+	}
+	for id := range s.d.Archives {
+		seen[id] = true
 	}
 	ids := make([]int64, 0, len(seen))
 	for id := range seen {

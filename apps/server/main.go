@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -85,7 +86,19 @@ func run(logger *slog.Logger, dataFile string) error {
 		return fmt.Errorf("APP_ABOUT は on / off のどちらか: %s", about)
 	}
 
-	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), AppName: env("APP_NAME", ""), AppIcon: appIcon, HideAbout: about == "off", Logger: logger}
+	// 録画を保存用の mp4 に自動でエンコードするか（on / off）と、元の TS を残す時間
+	archive := env("ARCHIVE", "off")
+	if archive != "on" && archive != "off" {
+		return fmt.Errorf("ARCHIVE は on / off のどちらか: %s", archive)
+	}
+	retentionHours, err := strconv.ParseFloat(env("ARCHIVE_TS_RETENTION_HOURS", "48"), 64)
+	if err != nil || retentionHours < 0 {
+		return fmt.Errorf("ARCHIVE_TS_RETENTION_HOURS は 0 以上の数: %s", os.Getenv("ARCHIVE_TS_RETENTION_HOURS"))
+	}
+
+	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), AppName: env("APP_NAME", ""), AppIcon: appIcon, HideAbout: about == "off", Logger: logger,
+		Archive: archive == "on", ArchiveDir: filepath.Join(filepath.Dir(dataFile), "archive"),
+		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour))}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,
@@ -103,6 +116,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepStorageLimit(ctx, cfg, s)
 	go server.KeepRecordingComments(ctx, cfg, s)
 	go server.KeepRecordedOwners(ctx, cfg, s)
+	go server.KeepArchive(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()
@@ -115,7 +129,8 @@ func run(logger *slog.Logger, dataFile string) error {
 		_ = httpServer.Shutdown(shutdown)
 	}()
 
-	logger.Info("起動しました", "listen", listen, "setupRequired", s.SetupRequired(), "homeWarm", warm)
+	logger.Info("起動しました", "listen", listen, "setupRequired", s.SetupRequired(), "homeWarm", warm,
+		"archive", archive, "archiveTSRetentionHours", retentionHours)
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

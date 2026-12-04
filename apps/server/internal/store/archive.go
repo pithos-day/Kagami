@@ -1,0 +1,55 @@
+package store
+
+import "maps"
+
+// ArchiveState は保存用の mp4 へのエンコードの状態
+type ArchiveState string
+
+const (
+	ArchiveEncoding ArchiveState = "encoding"
+	ArchiveDone     ArchiveState = "done"
+	ArchiveFailed   ArchiveState = "failed"
+)
+
+// Archive は録画を保存用の mp4 にエンコードした記録
+type Archive struct {
+	State ArchiveState `json:"state"`
+	// エンコードした元の TS と、EPGStation に登録した mp4 のビデオファイル ID
+	TSVideoFileID      int64 `json:"tsVideoFileId"`
+	EncodedVideoFileID int64 `json:"encodedVideoFileId,omitempty"`
+	// 試した回数。やり直せる失敗なら上限まで試す
+	Attempts int    `json:"attempts"`
+	Error    string `json:"error,omitempty"`
+	// やり直しても同じ結果になる失敗（スクランブルが解除されていないなど）
+	Permanent bool `json:"permanent,omitempty"`
+	// 字幕のデータと副音声のファイルを残したか
+	Captions bool `json:"captions,omitempty"`
+	SubAudio bool `json:"subAudio,omitempty"`
+	// エンコードを始めた・終えた時刻と、TS を消した時刻（Unix ミリ秒）
+	StartedAt   int64 `json:"startedAt,omitempty"`
+	DoneAt      int64 `json:"doneAt,omitempty"`
+	TSDeletedAt int64 `json:"tsDeletedAt,omitempty"`
+}
+
+// Archive は録画のエンコードの記録を返す
+func (s *Store) Archive(recordedID int64) (Archive, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.d.Archives[recKey(recordedID)]
+	return a, ok
+}
+
+// SetArchive は録画のエンコードの記録を書き換える
+func (s *Store) SetArchive(recordedID int64, a Archive) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.d.Archives[recKey(recordedID)] = a
+	return s.saveLocked()
+}
+
+// Archives はすべての録画のエンコードの記録（録画 ID → 記録）
+func (s *Store) Archives() map[string]Archive {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.d.Archives)
+}

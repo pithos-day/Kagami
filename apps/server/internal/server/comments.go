@@ -90,6 +90,7 @@ func exists(name string) bool {
 
 // forgetRecorded は録画を消したときに、その録画のコメントと、予約した人・お気に入り・視聴位置の記録も消す
 func (srv *Server) forgetRecorded(id int64) {
+	srv.removeArchiveFiles(id)
 	if srv.store != nil {
 		if err := srv.store.ForgetRecorded(id); err != nil {
 			srv.cfg.Logger.Warn("録画の記録を消せません", "recordedId", id, "err", err)

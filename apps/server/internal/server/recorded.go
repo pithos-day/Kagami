@@ -102,7 +102,7 @@ func (srv *Server) matchOwners(recs []recordingProgram, reserves []reserveSlot) 
 	return errors.Join(errs...)
 }
 
-// cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置）を消す
+// cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置・エンコードの記録）を消す
 func (srv *Server) cleanupRecorded(ctx context.Context) error {
 	for _, id := range srv.store.KnownRecorded() {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10)).String(), nil)
@@ -115,6 +115,7 @@ func (srv *Server) cleanupRecorded(ctx context.Context) error {
 		}
 		res.Body.Close()
 		if res.StatusCode == http.StatusNotFound {
+			srv.removeArchiveFiles(id)
 			if err := srv.store.ForgetRecorded(id); err != nil {
 				return err
 			}
@@ -124,8 +125,12 @@ func (srv *Server) cleanupRecorded(ctx context.Context) error {
 }
 
 // recordedMeta は録画ごとの予約した人・お気に入りの数と、自分のお気に入り・視聴位置
+// エンコードが終わった録画の TS をいつ消すかを画面に出せるよう、残す時間も返す
 func (srv *Server) recordedMeta(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, srv.store.RecordedMeta(userFrom(r.Context()).ID))
+	writeJSON(w, http.StatusOK, struct {
+		store.RecordedMeta
+		ArchiveTSRetentionMs int64 `json:"archiveTsRetentionMs"`
+	}{srv.store.RecordedMeta(userFrom(r.Context()).ID), srv.cfg.ArchiveTSRetention.Milliseconds()})
 }
 
 func recordedID(w http.ResponseWriter, r *http.Request) (int64, bool) {

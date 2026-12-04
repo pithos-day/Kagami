@@ -17,6 +17,9 @@ services:
       APP_ICON: ${APP_ICON:-}
       # 「このアプリについて」のページを出すか（on / off）
       APP_ABOUT: ${APP_ABOUT:-on}
+      # 録画を保存用の mp4 に自動でエンコードするか（on / off）と、エンコード後に元の TS を残す時間
+      ARCHIVE: ${ARCHIVE:-on}
+      ARCHIVE_TS_RETENTION_HOURS: ${ARCHIVE_TS_RETENTION_HOURS:-48}
     # ユーザーとログインの情報。リポジトリには含めない
     volumes:
       - ../../data/server:/data

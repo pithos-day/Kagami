@@ -1,0 +1,221 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+// fakeArchiveBackends は EPGStation と transcoder の代わり。呼ばれた削除と開始を記録する
+type fakeArchiveBackends struct {
+	mu       sync.Mutex
+	recorded map[int64]*archiveRecorded
+	job      *archiveJob
+	started  []map[string]any
+	deleted  []string
+}
+
+func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
+	f := &fakeArchiveBackends{recorded: map[int64]*archiveRecorded{}}
+	epg := http.NewServeMux()
+	epg.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		recs := []archiveRecorded{}
+		for _, r := range f.recorded {
+			recs = append(recs, *r)
+		}
+		writeJSON(w, 200, map[string]any{"records": recs, "total": len(recs)})
+	})
+	epg.HandleFunc("GET /api/recorded/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for id, rec := range f.recorded {
+			if r.PathValue("id") == strconv.FormatInt(id, 10) {
+				writeJSON(w, 200, rec)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	})
+	epg.HandleFunc("DELETE /api/videos/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.deleted = append(f.deleted, r.PathValue("id"))
+	})
+	tc := http.NewServeMux()
+	tc.HandleFunc("GET /archive/jobs/current", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.job == nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, 200, f.job)
+	})
+	tc.HandleFunc("POST /archive/jobs", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.started = append(f.started, body)
+		f.job = &archiveJob{RecordedID: int64(body["recordedId"].(float64)), State: "running"}
+		w.WriteHeader(202)
+	})
+	tc.HandleFunc("GET /archive/jobs/{id}/{file}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"t":1.5,"d":"SUQz"}]`))
+	})
+	tc.HandleFunc("DELETE /archive/jobs/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.job = nil
+		w.WriteHeader(204)
+	})
+	epgServer := httptest.NewServer(epg)
+	tcServer := httptest.NewServer(tc)
+	t.Cleanup(epgServer.Close)
+	t.Cleanup(tcServer.Close)
+	epgURL, _ := url.Parse(epgServer.URL)
+	tcURL, _ := url.Parse(tcServer.URL)
+	return f, Config{
+		EPGStationURL: epgURL, TranscoderURL: tcURL, Logger: slog.New(slog.DiscardHandler),
+		Archive: true, ArchiveDir: t.TempDir(),
+	}
+}
+
+func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	cfg.ArchiveTSRetention = time.Hour
+	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts", Filename: "old.m2ts"}}}
+	f.recorded[2] = &archiveRecorded{ID: 2, StartAt: 200, AudioComponentType: 2, VideoFiles: []archiveVideoFile{{ID: 21, Type: "ts", Filename: "new.m2ts"}}}
+	f.recorded[3] = &archiveRecorded{ID: 3, StartAt: 300, IsRecording: true, VideoFiles: []archiveVideoFile{{ID: 31, Type: "ts"}}}
+
+	// 録画中のものを飛ばし、新しい録画から始める
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.started) != 1 || f.started[0]["recordedId"] != 2.0 || f.started[0]["fileName"] != "new.mp4" || f.started[0]["dualMono"] != true {
+		t.Fatalf("始めたジョブ: %+v", f.started)
+	}
+	// 動いている間は次を始めない
+	if err := srv.stepArchive(ctx); err != nil || len(f.started) != 1 {
+		t.Fatalf("動いている間: %v %d", err, len(f.started))
+	}
+
+	// 終わったら mp4 の ID と字幕を記録する
+	f.recorded[2].VideoFiles = append(f.recorded[2].VideoFiles, archiveVideoFile{ID: 22, Type: "encoded", Name: archiveViewName})
+	f.job = &archiveJob{RecordedID: 2, State: "done", Captions: 3}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.Archive(2)
+	if a.State != store.ArchiveDone || a.EncodedVideoFileID != 22 || !a.Captions || a.SubAudio {
+		t.Fatalf("記録: %+v", a)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.ArchiveDir, "2", captionsFile)); err != nil {
+		t.Fatalf("字幕を保存していない: %v", err)
+	}
+	if f.job != nil {
+		t.Fatal("終わったジョブを消していない")
+	}
+
+	// 期限の前は TS を消さない
+	if err := srv.deleteArchivedTS(ctx); err != nil || len(f.deleted) != 0 {
+		t.Fatalf("期限の前: %v %v", err, f.deleted)
+	}
+	// 保護した録画は期限が過ぎても消さない
+	a.DoneAt = time.Now().Add(-2 * time.Hour).UnixMilli()
+	_ = s.SetArchive(2, a)
+	f.recorded[2].IsProtected = true
+	if err := srv.deleteArchivedTS(ctx); err != nil || len(f.deleted) != 0 {
+		t.Fatalf("保護した録画: %v %v", err, f.deleted)
+	}
+	// mp4 が消えていたら TS を消さない
+	f.recorded[2].IsProtected = false
+	f.recorded[2].VideoFiles = f.recorded[2].VideoFiles[:1]
+	if err := srv.deleteArchivedTS(ctx); err != nil || len(f.deleted) != 0 {
+		t.Fatalf("mp4 がない: %v %v", err, f.deleted)
+	}
+	// 期限が過ぎ、mp4 があれば TS だけを ID を指定して消す
+	f.recorded[2].VideoFiles = append(f.recorded[2].VideoFiles, archiveVideoFile{ID: 22, Type: "encoded", Name: archiveViewName})
+	if err := srv.deleteArchivedTS(ctx); err != nil || len(f.deleted) != 1 || f.deleted[0] != "21" {
+		t.Fatalf("期限が過ぎた: %v %v", err, f.deleted)
+	}
+	if a, _ := s.Archive(2); a.TSDeletedAt == 0 {
+		t.Fatal("TS を消した時刻を記録していない")
+	}
+
+	// 次の録画に進む
+	if err := srv.stepArchive(ctx); err != nil || len(f.started) != 2 || f.started[1]["recordedId"] != 1.0 {
+		t.Fatalf("次の録画: %v %+v", err, f.started)
+	}
+}
+
+func TestArchiveFailures(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts"}}}
+	f.recorded[2] = &archiveRecorded{ID: 2, StartAt: 200, VideoFiles: []archiveVideoFile{{ID: 21, Type: "ts"}}}
+
+	// やり直しても同じ失敗（暗号のまま）は、もう試さない
+	_ = srv.stepArchive(ctx)
+	f.job = &archiveJob{RecordedID: 2, State: "failed", Error: "スクランブル", Permanent: true}
+	_ = srv.stepArchive(ctx)
+	if a, _ := s.Archive(2); a.State != store.ArchiveFailed || !a.Permanent {
+		t.Fatalf("失敗の記録: %+v", a)
+	}
+	_ = srv.stepArchive(ctx)
+	if f.job == nil || f.job.RecordedID != 1 {
+		t.Fatalf("次は録画 1: %+v", f.job)
+	}
+
+	// transcoder が途中で止まったら、上限まで試し直す
+	for attempt := 1; attempt <= archiveMaxAttempts; attempt++ {
+		f.job = nil
+		if err := srv.stepArchive(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := s.Archive(1); attempt < archiveMaxAttempts && (a.State != store.ArchiveEncoding || a.Attempts != attempt+1) {
+			t.Fatalf("%d 回目: %+v", attempt, a)
+		}
+	}
+	if a, _ := s.Archive(1); a.State != store.ArchiveFailed || a.Attempts != archiveMaxAttempts || f.job != nil {
+		t.Fatalf("上限で止める: %+v %+v", a, f.job)
+	}
+	// TS は消していない
+	if len(f.deleted) != 0 {
+		t.Fatalf("消した: %v", f.deleted)
+	}
+}
+
+func TestMP4Name(t *testing.T) {
+	if got := mp4Name("2026年12月04日-番組[字].m2ts"); got != "2026年12月04日-番組[字].mp4" {
+		t.Fatal(got)
+	}
+	if got := mp4Name(""); got != "kagami.mp4" {
+		t.Fatal(got)
+	}
+}

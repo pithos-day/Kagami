@@ -51,7 +51,12 @@ type Config struct {
 	AppIcon string
 	// HideAbout は「このアプリについて」のページを出さない
 	HideAbout bool
-	Logger    *slog.Logger
+	// Archive は録画を保存用の mp4 に自動でエンコードする。ArchiveDir は字幕と副音声の置き場所、
+	// ArchiveTSRetention はエンコードが終わってから元の TS を消すまでの時間
+	Archive            bool
+	ArchiveDir         string
+	ArchiveTSRetention time.Duration
+	Logger             *slog.Logger
 }
 
 type Server struct {
@@ -126,6 +131,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("PUT /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(true))))
 	mux.Handle("DELETE /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(false))))
 	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireUser(http.HandlerFunc(srv.putProgress)))
+	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
+	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))

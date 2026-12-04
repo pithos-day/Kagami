@@ -1,0 +1,452 @@
+package server
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+// 録画を保存用の mp4 にエンコードする。
+//
+// 1 本ずつ transcoder に頼み、できた mp4 は transcoder が EPGStation にエンコード済みのファイルとして登録する。
+// 字幕のデータと副音声は Kagami の data に保存する。
+// 元の TS は、エンコードが終わってから ArchiveTSRetention たってから消す（保護した録画は消さない）。
+// 機械的に判定できない失敗に備えて、それまでは TS から再生し直せるように残しておく。
+
+const (
+	archiveInterval = time.Minute
+	// やり直せる失敗のとき、この回数まで試す
+	archiveMaxAttempts = 3
+	// transcoder が mp4 に付ける表示名。これで Kagami が作った mp4 を見分ける
+	archiveViewName = "Kagami H.264"
+	captionsFile    = "captions.json"
+	subAudioFile    = "sub.m4a"
+)
+
+// archiveJob は transcoder のジョブの状態（transcoder の archive.Status）
+type archiveJob struct {
+	RecordedID int64   `json:"recordedId"`
+	State      string  `json:"state"`
+	Progress   float64 `json:"progress"`
+	Error      string  `json:"error"`
+	Permanent  bool    `json:"permanent"`
+	Captions   int     `json:"captions"`
+	SubAudio   bool    `json:"subAudio"`
+}
+
+type archiveVideoFile struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Filename string `json:"filename"`
+	Type     string `json:"type"`
+}
+
+type archiveRecorded struct {
+	ID                 int64              `json:"id"`
+	StartAt            int64              `json:"startAt"`
+	IsRecording        bool               `json:"isRecording"`
+	IsEncoding         bool               `json:"isEncoding"`
+	IsProtected        bool               `json:"isProtected"`
+	AudioComponentType int                `json:"audioComponentType"`
+	VideoFiles         []archiveVideoFile `json:"videoFiles"`
+}
+
+func (r archiveRecorded) file(id int64) (archiveVideoFile, bool) {
+	i := slices.IndexFunc(r.VideoFiles, func(f archiveVideoFile) bool { return f.ID == id })
+	if i < 0 {
+		return archiveVideoFile{}, false
+	}
+	return r.VideoFiles[i], true
+}
+
+func (r archiveRecorded) ts() (archiveVideoFile, bool) {
+	i := slices.IndexFunc(r.VideoFiles, func(f archiveVideoFile) bool { return f.Type == "ts" })
+	if i < 0 {
+		return archiveVideoFile{}, false
+	}
+	return r.VideoFiles[i], true
+}
+
+// KeepArchive は ctx が終わるまで、録画を 1 本ずつ保存用の mp4 にエンコードし、期限の過ぎた TS を消す
+func KeepArchive(ctx context.Context, cfg Config, s *store.Store) {
+	if !cfg.Archive || cfg.ArchiveDir == "" {
+		return
+	}
+	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
+	t := time.NewTicker(archiveInterval)
+	defer t.Stop()
+	for {
+		if err := srv.stepArchive(ctx); err != nil && ctx.Err() == nil {
+			cfg.Logger.Warn("録画のエンコードを進められません", "err", err)
+		}
+		if err := srv.deleteArchivedTS(ctx); err != nil && ctx.Err() == nil {
+			cfg.Logger.Warn("エンコードした録画の TS を消せません", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (srv *Server) stepArchive(ctx context.Context) error {
+	job, ok, err := srv.archiveCurrent(ctx)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if job.State == "running" {
+			return nil
+		}
+		return srv.finishArchive(ctx, job)
+	}
+	// transcoder にジョブがないのにエンコード中の記録があれば、transcoder が途中で止まった（再起動など）
+	for key, a := range srv.store.Archives() {
+		if a.State != store.ArchiveEncoding {
+			continue
+		}
+		id, _ := strconv.ParseInt(key, 10, 64)
+		a.State, a.Error = store.ArchiveFailed, "エンコードが途中で止まりました"
+		if err := srv.store.SetArchive(id, a); err != nil {
+			return err
+		}
+	}
+	return srv.startArchive(ctx)
+}
+
+// finishArchive は終わったジョブの結果を記録し、字幕と副音声を受け取って、transcoder の作業ファイルを消す
+func (srv *Server) finishArchive(ctx context.Context, job archiveJob) error {
+	a, ok := srv.store.Archive(job.RecordedID)
+	if ok && a.State == store.ArchiveEncoding {
+		if job.State == "done" {
+			err := srv.collectArchive(ctx, job, &a)
+			if err != nil {
+				a.State, a.Error = store.ArchiveFailed, err.Error()
+			}
+		} else {
+			a.State, a.Error, a.Permanent = store.ArchiveFailed, job.Error, job.Permanent
+		}
+		if err := srv.store.SetArchive(job.RecordedID, a); err != nil {
+			return err
+		}
+		if a.State == store.ArchiveDone {
+			srv.cfg.Logger.Info("録画をエンコードしました", "recordedId", job.RecordedID)
+		} else {
+			srv.cfg.Logger.Warn("録画をエンコードできませんでした", "recordedId", job.RecordedID, "err", a.Error)
+		}
+	}
+	return srv.transcoderDo(ctx, http.MethodDelete, "/archive/jobs/"+strconv.FormatInt(job.RecordedID, 10), nil, nil)
+}
+
+func (srv *Server) collectArchive(ctx context.Context, job archiveJob, a *store.Archive) error {
+	rec, err := srv.archiveRecordedByID(ctx, job.RecordedID)
+	if err != nil {
+		return err
+	}
+	encoded, ok := latestArchiveFile(rec)
+	if !ok {
+		return errors.New("EPGStation に mp4 が登録されていません")
+	}
+	dir := srv.archiveFilesDir(job.RecordedID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	files := []string{captionsFile}
+	if job.SubAudio {
+		files = append(files, subAudioFile)
+	}
+	for _, name := range files {
+		if err := srv.downloadArchiveFile(ctx, job.RecordedID, name, filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("%s を受け取れません: %w", name, err)
+		}
+	}
+	a.State = store.ArchiveDone
+	a.Error = ""
+	a.EncodedVideoFileID = encoded.ID
+	a.Captions = job.Captions > 0
+	a.SubAudio = job.SubAudio
+	a.DoneAt = time.Now().UnixMilli()
+	return nil
+}
+
+// latestArchiveFile は Kagami が登録した mp4 のうち一番新しいもの
+func latestArchiveFile(rec archiveRecorded) (archiveVideoFile, bool) {
+	var found archiveVideoFile
+	for _, f := range rec.VideoFiles {
+		if f.Type == "encoded" && f.Name == archiveViewName && f.ID > found.ID {
+			found = f
+		}
+	}
+	return found, found.ID != 0
+}
+
+func (srv *Server) downloadArchiveFile(ctx context.Context, recordedID int64, name, path string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		srv.cfg.TranscoderURL.JoinPath("/archive/jobs", strconv.FormatInt(recordedID, 10), name).String(), nil)
+	if err != nil {
+		return err
+	}
+	// 副音声は数十 MB あるので、全体のタイムアウトのない client で受け取る
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return errors.New(res.Status)
+	}
+	tmp := path + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, res.Body); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// startArchive はまだエンコードしていない録画のうち一番新しいものを、transcoder でエンコードし始める
+func (srv *Server) startArchive(ctx context.Context) error {
+	recs, err := srv.archiveRecordedList(ctx)
+	if err != nil {
+		return err
+	}
+	archives := srv.store.Archives()
+	slices.SortFunc(recs, func(a, b archiveRecorded) int { return cmp.Compare(b.StartAt, a.StartAt) })
+	for _, rec := range recs {
+		ts, ok := rec.ts()
+		if !ok || rec.IsRecording || rec.IsEncoding {
+			continue
+		}
+		a, seen := archives[strconv.FormatInt(rec.ID, 10)]
+		if seen && (a.State != store.ArchiveFailed || a.Permanent || a.Attempts >= archiveMaxAttempts) {
+			continue
+		}
+		// 前に途中で止まったときに登録された mp4 が残っていれば消してからやり直す（TS が残っているので録画は消えない）
+		for _, f := range rec.VideoFiles {
+			if f.Type == "encoded" && f.Name == archiveViewName {
+				if err := srv.epgDo(ctx, http.MethodDelete, "/api/videos/"+strconv.FormatInt(f.ID, 10)); err != nil {
+					return fmt.Errorf("前の mp4 を消せません: %w", err)
+				}
+			}
+		}
+		body := map[string]any{
+			"recordedId":  rec.ID,
+			"videoFileId": ts.ID,
+			"fileName":    mp4Name(ts.Filename),
+			// 番組情報の音声が二か国語（1/0+1/0）
+			"dualMono": rec.AudioComponentType == 2,
+		}
+		if err := srv.transcoderDo(ctx, http.MethodPost, "/archive/jobs", body, nil); err != nil {
+			return fmt.Errorf("エンコードを始められません: %w", err)
+		}
+		next := store.Archive{
+			State:         store.ArchiveEncoding,
+			TSVideoFileID: ts.ID,
+			Attempts:      a.Attempts + 1,
+			StartedAt:     time.Now().UnixMilli(),
+		}
+		srv.cfg.Logger.Info("録画のエンコードを始めます", "recordedId", rec.ID, "attempt", next.Attempts)
+		return srv.store.SetArchive(rec.ID, next)
+	}
+	return nil
+}
+
+// mp4Name は TS のファイル名の拡張子を .mp4 にする
+func mp4Name(tsName string) string {
+	base := filepath.Base(tsName)
+	if base == "." || base == "/" || base == "" {
+		return "kagami.mp4"
+	}
+	return strings.TrimSuffix(base, filepath.Ext(base)) + ".mp4"
+}
+
+// deleteArchivedTS は、エンコードが終わってから期限が過ぎた録画の TS を消す。
+// 保護した録画、録画中のもの、mp4 が EPGStation から消えているものは消さない
+func (srv *Server) deleteArchivedTS(ctx context.Context) error {
+	now := time.Now()
+	for key, a := range srv.store.Archives() {
+		if a.State != store.ArchiveDone || a.TSDeletedAt != 0 || now.Sub(time.UnixMilli(a.DoneAt)) < srv.cfg.ArchiveTSRetention {
+			continue
+		}
+		id, _ := strconv.ParseInt(key, 10, 64)
+		rec, err := srv.archiveRecordedByID(ctx, id)
+		if errors.Is(err, errRecordedNotFound) {
+			continue // 録画ごと消えた（記録は cleanupRecorded が片付ける）
+		}
+		if err != nil {
+			return err
+		}
+		if rec.IsProtected || rec.IsRecording {
+			continue
+		}
+		if f, ok := rec.file(a.EncodedVideoFileID); !ok || f.Type != "encoded" {
+			continue
+		}
+		if f, ok := rec.file(a.TSVideoFileID); ok && f.Type == "ts" {
+			if err := srv.epgDo(ctx, http.MethodDelete, "/api/videos/"+strconv.FormatInt(a.TSVideoFileID, 10)); err != nil {
+				return fmt.Errorf("録画 %d の TS: %w", id, err)
+			}
+			srv.cfg.Logger.Info("エンコードした録画の TS を消しました", "recordedId", id, "videoFileId", a.TSVideoFileID)
+		}
+		a.TSDeletedAt = now.UnixMilli()
+		if err := srv.store.SetArchive(id, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var errRecordedNotFound = errors.New("録画がありません")
+
+func (srv *Server) archiveRecordedByID(ctx context.Context, id int64) (archiveRecorded, error) {
+	u := srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10))
+	u.RawQuery = "isHalfWidth=true"
+	var rec archiveRecorded
+	err := srv.getJSON(ctx, u, &rec)
+	if err != nil && strings.HasPrefix(err.Error(), "404") {
+		return rec, errRecordedNotFound
+	}
+	return rec, err
+}
+
+func (srv *Server) archiveRecordedList(ctx context.Context) ([]archiveRecorded, error) {
+	const page = 100
+	var all []archiveRecorded
+	for offset := 0; ; offset += page {
+		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
+		u.RawQuery = fmt.Sprintf("isHalfWidth=true&limit=%d&offset=%d", page, offset)
+		var body struct {
+			Records []archiveRecorded `json:"records"`
+			Total   int               `json:"total"`
+		}
+		if err := srv.getJSON(ctx, u, &body); err != nil {
+			return nil, fmt.Errorf("録画の一覧: %w", err)
+		}
+		all = append(all, body.Records...)
+		if len(body.Records) < page || len(all) >= body.Total {
+			return all, nil
+		}
+	}
+}
+
+// archiveCurrent は transcoder の今のジョブ。なければ false
+func (srv *Server) archiveCurrent(ctx context.Context) (archiveJob, bool, error) {
+	var job archiveJob
+	err := srv.transcoderDo(ctx, http.MethodGet, "/archive/jobs/current", nil, &job)
+	if errors.Is(err, errTranscoderNotFound) {
+		return job, false, nil
+	}
+	return job, err == nil, err
+}
+
+var errTranscoderNotFound = errors.New("transcoder: not found")
+
+func (srv *Server) transcoderDo(ctx context.Context, method, path string, body, out any) error {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, srv.cfg.TranscoderURL.JoinPath(path).String(), r)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := srv.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("transcoder に接続できません: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return errTranscoderNotFound
+	}
+	if res.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		return fmt.Errorf("transcoder: %s %s", res.Status, bytes.TrimSpace(msg))
+	}
+	if out != nil {
+		return json.NewDecoder(res.Body).Decode(out)
+	}
+	return nil
+}
+
+func (srv *Server) epgDo(ctx context.Context, method, path string) error {
+	req, err := http.NewRequestWithContext(ctx, method, srv.cfg.EPGStationURL.JoinPath(path).String(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := srv.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		return fmt.Errorf("EPGStation: %s %s", res.Status, bytes.TrimSpace(msg))
+	}
+	return nil
+}
+
+func (srv *Server) archiveFilesDir(recordedID int64) string {
+	return filepath.Join(srv.cfg.ArchiveDir, strconv.FormatInt(recordedID, 10))
+}
+
+// removeArchiveFiles は消えた録画の字幕と副音声を消す
+func (srv *Server) removeArchiveFiles(recordedID int64) {
+	if srv.cfg.ArchiveDir == "" {
+		return
+	}
+	if err := os.RemoveAll(srv.archiveFilesDir(recordedID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		srv.cfg.Logger.Warn("録画の字幕と副音声を消せません", "recordedId", recordedID, "err", err)
+	}
+}
+
+// serveArchiveFile は保存した字幕（captions.json）か副音声（sub.m4a）を返す
+func (srv *Server) serveArchiveFile(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := recordedID(w, r)
+		if !ok {
+			return
+		}
+		if srv.cfg.ArchiveDir == "" {
+			http.NotFound(w, r)
+			return
+		}
+		path := filepath.Join(srv.archiveFilesDir(id), name)
+		if _, err := os.Stat(path); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		// 中身は変わらない（エンコードし直したときは録画のページを開き直す）
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		http.ServeFile(w, r, path)
+	}
+}

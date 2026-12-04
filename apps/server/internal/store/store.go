@@ -76,6 +76,8 @@ type data struct {
 	Favorites map[string][]string `json:"favorites,omitempty"`
 	// ユーザーの ID → 録画 ID → どこまで見たか（録画の先頭からの秒）
 	Progress map[string]map[string]float64 `json:"progress,omitempty"`
+	// 録画 ID → 保存用の mp4 にエンコードした記録
+	Archives map[string]Archive `json:"archives,omitempty"`
 }
 
 var (
@@ -127,6 +129,9 @@ func Open(path string) (*Store, error) {
 	}
 	if s.d.Progress == nil {
 		s.d.Progress = map[string]map[string]float64{}
+	}
+	if s.d.Archives == nil {
+		s.d.Archives = map[string]Archive{}
 	}
 	return s, nil
 }
