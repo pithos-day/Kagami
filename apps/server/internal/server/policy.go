@@ -39,10 +39,12 @@ var epgRules = []epgRule{
 	rule(http.MethodGet, `/videos`+id, store.Member),
 	rule(http.MethodGet, `/videos`+id+`/duration`, store.Member),
 
-	// 予約する・録画を自動削除から守る
+	// 予約する
 	rule(http.MethodPost, `/reserves`, store.Member),
-	rule(http.MethodPut, `/recorded`+id+`/protect`, store.Member),
-	rule(http.MethodPut, `/recorded`+id+`/unprotect`, store.Member),
+
+	// 録画を自動削除から守るのは管理者だけ（守った録画は容量の上限でも消えない）
+	rule(http.MethodPut, `/recorded`+id+`/protect`, store.Admin),
+	rule(http.MethodPut, `/recorded`+id+`/unprotect`, store.Admin),
 
 	// 削除（予約の取り消し・除外とその取り消しを含む）は管理者だけ
 	rule(http.MethodDelete, `/reserves`+id, store.Admin),

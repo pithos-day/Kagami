@@ -21,6 +21,8 @@ func TestEPGAccess(t *testing.T) {
 		{"DELETE", "/api/reserves/5", false, true, true},
 		{"DELETE", "/api/reserves/5/skip", false, true, true},
 		{"DELETE", "/api/recorded/5", false, true, true},
+		{"PUT", "/api/recorded/5/protect", false, true, true},
+		{"PUT", "/api/recorded/5/unprotect", false, true, true},
 		{"GET", "/api/rules", false, true, true},
 		{"PUT", "/api/rules/3/enable", false, true, true},
 		// 許可リストにないもの

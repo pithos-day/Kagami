@@ -56,19 +56,20 @@ export const RecordedDetailPage = () => {
       </header>
 
       {error && <p className="error">{error.message}</p>}
-      <div className="list-actions">
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={item.isProtected}
-            disabled={setProtected.isPending}
-            onChange={(e) =>
-              setProtected.mutate({ recordedId: item.id, protect: e.target.checked })
-            }
-          />
-          自動削除から保護する
-        </label>
-        {isAdmin && (
+      {/* 保護と削除は管理者だけ（server でも断る） */}
+      {isAdmin && (
+        <div className="list-actions">
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={item.isProtected}
+              disabled={setProtected.isPending}
+              onChange={(e) =>
+                setProtected.mutate({ recordedId: item.id, protect: e.target.checked })
+              }
+            />
+            自動削除から保護する
+          </label>
           <button
             type="button"
             className="danger"
@@ -86,8 +87,8 @@ export const RecordedDetailPage = () => {
           >
             削除
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {item.description && <p>{item.description}</p>}
       {item.extended && <pre className="program-dialog-extended">{item.extended}</pre>}
