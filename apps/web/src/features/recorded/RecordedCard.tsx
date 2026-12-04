@@ -33,7 +33,7 @@ export const RecordedCard = ({ item, channelName }: { item: Item; channelName?: 
         {owner !== undefined && <PersonLabel userId={owner} />}
         {favorites > 0 && (
           <span className="inline-flex items-center gap-0.5">
-            <Star className="size-3.5 fill-current" aria-label="お気に入り" />
+            <Star className="size-3.5 fill-amber-400 text-amber-400" aria-label="お気に入り" />
             {favorites}
           </span>
         )}
