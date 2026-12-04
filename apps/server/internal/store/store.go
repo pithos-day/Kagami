@@ -70,6 +70,12 @@ type data struct {
 	StorageLimit StorageLimit `json:"storageLimit"`
 	// 上限を超えたために止めた予約・消した録画（新しい順、最大 storageEventMax 件）
 	StorageEvents []StorageEvent `json:"storageEvents,omitempty"`
+	// 録画 ID → その録画を予約したユーザーの ID（録画中に予約と突き合わせて決める）
+	RecordedOwners map[string]string `json:"recordedOwners,omitempty"`
+	// 録画 ID → お気に入りにしたユーザーの ID
+	Favorites map[string][]string `json:"favorites,omitempty"`
+	// ユーザーの ID → 録画 ID → どこまで見たか（録画の先頭からの秒）
+	Progress map[string]map[string]float64 `json:"progress,omitempty"`
 }
 
 var (
@@ -112,6 +118,15 @@ func Open(path string) (*Store, error) {
 	}
 	if s.d.RuleOwners == nil {
 		s.d.RuleOwners = map[string]string{}
+	}
+	if s.d.RecordedOwners == nil {
+		s.d.RecordedOwners = map[string]string{}
+	}
+	if s.d.Favorites == nil {
+		s.d.Favorites = map[string][]string{}
+	}
+	if s.d.Progress == nil {
+		s.d.Progress = map[string]map[string]float64{}
 	}
 	return s, nil
 }
@@ -342,6 +357,11 @@ func (s *Store) DeleteUser(id string) error {
 		if sess.UserID == id {
 			delete(s.d.Sessions, token)
 		}
+	}
+	// 視聴位置とお気に入りはその人だけのものなので消す（予約した人の記録は「削除されたユーザー」として残す）
+	delete(s.d.Progress, id)
+	for rec, users := range s.d.Favorites {
+		s.setFavoriteUsersLocked(rec, slices.DeleteFunc(users, func(u string) bool { return u == id }))
 	}
 	return s.saveLocked()
 }

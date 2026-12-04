@@ -122,6 +122,10 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("PUT /api/kagami/storage", srv.requireAdmin(http.HandlerFunc(srv.updateStorageLimit)))
 	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
+	mux.Handle("GET /api/kagami/recorded-meta", srv.requireUser(http.HandlerFunc(srv.recordedMeta)))
+	mux.Handle("PUT /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(true))))
+	mux.Handle("DELETE /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(false))))
+	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireUser(http.HandlerFunc(srv.putProgress)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
@@ -187,11 +191,11 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 // recordOwner は予約とルールを作ったユーザーを記録する
 func (srv *Server) recordOwner(res *http.Response) error {
 	req := res.Request
-	// 録画を消したら、保存した実況コメントも消す
+	// 録画を消したら、保存した実況コメントや視聴位置なども消す
 	if req.Method == http.MethodDelete && res.StatusCode/100 == 2 {
 		if rest, ok := strings.CutPrefix(req.URL.Path, "/api/recorded/"); ok {
 			if id, err := strconv.ParseInt(rest, 10, 64); err == nil {
-				srv.forgetComments(id)
+				srv.forgetRecorded(id)
 			}
 		}
 		return nil

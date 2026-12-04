@@ -88,8 +88,13 @@ func exists(name string) bool {
 	return err == nil
 }
 
-// forgetComments は録画を消したときに、その録画のコメントも消す
-func (srv *Server) forgetComments(id int64) {
+// forgetRecorded は録画を消したときに、その録画のコメントと、予約した人・お気に入り・視聴位置の記録も消す
+func (srv *Server) forgetRecorded(id int64) {
+	if srv.store != nil {
+		if err := srv.store.ForgetRecorded(id); err != nil {
+			srv.cfg.Logger.Warn("録画の記録を消せません", "recordedId", id, "err", err)
+		}
+	}
 	if srv.cfg.CommentsDir == "" {
 		return
 	}
@@ -335,7 +340,7 @@ func (srv *Server) cleanupComments(ctx context.Context) error {
 		}
 		res.Body.Close()
 		if res.StatusCode == http.StatusNotFound {
-			srv.forgetComments(id)
+			srv.forgetRecorded(id)
 		}
 	}
 	return nil

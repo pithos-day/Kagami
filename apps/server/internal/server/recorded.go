@@ -1,0 +1,170 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+const (
+	ownersInterval        = time.Minute
+	ownersCleanupInterval = time.Hour
+)
+
+// KeepRecordedOwners は ctx が終わるまで、録画中の番組を予約と突き合わせて、予約した人を録画に記録する。
+// EPGStation の録画には予約の ID が残らないので、予約がまだある録画中に決める
+func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
+	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
+	t := time.NewTicker(ownersInterval)
+	defer t.Stop()
+	var lastCleanup time.Time
+	for {
+		if err := srv.stepOwners(ctx); err != nil {
+			cfg.Logger.Warn("録画を予約した人を決められません", "err", err)
+		}
+		if time.Since(lastCleanup) >= ownersCleanupInterval {
+			lastCleanup = time.Now()
+			if err := srv.cleanupRecorded(ctx); err != nil {
+				cfg.Logger.Warn("消えた録画の記録を片付けられません", "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+type reserveSlot struct {
+	ID        int64  `json:"id"`
+	RuleID    *int64 `json:"ruleId"`
+	ChannelID int64  `json:"channelId"`
+	StartAt   int64  `json:"startAt"`
+}
+
+func (srv *Server) stepOwners(ctx context.Context) error {
+	var recs struct {
+		Records []recordingProgram `json:"records"`
+	}
+	u := srv.cfg.EPGStationURL.JoinPath("/api/recording")
+	u.RawQuery = "isHalfWidth=true"
+	if err := srv.getJSON(ctx, u, &recs); err != nil {
+		return fmt.Errorf("録画中の一覧: %w", err)
+	}
+	var todo []recordingProgram
+	for _, r := range recs.Records {
+		if !srv.store.HasRecordedOwner(r.ID) {
+			todo = append(todo, r)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	var reserves struct {
+		Reserves []reserveSlot `json:"reserves"`
+	}
+	u = srv.cfg.EPGStationURL.JoinPath("/api/reserves")
+	u.RawQuery = "isHalfWidth=true&type=all&limit=10000"
+	if err := srv.getJSON(ctx, u, &reserves); err != nil {
+		return fmt.Errorf("予約の一覧: %w", err)
+	}
+	return srv.matchOwners(todo, reserves.Reserves)
+}
+
+// matchOwners は録画中の番組と同じチャンネル・開始時刻の予約を探し、その予約（ルールの予約ならルール）を作った人を記録する
+func (srv *Server) matchOwners(recs []recordingProgram, reserves []reserveSlot) error {
+	owners := srv.store.Owners()
+	var errs []error
+	for _, r := range recs {
+		for _, rv := range reserves {
+			if rv.ChannelID != r.ChannelID || rv.StartAt != r.StartAt {
+				continue
+			}
+			owner, ok := owners.Reserves[strconv.FormatInt(rv.ID, 10)]
+			if !ok && rv.RuleID != nil {
+				owner, ok = owners.Rules[strconv.FormatInt(*rv.RuleID, 10)]
+			}
+			if !ok {
+				break // Kagami の外で作った予約
+			}
+			if err := srv.store.SetRecordedOwner(r.ID, owner); err != nil {
+				errs = append(errs, err)
+			}
+			break
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置）を消す
+func (srv *Server) cleanupRecorded(ctx context.Context) error {
+	for _, id := range srv.store.KnownRecorded() {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10)).String(), nil)
+		if err != nil {
+			return err
+		}
+		res, err := srv.client.Do(req)
+		if err != nil {
+			return err
+		}
+		res.Body.Close()
+		if res.StatusCode == http.StatusNotFound {
+			if err := srv.store.ForgetRecorded(id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// recordedMeta は録画ごとの予約した人・お気に入りの数と、自分のお気に入り・視聴位置
+func (srv *Server) recordedMeta(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, srv.store.RecordedMeta(userFrom(r.Context()).ID))
+}
+
+func recordedID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "録画の ID が正しくありません")
+		return 0, false
+	}
+	return id, true
+}
+
+func (srv *Server) setFavorite(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := recordedID(w, r)
+		if !ok {
+			return
+		}
+		if err := srv.store.SetFavorite(id, userFrom(r.Context()).ID, on); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (srv *Server) putProgress(w http.ResponseWriter, r *http.Request) {
+	id, ok := recordedID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Position float64 `json:"position"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := srv.store.SetProgress(userFrom(r.Context()).ID, id, body.Position); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
