@@ -90,7 +90,7 @@ func run(logger *slog.Logger) error {
 	}()
 
 	archives, err := archive.New(cfg.ArchiveDir, archive.Tools{FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, TSReadEx: cfg.TSReadEx},
-		cfg.EPGStationURL, logger)
+		cfg.EPGStationURL, rt, logger)
 	if err != nil {
 		return err
 	}

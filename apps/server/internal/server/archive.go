@@ -22,7 +22,8 @@ import (
 
 // 録画を保存用の mp4 にエンコードする。
 //
-// 1 本ずつ transcoder に頼み、できた mp4 は transcoder が EPGStation にエンコード済みのファイルとして登録する。
+// 録画中の番組は、録画と同時に transcoder に録画ファイルを追いかけてエンコードさせる（録画ごとに 1 本、同時にいくつでも）。
+// それが失敗したものや、Kagami を入れる前の録画は、録画が終わってから 1 本ずつ transcoder に頼む。できた mp4 は transcoder が EPGStation にエンコード済みのファイルとして登録する。
 // 字幕のデータと副音声は Kagami の data に保存する。
 // 元の TS は、エンコードが終わってから ArchiveTSRetention たってから消す（保護した録画は消さない）。
 // 機械的に判定できない失敗に備えて、それまでは TS から再生し直せるように残しておく。
@@ -46,6 +47,8 @@ type archiveJob struct {
 	Permanent  bool    `json:"permanent"`
 	Captions   int     `json:"captions"`
 	SubAudio   bool    `json:"subAudio"`
+	// Follow は録画中のファイルを追いかけているジョブ
+	Follow bool `json:"follow"`
 }
 
 type archiveVideoFile struct {
@@ -105,28 +108,102 @@ func KeepArchive(ctx context.Context, cfg Config, s *store.Store) {
 }
 
 func (srv *Server) stepArchive(ctx context.Context) error {
-	job, ok, err := srv.archiveCurrent(ctx)
+	jobs, err := srv.archiveJobs(ctx)
 	if err != nil {
 		return err
 	}
-	if ok {
+	running := map[int64]archiveJob{}
+	for _, job := range jobs {
 		if job.State == "running" {
-			return nil
+			running[job.RecordedID] = job
+			continue
 		}
-		return srv.finishArchive(ctx, job)
+		if err := srv.finishArchive(ctx, job); err != nil {
+			return err
+		}
 	}
 	// transcoder にジョブがないのにエンコード中の記録があれば、transcoder が途中で止まった（再起動など）
 	for key, a := range srv.store.Archives() {
-		if a.State != store.ArchiveEncoding {
+		id, _ := strconv.ParseInt(key, 10, 64)
+		if _, ok := running[id]; ok || a.State != store.ArchiveEncoding {
 			continue
 		}
-		id, _ := strconv.ParseInt(key, 10, 64)
 		a.State, a.Error = store.ArchiveFailed, "エンコードが途中で止まりました"
+		// 録画中のエンコードは録画の間ずっと動くので、デプロイなどで止まりやすい。止まっただけなら回数に数えない
+		if a.Follow {
+			a.Attempts = max(0, a.Attempts-1)
+		}
 		if err := srv.store.SetArchive(id, a); err != nil {
 			return err
 		}
 	}
+	if err := srv.startFollowArchives(ctx, running); err != nil {
+		return err
+	}
+	// 録画が終わってからのエンコードは 1 本ずつ
+	for _, job := range running {
+		if !job.Follow {
+			return nil
+		}
+	}
 	return srv.startArchive(ctx)
+}
+
+// startFollowArchives は録画中の番組のうち、まだエンコードしていないものを、録画ファイルを追いかけてエンコードし始める。
+// 途中で止まったもの（transcoder の再起動など）は、録画中なら先頭から追いかけ直す
+func (srv *Server) startFollowArchives(ctx context.Context, running map[int64]archiveJob) error {
+	u := srv.cfg.EPGStationURL.JoinPath("/api/recording")
+	u.RawQuery = "isHalfWidth=true&limit=100"
+	var body struct {
+		Records []archiveRecorded `json:"records"`
+	}
+	if err := srv.getJSON(ctx, u, &body); err != nil {
+		return fmt.Errorf("録画中の一覧: %w", err)
+	}
+	archives := srv.store.Archives()
+	for _, rec := range body.Records {
+		ts, ok := rec.ts()
+		if _, busy := running[rec.ID]; !ok || busy {
+			continue
+		}
+		if a, seen := archives[strconv.FormatInt(rec.ID, 10)]; seen && !retryable(a) {
+			continue
+		}
+		if err := srv.requestArchive(ctx, rec, ts, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// retryable はエンコードをやり直してよい記録か（まだ試していない記録は呼ぶ側で扱う）
+func retryable(a store.Archive) bool {
+	return a.State == store.ArchiveFailed && !a.Permanent && a.Attempts < archiveMaxAttempts
+}
+
+// requestArchive は transcoder にエンコードを頼み、エンコード中として記録する
+func (srv *Server) requestArchive(ctx context.Context, rec archiveRecorded, ts archiveVideoFile, follow bool) error {
+	body := map[string]any{
+		"recordedId":  rec.ID,
+		"videoFileId": ts.ID,
+		"fileName":    mp4Name(ts.Filename),
+		// 番組情報の音声が二か国語（1/0+1/0）
+		"dualMono": rec.AudioComponentType == 2,
+		"follow":   follow,
+	}
+	if err := srv.transcoderDo(ctx, http.MethodPost, "/archive/jobs", body, nil); err != nil {
+		return fmt.Errorf("エンコードを始められません: %w", err)
+	}
+	a, _ := srv.store.Archive(rec.ID)
+	next := store.Archive{
+		State:         store.ArchiveEncoding,
+		TSVideoFileID: ts.ID,
+		Attempts:      a.Attempts + 1,
+		Follow:        follow,
+		StartedAt:     time.Now().UnixMilli(),
+	}
+	srv.cfg.Logger.Info("録画のエンコードを始めます", "recordedId", rec.ID, "attempt", next.Attempts, "follow", follow)
+	return srv.store.SetArchive(rec.ID, next)
 }
 
 // finishArchive は終わったジョブの結果を記録し、字幕と副音声を受け取って、transcoder の作業ファイルを消す
@@ -240,8 +317,7 @@ func (srv *Server) startArchive(ctx context.Context) error {
 		if !ok || rec.IsRecording || rec.IsEncoding {
 			continue
 		}
-		a, seen := archives[strconv.FormatInt(rec.ID, 10)]
-		if seen && (a.State != store.ArchiveFailed || a.Permanent || a.Attempts >= archiveMaxAttempts) {
+		if a, seen := archives[strconv.FormatInt(rec.ID, 10)]; seen && !retryable(a) {
 			continue
 		}
 		// 前に途中で止まったときに登録された mp4 が残っていれば消してからやり直す（TS が残っているので録画は消えない）
@@ -252,24 +328,7 @@ func (srv *Server) startArchive(ctx context.Context) error {
 				}
 			}
 		}
-		body := map[string]any{
-			"recordedId":  rec.ID,
-			"videoFileId": ts.ID,
-			"fileName":    mp4Name(ts.Filename),
-			// 番組情報の音声が二か国語（1/0+1/0）
-			"dualMono": rec.AudioComponentType == 2,
-		}
-		if err := srv.transcoderDo(ctx, http.MethodPost, "/archive/jobs", body, nil); err != nil {
-			return fmt.Errorf("エンコードを始められません: %w", err)
-		}
-		next := store.Archive{
-			State:         store.ArchiveEncoding,
-			TSVideoFileID: ts.ID,
-			Attempts:      a.Attempts + 1,
-			StartedAt:     time.Now().UnixMilli(),
-		}
-		srv.cfg.Logger.Info("録画のエンコードを始めます", "recordedId", rec.ID, "attempt", next.Attempts)
-		return srv.store.SetArchive(rec.ID, next)
+		return srv.requestArchive(ctx, rec, ts, false)
 	}
 	return nil
 }
@@ -352,14 +411,11 @@ func (srv *Server) archiveRecordedList(ctx context.Context) ([]archiveRecorded, 
 	}
 }
 
-// archiveCurrent は transcoder の今のジョブ。なければ false
-func (srv *Server) archiveCurrent(ctx context.Context) (archiveJob, bool, error) {
-	var job archiveJob
-	err := srv.transcoderDo(ctx, http.MethodGet, "/archive/jobs/current", nil, &job)
-	if errors.Is(err, errTranscoderNotFound) {
-		return job, false, nil
-	}
-	return job, err == nil, err
+// archiveJobs は transcoder のジョブの一覧
+func (srv *Server) archiveJobs(ctx context.Context) ([]archiveJob, error) {
+	var jobs []archiveJob
+	err := srv.transcoderDo(ctx, http.MethodGet, "/archive/jobs", nil, &jobs)
+	return jobs, err
 }
 
 var errTranscoderNotFound = errors.New("transcoder: not found")

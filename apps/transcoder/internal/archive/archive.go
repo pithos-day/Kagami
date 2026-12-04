@@ -1,16 +1,20 @@
 // Package archive は、録画の TS を保存用の mp4 にエンコードし、字幕と副音声を別のファイルに残す。
 //
-// 一度に 1 本だけエンコードする。どの録画をいつエンコードするかは server が決め、
+// 録画中の番組は、録画ファイルを追いかけて録画と同時にエンコードする（Follow）。録画が終わってから少しで mp4 ができる。
+// ジョブは録画ごとに持ち、いくつでも同時に動かせる。どの録画をいつエンコードするかは server が決め、
 // できた mp4 は EPGStation にエンコード済みのファイルとして登録する。
 // 字幕（captions.json）と副音声（sub.m4a）は server が取りに来て保存し、終わったらジョブを消す。
 package archive
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 )
@@ -25,6 +29,8 @@ type Request struct {
 	DualMono bool `json:"dualMono"`
 	// true なら EPGStation に登録せず、検証までで終える（動作確認用）
 	DryRun bool `json:"dryRun"`
+	// Follow は録画中のファイルを、録画が終わるまで追いかけて読む
+	Follow bool `json:"follow"`
 }
 
 // State はジョブの状態
@@ -51,6 +57,8 @@ type Status struct {
 	SubAudio bool `json:"subAudio"`
 	// mp4 の長さ（秒）
 	Duration float64 `json:"duration"`
+	// Follow は録画中のファイルを追いかけているジョブ
+	Follow bool `json:"follow"`
 }
 
 // 取り出してよいファイル。パスの外を読ませないよう、名前を固定する
@@ -59,7 +67,15 @@ const (
 	SubAudioFile = "sub.m4a"
 )
 
-var ErrBusy = errors.New("ほかの録画をエンコードしています")
+var ErrBusy = errors.New("この録画はもうエンコードしています")
+
+// Follower は録画中のファイルを追いかけて読む（media.Runtime）
+type Follower interface {
+	// FollowRecording は録画中のファイルを先頭から、録画が終わるまで読む
+	FollowRecording(ctx context.Context, videoFileID int64) (io.ReadCloser, error)
+	// RecordingFinished は録画が終わったか。分からなければ false
+	RecordingFinished(ctx context.Context, videoFileID int64) bool
+}
 
 type Tools struct {
 	FFmpeg   string
@@ -71,10 +87,11 @@ type Manager struct {
 	dir           string
 	tools         Tools
 	epgStationURL string
+	follower      Follower
 	logger        *slog.Logger
 
-	mu  sync.Mutex
-	job *job
+	mu   sync.Mutex
+	jobs map[int64]*job
 }
 
 type job struct {
@@ -85,7 +102,7 @@ type job struct {
 
 // New は作業用のディレクトリを空にして Manager を作る。
 // 前回の途中で終わったジョブは残さない（server が失敗とみなしてやり直す）
-func New(dir string, tools Tools, epgStationURL string, logger *slog.Logger) (*Manager, error) {
+func New(dir string, tools Tools, epgStationURL string, follower Follower, logger *slog.Logger) (*Manager, error) {
 	// dir はマウントしたボリュームのことがあるので、dir そのものではなく中身を消す
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -99,10 +116,10 @@ func New(dir string, tools Tools, epgStationURL string, logger *slog.Logger) (*M
 			return nil, err
 		}
 	}
-	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, logger: logger}, nil
+	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, follower: follower, logger: logger, jobs: map[int64]*job{}}, nil
 }
 
-// Start はエンコードを始める。終わったジョブが残っていても、消すまでは次を始めない
+// Start はエンコードを始める。同じ録画のジョブが残っていれば（終わっていても）、消すまでは始めない
 func (m *Manager) Start(req Request) error {
 	if req.RecordedID <= 0 || req.VideoFileID <= 0 {
 		return errors.New("recordedId と videoFileId が要ります")
@@ -112,12 +129,15 @@ func (m *Manager) Start(req Request) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.job != nil {
+	if m.jobs[req.RecordedID] != nil {
 		return ErrBusy
 	}
+	if req.Follow && m.follower == nil {
+		return errors.New("録画中のファイルを追いかけられません")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &job{status: Status{RecordedID: req.RecordedID, State: Running}, cancel: cancel, done: make(chan struct{})}
-	m.job = j
+	j := &job{status: Status{RecordedID: req.RecordedID, State: Running, Follow: req.Follow}, cancel: cancel, done: make(chan struct{})}
+	m.jobs[req.RecordedID] = j
 	go func() {
 		defer close(j.done)
 		result, err := m.encode(ctx, req, m.jobDir(req.RecordedID), func(p float64) {
@@ -146,14 +166,27 @@ func (m *Manager) Start(req Request) error {
 	return nil
 }
 
-// Current は今のジョブの状態を返す。ジョブがなければ false
-func (m *Manager) Current() (Status, bool) {
+// Status は録画のジョブの状態を返す。なければ false
+func (m *Manager) Status(recordedID int64) (Status, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.job == nil {
+	j := m.jobs[recordedID]
+	if j == nil {
 		return Status{}, false
 	}
-	return m.job.status, true
+	return j.status, true
+}
+
+// List は全部のジョブの状態を、録画の ID の順に返す
+func (m *Manager) List() []Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Status, 0, len(m.jobs))
+	for _, j := range m.jobs {
+		out = append(out, j.status)
+	}
+	slices.SortFunc(out, func(a, b Status) int { return cmp.Compare(a.RecordedID, b.RecordedID) })
+	return out
 }
 
 // File は終わったジョブのファイルのパスを返す
@@ -163,7 +196,7 @@ func (m *Manager) File(recordedID int64, name string) (string, bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.job == nil || m.job.status.RecordedID != recordedID || m.job.status.State != Done {
+	if j := m.jobs[recordedID]; j == nil || j.status.State != Done {
 		return "", false
 	}
 	path := filepath.Join(m.jobDir(recordedID), name)
@@ -176,16 +209,17 @@ func (m *Manager) File(recordedID int64, name string) (string, bool) {
 // Delete はジョブを止めて（終わっていればそのまま）作業用のファイルを消す
 func (m *Manager) Delete(recordedID int64) bool {
 	m.mu.Lock()
-	j := m.job
-	if j == nil || j.status.RecordedID != recordedID {
-		m.mu.Unlock()
+	j := m.jobs[recordedID]
+	m.mu.Unlock()
+	if j == nil {
 		return false
 	}
-	m.mu.Unlock()
 	j.cancel()
 	<-j.done
 	m.mu.Lock()
-	m.job = nil
+	if m.jobs[recordedID] == j {
+		delete(m.jobs, recordedID)
+	}
 	m.mu.Unlock()
 	if err := os.RemoveAll(m.jobDir(recordedID)); err != nil {
 		m.logger.Warn("エンコードの作業ファイルを消せませんでした", "err", err)
@@ -196,9 +230,12 @@ func (m *Manager) Delete(recordedID int64) bool {
 // Close は動いているジョブを止める
 func (m *Manager) Close() {
 	m.mu.Lock()
-	j := m.job
+	jobs := make([]*job, 0, len(m.jobs))
+	for _, j := range m.jobs {
+		jobs = append(jobs, j)
+	}
 	m.mu.Unlock()
-	if j != nil {
+	for _, j := range jobs {
 		j.cancel()
 		<-j.done
 	}

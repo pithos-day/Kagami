@@ -9,8 +9,8 @@ import (
 
 // Handler は server から呼ぶ API。proxy は /api/* しか通さないので、外からは呼べない
 //
-//	POST   /archive/jobs                 エンコードを始める（Request）。動いているジョブがあれば 409
-//	GET    /archive/jobs/current         今のジョブの状態（Status）。なければ 404
+//	POST   /archive/jobs                 エンコードを始める（Request）。同じ録画のジョブがあれば 409
+//	GET    /archive/jobs                 全部のジョブの状態（[]Status）
 //	GET    /archive/jobs/{id}/{file}     終わったジョブの captions.json か sub.m4a
 //	DELETE /archive/jobs/{id}            ジョブを止めて作業用のファイルを消す
 func (m *Manager) Handler() http.Handler {
@@ -29,16 +29,11 @@ func (m *Manager) Handler() http.Handler {
 			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
-		status, _ := m.Current()
+		status, _ := m.Status(req.RecordedID)
 		writeJSON(w, http.StatusAccepted, status)
 	})
-	mux.HandleFunc("GET /archive/jobs/current", func(w http.ResponseWriter, _ *http.Request) {
-		status, ok := m.Current()
-		if !ok {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "ジョブがありません"})
-			return
-		}
-		writeJSON(w, http.StatusOK, status)
+	mux.HandleFunc("GET /archive/jobs", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, m.List())
 	})
 	mux.HandleFunc("GET /archive/jobs/{id}/{file}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

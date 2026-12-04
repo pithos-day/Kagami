@@ -50,6 +50,17 @@ func (rt Runtime) openRecorded(ctx context.Context, videoFileID int64, position 
 	return body, start, nil
 }
 
+// FollowRecording は録画中のファイルを先頭から、録画が終わるまで追いかけて読む（保存用の mp4 を録画中に作るのに使う）
+func (rt Runtime) FollowRecording(ctx context.Context, videoFileID int64) (io.ReadCloser, error) {
+	body, _, err := rt.openRecorded(ctx, videoFileID, 0, true)
+	return body, err
+}
+
+// RecordingFinished は videoFileID の録画が終わったか。分からないときは false
+func (rt Runtime) RecordingFinished(ctx context.Context, videoFileID int64) bool {
+	return rt.recordingFinished(videoFileID)(ctx)
+}
+
 // recordingFinished は、videoFileID の録画が終わったかを EPGStation の録画中の一覧で確かめる関数を返す。
 // 分からないとき（EPGStation に届かないなど）は終わっていないとみなす
 func (rt Runtime) recordingFinished(videoFileID int64) func(ctx context.Context) bool {

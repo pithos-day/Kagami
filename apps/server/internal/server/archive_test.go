@@ -22,12 +22,14 @@ type fakeArchiveBackends struct {
 	mu       sync.Mutex
 	recorded map[int64]*archiveRecorded
 	job      *archiveJob
-	started  []map[string]any
-	deleted  []string
+	// follow は録画中のファイルを追いかけているジョブ（job とは別に同時に動く）
+	follow  map[int64]*archiveJob
+	started []map[string]any
+	deleted []string
 }
 
 func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
-	f := &fakeArchiveBackends{recorded: map[int64]*archiveRecorded{}}
+	f := &fakeArchiveBackends{recorded: map[int64]*archiveRecorded{}, follow: map[int64]*archiveJob{}}
 	epg := http.NewServeMux()
 	epg.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -37,6 +39,17 @@ func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
 			recs = append(recs, *r)
 		}
 		writeJSON(w, 200, map[string]any{"records": recs, "total": len(recs)})
+	})
+	epg.HandleFunc("GET /api/recording", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		recs := []archiveRecorded{}
+		for _, r := range f.recorded {
+			if r.IsRecording {
+				recs = append(recs, *r)
+			}
+		}
+		writeJSON(w, 200, map[string]any{"records": recs})
 	})
 	epg.HandleFunc("GET /api/recorded/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -55,14 +68,17 @@ func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
 		f.deleted = append(f.deleted, r.PathValue("id"))
 	})
 	tc := http.NewServeMux()
-	tc.HandleFunc("GET /archive/jobs/current", func(w http.ResponseWriter, r *http.Request) {
+	tc.HandleFunc("GET /archive/jobs", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if f.job == nil {
-			http.NotFound(w, r)
-			return
+		jobs := []archiveJob{}
+		if f.job != nil {
+			jobs = append(jobs, *f.job)
 		}
-		writeJSON(w, 200, f.job)
+		for _, j := range f.follow {
+			jobs = append(jobs, *j)
+		}
+		writeJSON(w, 200, jobs)
 	})
 	tc.HandleFunc("POST /archive/jobs", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -70,15 +86,26 @@ func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.started = append(f.started, body)
-		f.job = &archiveJob{RecordedID: int64(body["recordedId"].(float64)), State: "running"}
+		job := &archiveJob{RecordedID: int64(body["recordedId"].(float64)), State: "running", Follow: body["follow"] == true}
+		if job.Follow {
+			f.follow[job.RecordedID] = job
+		} else {
+			f.job = job
+		}
 		w.WriteHeader(202)
 	})
 	tc.HandleFunc("GET /archive/jobs/{id}/{file}", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`[{"t":1.5,"d":"SUQz"}]`))
 	})
-	tc.HandleFunc("DELETE /archive/jobs/{id}", func(w http.ResponseWriter, _ *http.Request) {
+	tc.HandleFunc("DELETE /archive/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if _, ok := f.follow[id]; ok {
+			delete(f.follow, id)
+			w.WriteHeader(204)
+			return
+		}
 		f.job = nil
 		w.WriteHeader(204)
 	})
@@ -112,9 +139,16 @@ func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
 	if err := srv.stepArchive(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.started) != 1 || f.started[0]["recordedId"] != 2.0 || f.started[0]["fileName"] != "new.mp4" || f.started[0]["dualMono"] != true {
+	// 録画中のもの（3）は録画ファイルを追いかけて別に始める
+	if len(f.started) != 2 || f.started[0]["recordedId"] != 3.0 || f.started[0]["follow"] != true {
+		t.Fatalf("録画中のジョブ: %+v", f.started)
+	}
+	delete(f.recorded, 3)
+	delete(f.follow, 3)
+	if f.started[1]["recordedId"] != 2.0 || f.started[1]["fileName"] != "new.mp4" || f.started[1]["dualMono"] != true || f.started[1]["follow"] != false {
 		t.Fatalf("始めたジョブ: %+v", f.started)
 	}
+	f.started = f.started[1:]
 	// 動いている間は次を始めない
 	if err := srv.stepArchive(ctx); err != nil || len(f.started) != 1 {
 		t.Fatalf("動いている間: %v %d", err, len(f.started))
@@ -133,8 +167,9 @@ func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg.ArchiveDir, "2", captionsFile)); err != nil {
 		t.Fatalf("字幕を保存していない: %v", err)
 	}
-	if f.job != nil {
-		t.Fatal("終わったジョブを消していない")
+	// 終わったジョブを消し、同じ回で次の録画に進む
+	if f.job == nil || f.job.RecordedID != 1 || len(f.started) != 2 || f.started[1]["recordedId"] != 1.0 {
+		t.Fatalf("終わったジョブを消して次へ: %+v %+v", f.job, f.started)
 	}
 
 	// 期限の前は TS を消さない
@@ -161,11 +196,6 @@ func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
 	}
 	if a, _ := s.Archive(2); a.TSDeletedAt == 0 {
 		t.Fatal("TS を消した時刻を記録していない")
-	}
-
-	// 次の録画に進む
-	if err := srv.stepArchive(ctx); err != nil || len(f.started) != 2 || f.started[1]["recordedId"] != 1.0 {
-		t.Fatalf("次の録画: %v %+v", err, f.started)
 	}
 }
 
@@ -217,5 +247,54 @@ func TestMP4Name(t *testing.T) {
 	}
 	if got := mp4Name(""); got != "kagami.mp4" {
 		t.Fatal(got)
+	}
+}
+
+func TestArchiveFollowsRecording(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts"}}}
+	f.recorded[5] = &archiveRecorded{ID: 5, StartAt: 500, IsRecording: true, VideoFiles: []archiveVideoFile{{ID: 51, Type: "ts", Filename: "rec.m2ts"}}}
+	f.recorded[6] = &archiveRecorded{ID: 6, StartAt: 500, IsRecording: true, VideoFiles: []archiveVideoFile{{ID: 61, Type: "ts"}}}
+
+	// 録画中のものは同時にいくつでも、録画が終わったものは 1 本だけ
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.follow) != 2 || f.job == nil || f.job.RecordedID != 1 {
+		t.Fatalf("始めたジョブ: follow=%d job=%+v", len(f.follow), f.job)
+	}
+	if a, _ := s.Archive(5); a.State != store.ArchiveEncoding || !a.Follow || a.Attempts != 1 {
+		t.Fatalf("記録: %+v", a)
+	}
+
+	// transcoder の再起動で止まったら、録画中なら回数に数えずに先頭から追いかけ直す
+	f.follow = map[int64]*archiveJob{}
+	f.job = nil
+	f.started = nil
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(5); a.State != store.ArchiveEncoding || a.Attempts != 1 || len(f.follow) != 2 {
+		t.Fatalf("追いかけ直す: %+v follow=%d", a, len(f.follow))
+	}
+
+	// 録画が終わってエンコードが終わったら記録する
+	f.recorded[5].IsRecording = false
+	f.recorded[5].VideoFiles = append(f.recorded[5].VideoFiles, archiveVideoFile{ID: 52, Type: "encoded", Name: archiveViewName})
+	f.follow[5] = &archiveJob{RecordedID: 5, State: "done", Follow: true}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(5); a.State != store.ArchiveDone || a.EncodedVideoFileID != 52 {
+		t.Fatalf("終わった記録: %+v", a)
+	}
+	if _, ok := f.follow[5]; ok {
+		t.Fatal("終わったジョブを消していない")
 	}
 }

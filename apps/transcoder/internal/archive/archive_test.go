@@ -133,11 +133,24 @@ func TestNewKeepsDir(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "5"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(dir, Tools{}, "", slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if _, err := New(dir, Tools{}, "", nil, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("中身が残っている: %v %v", entries, err)
+	}
+}
+
+func TestJobsPerRecording(t *testing.T) {
+	m, err := New(t.TempDir(), Tools{}, "", nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(Request{RecordedID: 1, VideoFileID: 1, Follow: true}); err == nil {
+		t.Fatal("録画を追いかけられないときは、追いかけるジョブを断る")
+	}
+	if len(m.List()) != 0 {
+		t.Fatal("断ったジョブは残さない")
 	}
 }

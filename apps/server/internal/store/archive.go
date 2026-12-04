@@ -18,8 +18,10 @@ type Archive struct {
 	TSVideoFileID      int64 `json:"tsVideoFileId"`
 	EncodedVideoFileID int64 `json:"encodedVideoFileId,omitempty"`
 	// 試した回数。やり直せる失敗なら上限まで試す
-	Attempts int    `json:"attempts"`
-	Error    string `json:"error,omitempty"`
+	Attempts int `json:"attempts"`
+	// Follow は録画中に録画ファイルを追いかけてエンコードしている（いた）
+	Follow bool   `json:"follow,omitempty"`
+	Error  string `json:"error,omitempty"`
 	// やり直しても同じ結果になる失敗（スクランブルが解除されていないなど）
 	Permanent bool `json:"permanent,omitempty"`
 	// 字幕のデータと副音声のファイルを残したか

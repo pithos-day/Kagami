@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -39,28 +40,15 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 		return result{}, err
 	}
 	videoURL := m.epgStationURL + "/api/videos/" + strconv.FormatInt(req.VideoFileID, 10)
-	tsDuration, err := fetchDuration(ctx, videoURL)
+	input, size, tsDuration, err := m.openInput(ctx, req, videoURL)
 	if err != nil {
 		return result{}, err
 	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, videoURL, nil)
-	if err != nil {
-		return result{}, err
-	}
-	res, err := http.DefaultClient.Do(httpReq)
-	if err != nil {
-		return result{}, fmt.Errorf("EPGStation に接続できません: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return result{}, fmt.Errorf("録画を読めません（%d）", res.StatusCode)
-	}
+	defer input.Close()
 
 	stats := newTSStats()
 	var read atomic.Int64
-	size := res.ContentLength
-	source := io.TeeReader(res.Body, writerFunc(func(b []byte) (int, error) {
+	source := io.TeeReader(input, writerFunc(func(b []byte) (int, error) {
 		n := read.Add(int64(len(b)))
 		if size > 0 {
 			progress(math.Min(float64(n)/float64(size), 0.99))
@@ -128,6 +116,16 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	if copyErr != nil {
 		return result{}, fmt.Errorf("ffmpeg に渡せませんでした: %w", copyErr)
 	}
+	// 録画を追いかけたときは、EPGStation が録画を終えたと言うまで読めたときだけ使う
+	// （伸びなくなっただけでは、録画の途中で止まった mp4 になっているかもしれない）。長さは録画が終わってから測り直す
+	if req.Follow {
+		if !m.follower.RecordingFinished(ctx, req.VideoFileID) {
+			return result{}, errors.New("録画が終わる前に入力が途切れました")
+		}
+		if tsDuration, err = fetchDuration(ctx, videoURL); err != nil {
+			return result{}, err
+		}
+	}
 
 	// 確かめる: 映像と音声があり、長さが TS とほぼ同じ
 	probe, err := m.probe(ctx, filepath.Join(dir, videoFile))
@@ -168,6 +166,31 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 		}
 	}
 	return result{captions: captions, subAudio: subAudio, duration: probe.duration}, nil
+}
+
+// openInput は録画の TS を読み始める。録画中なら追いかけて読み、大きさと長さは分からないので -1 と 0 を返す
+func (m *Manager) openInput(ctx context.Context, req Request, videoURL string) (io.ReadCloser, int64, float64, error) {
+	if req.Follow {
+		body, err := m.follower.FollowRecording(ctx, req.VideoFileID)
+		return body, -1, 0, err
+	}
+	duration, err := fetchDuration(ctx, videoURL)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, videoURL, nil)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	res, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("EPGStation に接続できません: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, 0, 0, fmt.Errorf("録画を読めません（%d）", res.StatusCode)
+	}
+	return res.Body, res.ContentLength, duration, nil
 }
 
 func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailBuffer) {
