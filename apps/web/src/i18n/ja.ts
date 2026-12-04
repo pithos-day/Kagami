@@ -13,6 +13,20 @@ export const ja = {
   'nav.recorded': '録画',
   'nav.users': 'ユーザー',
 
+  // フッター・このアプリについて
+  'footer.about': 'このアプリについて',
+  'footer.version': 'バージョン {version}',
+  'about.title': 'このアプリについて',
+  'about.description':
+    'Mirakurun と EPGStation の上で動く、テレビの視聴と録画予約のためのフロントエンドです。',
+  'about.basedOn': 'Kagami をもとにしています。',
+  'about.version': 'バージョン',
+  'about.source': 'ソースコード',
+  'about.credits': '使っているサービス・ソフトウェア',
+  'about.credits.epgstation': '録画と番組表',
+  'about.credits.mirakurun': 'チューナーの管理と放送の受信',
+  'about.credits.nxJikkyo': '実況コメント',
+
   // ユーザーメニュー
   'userMenu.open': 'ユーザーメニューを開く',
   'userMenu.account': 'アカウント設定',

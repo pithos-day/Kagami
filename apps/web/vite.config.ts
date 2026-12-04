@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
+import pkg from './package.json' with { type: 'json' };
 
 // compose と同じリポジトリルートの .env を読む
 const envDir = '../..';
@@ -25,6 +26,8 @@ export default defineConfig(({ mode }) => {
   return {
     envDir,
     plugins: [react(), tailwindcss()],
+    // フッターと「このアプリについて」に出すバージョン。上げるときは apps/web/package.json の version を変える
+    define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     // 再生時だけ読み込む hls.js が単体で 500 kB を少し超える
     build: { chunkSizeWarningLimit: 700 },

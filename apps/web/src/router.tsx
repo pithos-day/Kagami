@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { Layout } from './components/Layout.tsx';
+import { AboutPage } from './features/about/AboutPage.tsx';
 import { AccountPage } from './features/account/AccountPage.tsx';
 import { AdminOnly } from './features/auth/AdminOnly.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
@@ -61,6 +62,7 @@ export const router = createBrowserRouter([
       },
       { path: 'account', element: <AccountPage /> },
       { path: 'settings/appearance', element: <AppearancePage /> },
+      { path: 'about', element: <AboutPage /> },
     ],
   },
 ]);

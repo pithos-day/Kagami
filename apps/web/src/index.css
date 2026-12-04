@@ -160,6 +160,15 @@
     padding: 0.5rem 1rem;
     background: var(--card);
     border-bottom: 1px solid var(--border);
+    /* スマホで下にスクロールしたら上に隠す（lib/useHideOnScroll.ts） */
+    position: relative;
+    z-index: 10;
+    transition: margin-top 250ms ease;
+  }
+
+  .app-header[data-hidden] {
+    /* 高さはアイコン（32px）と上下の余白と線 */
+    margin-top: calc(-32px - 1rem - 1px);
   }
 
   .app-title {
@@ -207,6 +216,39 @@
     overflow: auto;
     /* 内容の長さでスクロールバーが出たり消えたりしても、横の位置がずれないようにする */
     scrollbar-gutter: stable;
+    /* 内容が短くても、フッターは一番下に置く */
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app-content {
+    flex: 1 0 auto;
+  }
+
+  /* 番組表のように高さいっぱいに使う画面のため、フッターがないときは高さを決めておく */
+  .app-content:only-child {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .app-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem 1rem;
+    padding: 1.5rem 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-size: 0.85rem;
+  }
+
+  .app-footer a {
+    color: inherit;
+  }
+
+  .app-footer a:hover {
+    color: var(--foreground);
   }
 
   /* 番組表 */

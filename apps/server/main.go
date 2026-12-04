@@ -68,7 +68,18 @@ func run(logger *slog.Logger, dataFile string) error {
 		return fmt.Errorf("HOME_WARM は auto / on / off のどれか: %s", warm)
 	}
 
-	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), Logger: logger}
+	// アプリ名とアイコン。アイコンはデータのディレクトリからの相対パスでも書ける
+	appIcon := env("APP_ICON", "")
+	if appIcon != "" && !filepath.IsAbs(appIcon) {
+		appIcon = filepath.Join(filepath.Dir(dataFile), appIcon)
+	}
+	if appIcon != "" {
+		if _, err := os.Stat(appIcon); err != nil {
+			return fmt.Errorf("APP_ICON の画像を読めません: %w", err)
+		}
+	}
+
+	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), AppName: env("APP_NAME", ""), AppIcon: appIcon, Logger: logger}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,

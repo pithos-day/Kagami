@@ -1,9 +1,13 @@
+import { useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
 import { t } from '../i18n/index.ts';
-import { AppIcon } from './AppIcon.tsx';
+import { useBranding } from '../lib/branding.ts';
+import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
+import { AppFooter } from './AppFooter.tsx';
+import { BrandIcon } from './BrandIcon.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 export const Layout = () => (
@@ -17,14 +21,22 @@ const AppShell = () => {
   const user = useCurrentUser();
   const isAdmin = user.role === 'admin';
   // 視聴画面はトップページから開くので、ホームを選ばれた状態にする
-  const watching = useLocation().pathname.startsWith('/live/');
+  const { pathname } = useLocation();
+  const watching = pathname.startsWith('/live/');
+  const branding = useBranding();
+  const mainRef = useRef<HTMLElement>(null);
+  // スマホでは下にスクロールしたらヘッダーを隠し、上に戻したら出す
+  const headerHidden = useHideOnScroll(mainRef);
+  // 番組表は画面の高さいっぱいに使い、中でスクロールするのでフッターを付けない
+  const footer = pathname !== '/guide';
 
   return (
     <div className="app">
-      <header className="app-header">
-        <span className="app-title flex items-center gap-2">
-          <AppIcon className="size-6 text-primary" />
-          Kagami
+      <header className="app-header" data-hidden={headerHidden || undefined}>
+        <span className="app-title flex min-w-0 shrink-0 items-center gap-2">
+          <BrandIcon className="size-6 shrink-0" />
+          {/* 設定で長い名前にしても、ナビゲーションを押し出さない */}
+          <span className="max-w-[40vw] truncate">{branding.name}</span>
         </span>
         <nav className="app-nav">
           <NavLink to="/" end className={({ isActive }) => (isActive || watching ? 'active' : '')}>
@@ -38,8 +50,11 @@ const AppShell = () => {
         </nav>
         <UserMenu />
       </header>
-      <main className="app-main">
-        <Outlet />
+      <main className="app-main" ref={mainRef}>
+        <div className="app-content">
+          <Outlet />
+        </div>
+        {footer && <AppFooter />}
       </main>
     </div>
   );

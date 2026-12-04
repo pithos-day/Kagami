@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useAuthStatus, useLogin, useSetup } from '../../api/kagami/auth.ts';
-import { AppIcon } from '../../components/AppIcon.tsx';
+import { BrandIcon } from '../../components/BrandIcon.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import {
   Card,
@@ -11,11 +11,13 @@ import {
 } from '../../components/ui/card.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
+import { useApplyBranding, useBranding } from '../../lib/branding.ts';
 import { CurrentUserContext } from './currentUser.ts';
 
 /** ログインしていなければログイン画面（ユーザーがまだいなければ初期設定）を出す */
 export const AuthGate = ({ children }: { children: ReactNode }) => {
   const status = useAuthStatus();
+  useApplyBranding();
 
   if (status.error) return <p className="page error">{status.error.message}</p>;
   if (status.isPending) return <p className="page muted">読み込み中…</p>;
@@ -31,6 +33,7 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
   const mutation = setup ? createAdmin : login;
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const branding = useBranding();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -41,8 +44,8 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
     <main className="flex min-h-svh items-center justify-center bg-background p-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="items-center text-center">
-          <AppIcon className="mx-auto mb-2 size-10 text-primary" />
-          <CardTitle className="text-xl">Kagami</CardTitle>
+          <BrandIcon className="mx-auto mb-2 size-10" />
+          <CardTitle className="text-xl">{branding.name}</CardTitle>
           <CardDescription>
             {setup
               ? '最初の管理者を作ります。ほかの人のアカウントは、あとで管理者が「ユーザー」画面から追加します。'

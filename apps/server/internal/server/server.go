@@ -45,7 +45,10 @@ type Config struct {
 	AvatarDir string
 	// CommentsDir は録画の実況コメントの置き場所（空なら保存しない）
 	CommentsDir string
-	Logger      *slog.Logger
+	// AppName・AppIcon は画面に出すアプリ名とアイコンの画像（空なら Kagami のまま）
+	AppName string
+	AppIcon string
+	Logger  *slog.Logger
 }
 
 type Server struct {
@@ -92,6 +95,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/auth/status", srv.status)
+	mux.HandleFunc("GET /api/kagami/branding", srv.branding)
+	mux.HandleFunc("GET /api/kagami/branding/icon", srv.brandingIcon)
 	mux.HandleFunc("POST /api/auth/setup", srv.setup)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/logout", srv.logout)
