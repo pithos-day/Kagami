@@ -59,6 +59,12 @@ func run(logger *slog.Logger) error {
 	}, cfg.WorkDir, cfg.SessionTimeout, logger)
 	defer sessions.Close()
 	sessions.SetTunerBusy(func() bool { return rt.TunersBusy(logger) })
+	// 録画中のチャンネルは、既定の画質で巻き戻し用のセグメントを作り続ける
+	feedQuality, _ := media.FindQuality(media.DefaultQuality)
+	sessions.SetFeed(func(rec media.Recording, key string, q media.Quality, dir string) session.Pipeline {
+		after, _ := ts.LastEnd(key)
+		return rt.StartFeed(media.Feed{VideoFileID: rec.VideoFileID, Key: key, After: after}, q, dir)
+	}, feedQuality)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -73,6 +79,12 @@ func run(logger *slog.Logger) error {
 				return
 			case <-t.C:
 				sessions.Expire()
+				// 一覧を取れなかったときは、録画が終わったとみなさないよう何もしない
+				if recs, err := rt.Recordings(ctx); err == nil {
+					sessions.Reconcile(recs)
+				} else {
+					logger.Debug("録画中の一覧を取得できません", "err", err)
+				}
 			}
 		}
 	}()

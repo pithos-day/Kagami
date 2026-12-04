@@ -2,6 +2,11 @@
 //
 // セッションは視聴者 1 人ぶんで、heartbeat が途切れると終わる。
 // 同じ放送局・画質のライブは 1 本のパイプラインを共有し、最後の視聴者がいなくなった時点でチューナーを返す。
+//
+// 録画中のチャンネルは、見ている人がいなくても既定の画質のライブのパイプラインを持ち続け（hold）、巻き戻し用のセグメントを作る。
+// ライブの変換がなければ、録画中のファイルを追いかけて変換する（feed）。feed は録画が終わると止まるので、
+// まだ見ている人がいればチューナーからのライブの変換に差し替える。セッションはパイプラインの入れ物を指しているので、
+// 差し替えても見ている人はそのまま続けられる
 package session
 
 import (
@@ -31,6 +36,12 @@ type Pipeline interface {
 
 type Starter func(src media.Source, q media.Quality, dir string) Pipeline
 
+// FeedStarter は録画中のファイルから、key の巻き戻し用のセグメントを作るパイプラインを始める
+type FeedStarter func(rec media.Recording, key string, q media.Quality, dir string) Pipeline
+
+// feedRetry は feed が失敗したとき、作り直すまで待つ時間
+const feedRetry = time.Minute
+
 type Status string
 
 const (
@@ -53,10 +64,16 @@ var ErrNotFound = errors.New("セッションがありません（時間切れ�
 type pipelineEntry struct {
 	key      string
 	source   media.Source
+	quality  media.Quality
 	pipeline Pipeline
-	viewers  int
+	// viewers はセッションの数と、録画中のための hold（1）の合計
+	viewers int
 	// トップページで流しているだけでなく、選んで見ている人の数
 	watchers int
+	// held は録画中なので、見ている人がいなくても止めない
+	held bool
+	// feed は録画中のファイルからの変換（ライブの変換ではない）
+	feed bool
 }
 
 type session struct {
@@ -87,20 +104,111 @@ type Manager struct {
 	// tunerBusy は空いているチューナーがないとき true を返す。nil なら常に空きがあるとみなす
 	tunerBusy func() bool
 
+	// startFeed と feedQuality は録画中のチャンネルの巻き戻し用。startFeed が nil なら作らない
+	startFeed   FeedStarter
+	feedQuality media.Quality
+
 	mu        sync.Mutex
 	sessions  map[string]*session
 	pipelines map[string]*pipelineEntry
+	// feedFailedAt は feed が失敗した時刻（すぐに作り直し続けないように）
+	feedFailedAt map[string]time.Time
 }
 
 func NewManager(start Starter, workDir string, timeout time.Duration, logger *slog.Logger) *Manager {
 	return &Manager{
-		start:     start,
-		workDir:   workDir,
-		timeout:   timeout,
-		now:       time.Now,
-		logger:    logger,
-		sessions:  map[string]*session{},
-		pipelines: map[string]*pipelineEntry{},
+		start:        start,
+		workDir:      workDir,
+		timeout:      timeout,
+		now:          time.Now,
+		logger:       logger,
+		sessions:     map[string]*session{},
+		pipelines:    map[string]*pipelineEntry{},
+		feedFailedAt: map[string]time.Time{},
+	}
+}
+
+// SetFeed は録画中のチャンネルで、巻き戻し用のセグメントを q の画質で作るようにする
+func (m *Manager) SetFeed(start FeedStarter, q media.Quality) {
+	m.startFeed, m.feedQuality = start, q
+}
+
+// Reconcile は録画中の一覧に合わせて、録画中のチャンネルのパイプラインを持ち、録画が終わったチャンネルの分を放す。定期的に呼ぶ
+func (m *Manager) Reconcile(recs []media.Recording) {
+	if m.startFeed == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	want := map[string]media.Recording{}
+	for _, r := range recs {
+		src := media.Source{Kind: media.Live, ChannelID: r.ChannelID}
+		key, _ := src.ShareKey(m.feedQuality.Name)
+		if _, ok := want[key]; !ok {
+			want[key] = r
+		}
+	}
+	// 終わった feed を差し替えるか片付け、録画が終わったチャンネルを放す
+	for key, e := range m.pipelines {
+		m.settleFeedLocked(e)
+		if _, ok := want[key]; !ok && e.held && m.pipelines[key] == e {
+			e.held = false
+			m.releaseLocked(e)
+		}
+	}
+	for key, r := range want {
+		e := m.pipelines[key]
+		if e != nil && isDone(e.pipeline) {
+			m.removePipelineLocked(e)
+			e = nil
+		}
+		if e == nil {
+			if now.Sub(m.feedFailedAt[key]) < feedRetry {
+				continue
+			}
+			src := media.Source{Kind: media.Live, ChannelID: r.ChannelID}
+			e = &pipelineEntry{key: key, source: src, quality: m.feedQuality, feed: true,
+				pipeline: m.startFeed(r, key, m.feedQuality, filepath.Join(m.workDir, newID()))}
+			m.pipelines[key] = e
+			m.logger.Info("録画中のファイルから巻き戻し用の変換を始めました", "key", key, "videoFileId", r.VideoFileID)
+		}
+		if !e.held {
+			e.held = true
+			e.viewers++
+		}
+	}
+}
+
+// settleFeedLocked は録画が終わって止まった feed を、見ている人がいればライブの変換に差し替え、いなければ片付ける
+func (m *Manager) settleFeedLocked(e *pipelineEntry) {
+	if !e.feed || !isDone(e.pipeline) || m.pipelines[e.key] != e {
+		return
+	}
+	if e.pipeline.Err() != nil {
+		m.feedFailedAt[e.key] = m.now()
+	}
+	sessions := e.viewers
+	if e.held {
+		sessions--
+	}
+	if sessions <= 0 {
+		e.held = false
+		m.removePipelineLocked(e)
+		return
+	}
+	old := e.pipeline
+	go old.Stop()
+	e.feed = false
+	e.pipeline = m.start(e.source, e.quality, filepath.Join(m.workDir, newID()))
+	m.logger.Info("録画からの変換が終わったので、ライブの変換に切り替えました", "key", e.key)
+}
+
+// releaseLocked は hold かセッションの分を 1 つ減らし、誰もいなくなったら止める
+func (m *Manager) releaseLocked(e *pipelineEntry) {
+	e.viewers--
+	if e.viewers <= 0 {
+		m.removePipelineLocked(e)
 	}
 }
 
@@ -133,7 +241,7 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 		ok = false
 	}
 	if !ok {
-		entry = &pipelineEntry{key: key, source: src, pipeline: m.start(src, q, filepath.Join(m.workDir, newID()))}
+		entry = &pipelineEntry{key: key, source: src, quality: q, pipeline: m.start(src, q, filepath.Join(m.workDir, newID()))}
 		m.pipelines[key] = entry
 		m.logger.Info("変換を開始しました", "key", key)
 	}
@@ -154,6 +262,8 @@ func (m *Manager) Heartbeat(id string) (State, error) {
 		return State{}, ErrNotFound
 	}
 	s.lastSeen = m.now()
+	// 録画が終わって feed が止まったら、次の Reconcile を待たずにライブに切り替える（止まったままにしない）
+	m.settleFeedLocked(s.entry)
 	return stateOf(s.entry.pipeline), nil
 }
 
@@ -234,14 +344,11 @@ func (m *Manager) Close() {
 
 func (m *Manager) removeSessionLocked(s *session) {
 	delete(m.sessions, s.id)
-	s.entry.viewers--
 	if !s.source.Ambient {
 		s.entry.watchers--
 	}
-	// 最後の視聴者がいなくなったら、すぐに止めてチューナーを返す
-	if s.entry.viewers <= 0 {
-		m.removePipelineLocked(s.entry)
-	}
+	// 最後の視聴者がいなくなったら、すぐに止めてチューナーを返す（録画中の hold があれば止めない）
+	m.releaseLocked(s.entry)
 }
 
 // stopAmbientLocked は channelID 以外のチャンネルで流しておくだけの変換を止める（同じチャンネルならチューナーを共有できる）。

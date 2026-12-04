@@ -22,6 +22,8 @@ import (
 
 const (
 	pollInterval = 500 * time.Millisecond
+	// 前のセグメントとこれ以内しか先へ伸びないセグメントは、重なっているとみなして捨てる
+	overlapTolerance = 500 * time.Millisecond
 	// 差分のプレイリストで省いてよい範囲（最後からこれより前のセグメント）。HLS の決まりでセグメント長の 6 倍以上にする
 	canSkipUntil = 60 * time.Second
 )
@@ -97,8 +99,10 @@ func (st *Store) find(key string) *archive {
 }
 
 // Ingest は ctx が終わるまで、dir に ffmpeg が書いたセグメントをアーカイブに移し続ける。
-// ffmpeg は -hls_list_size 0（セグメントを消さない）と program_date_time で動かす
-func (st *Store) Ingest(ctx context.Context, key string, dir string) {
+// ffmpeg は -hls_list_size 0（セグメントを消さない）と program_date_time で動かす。
+// base があれば、ffmpeg の時刻（書いた時刻）の代わりに base からの長さで放送時刻を付ける
+// （録画ファイルから変換するときは、実際の時間より速く書くことがあるため）
+func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.Time) {
 	a, err := st.archive(key)
 	if err != nil {
 		st.logger.Warn("タイムシフトの保存先を作れません", "err", err)
@@ -130,7 +134,12 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string) {
 		}
 		entries := parsePlaylist(b)
 		for ; consumed < len(entries); consumed++ {
-			if err := a.add(filepath.Join(dir, entries[consumed].uri), entries[consumed]); err != nil {
+			e := entries[consumed]
+			if !base.IsZero() {
+				e.start = base
+				base = base.Add(time.Duration(e.duration * float64(time.Second)))
+			}
+			if err := a.add(filepath.Join(dir, e.uri), e); err != nil {
 				st.logger.Warn("セグメントをタイムシフトに移せません", "err", err)
 			}
 		}
@@ -140,18 +149,24 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string) {
 func (a *archive) add(src string, e entry) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	seq := a.nextSeq
-	if err := os.Rename(src, filepath.Join(a.dir, segmentName(seq))); err != nil {
+	s := segment{seq: a.nextSeq, start: e.start, duration: e.duration, discontinuity: a.pendingGap}
+	// セグメントは放送時刻の順に並べる（巻き戻しの位置の計算と、古いものから消すのがこの順を前提にする）。
+	// 時刻が分からなければ前の続きとみなし、前と重なるなら前の終わりからにする。
+	// 録画からの変換とライブの変換を切り替えたときに、同じ時間を両方が書いたら後から来た方を捨てる
+	if len(a.segs) > 0 {
+		last := a.segs[len(a.segs)-1].end()
+		if !s.start.IsZero() && !s.end().After(last.Add(overlapTolerance)) {
+			return os.Remove(src)
+		}
+		if s.start.IsZero() || s.start.Before(last) {
+			s.start = last
+		}
+	}
+	if err := os.Rename(src, filepath.Join(a.dir, segmentName(s.seq))); err != nil {
 		return err
 	}
-	info, _ := os.Stat(filepath.Join(a.dir, segmentName(seq)))
-	s := segment{seq: seq, start: e.start, duration: e.duration, discontinuity: a.pendingGap}
-	if info != nil {
+	if info, err := os.Stat(filepath.Join(a.dir, segmentName(s.seq))); err == nil {
 		s.size = info.Size()
-	}
-	// 時刻が分からなければ、前のセグメントの続きとみなす
-	if s.start.IsZero() && len(a.segs) > 0 {
-		s.start = a.segs[len(a.segs)-1].end()
 	}
 	a.segs = append(a.segs, s)
 	a.nextSeq++
@@ -203,6 +218,20 @@ func (st *Store) Playlist(key string, skip bool) ([]byte, bool) {
 		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", s.duration, segmentName(s.seq))
 	}
 	return b.Bytes(), true
+}
+
+// LastEnd は key のアーカイブの最後のセグメントの終わりの放送時刻。なければ false
+func (st *Store) LastEnd(key string) (time.Time, bool) {
+	a := st.find(key)
+	if a == nil {
+		return time.Time{}, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.segs) == 0 {
+		return time.Time{}, false
+	}
+	return a.segs[len(a.segs)-1].end(), true
 }
 
 // SegmentPath はセグメントのファイル。消されたか、まだないなら false

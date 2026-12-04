@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 録画の TS は字幕を tsreadex に通すため、ffmpeg の -ss ではなく HTTP の Range でバイト位置から読む。
@@ -44,9 +45,72 @@ func (rt Runtime) openRecorded(ctx context.Context, videoFileID int64, position 
 		return nil, 0, err
 	}
 	if follow {
-		return newFollowReader(ctx, url, body, offset), start, nil
+		return newFollowReader(ctx, url, body, offset, rt.recordingFinished(videoFileID)), start, nil
 	}
 	return body, start, nil
+}
+
+// recordingFinished は、videoFileID の録画が終わったかを EPGStation の録画中の一覧で確かめる関数を返す。
+// 分からないとき（EPGStation に届かないなど）は終わっていないとみなす
+func (rt Runtime) recordingFinished(videoFileID int64) func(ctx context.Context) bool {
+	return func(ctx context.Context) bool {
+		recs, err := rt.Recordings(ctx)
+		if err != nil {
+			return false
+		}
+		for _, r := range recs {
+			if r.VideoFileID == videoFileID {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// Recording は EPGStation で録画中の番組のうち、TS のファイルがあるもの
+type Recording struct {
+	ChannelID   int64
+	VideoFileID int64
+}
+
+// Recordings は EPGStation で録画中の番組
+func (rt Runtime) Recordings(ctx context.Context) ([]Recording, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.EPGStationURL+"/api/recording?isHalfWidth=true&limit=100", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("EPGStation: %s", res.Status)
+	}
+	var body struct {
+		Records []struct {
+			ChannelID  int64 `json:"channelId"`
+			VideoFiles []struct {
+				ID   int64  `json:"id"`
+				Type string `json:"type"`
+			} `json:"videoFiles"`
+		} `json:"records"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	var out []Recording
+	for _, r := range body.Records {
+		for _, f := range r.VideoFiles {
+			if f.Type == "ts" {
+				out = append(out, Recording{ChannelID: r.ChannelID, VideoFileID: f.ID})
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 func (rt Runtime) seekRecorded(ctx context.Context, url string, position float64) (int64, float64, error) {

@@ -49,6 +49,8 @@ type Pipeline struct {
 
 	// signal はライブの受信状況。録画では nil
 	signal *SignalMeter
+	// feed は録画中のファイルからライブの巻き戻し用のセグメントを作るとき
+	feed *Feed
 
 	mu    sync.Mutex
 	err   error
@@ -80,10 +82,34 @@ func (p *Pipeline) Stop() {
 	_ = os.RemoveAll(p.dir)
 }
 
+// Feed は録画中のファイルを追いかけて変換し、ライブの巻き戻し用のセグメント（タイムシフト）を作る指定。
+// 録画中のチャンネルは、ライブで見るときもこのセグメントを使う（チューナーから別に変換しない）
+type Feed struct {
+	VideoFileID int64
+	// Key は書き込むタイムシフトのキー（ライブの共有のキーと同じ）
+	Key string
+	// After より前の放送時刻はタイムシフトにもうあるので、ここから読む。ゼロなら録画の先頭から
+	After time.Time
+}
+
+// feedMaxBacklog より遅れて始めるときは、録画の先頭からではなく最新から読む。
+// 実際の時間より速く変換しているあいだは、ライブの最新が古い時刻になってしまうため
+// （それより前は、録画からの再生で見られる）
+const feedMaxBacklog = 60 * time.Second
+
+// StartFeed は録画中のファイルから巻き戻し用のセグメントを作り始める。録画が終わると Done が閉じる
+func (rt Runtime) StartFeed(feed Feed, q Quality, dir string) *Pipeline {
+	return rt.start(Source{Kind: Recorded, VideoFileID: feed.VideoFileID, Follow: true}, q, dir, &feed)
+}
+
 // Start は変換を非同期に始める。準備ができたら Ready が閉じ、終わったら Done が閉じる。
 func (rt Runtime) Start(src Source, q Quality, dir string) *Pipeline {
+	return rt.start(src, q, dir, nil)
+}
+
+func (rt Runtime) start(src Source, q Quality, dir string, feed *Feed) *Pipeline {
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &Pipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
+	p := &Pipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{}), cancel: cancel, feed: feed}
 	if src.Kind == Live {
 		p.signal = NewSignalMeter()
 	}
@@ -105,22 +131,33 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 
 	// Mirakurun（ライブ）か EPGStation（録画）→ tsreadex → ffmpeg とつなぐ
 	var body io.ReadCloser
-	switch src.Kind {
-	case Live:
-		b, err := rt.openLive(ctx, src.ChannelID)
+	// base は録画から巻き戻し用のセグメントを作るときの、変換の先頭の放送時刻
+	var base time.Time
+	switch {
+	case p.feed != nil:
+		b, at, err := rt.openFeed(ctx, *p.feed)
 		if err != nil {
 			return err
 		}
-		body = b
-	case Recorded:
-		b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
-		if err != nil {
-			return err
+		body, base = b, at
+	default:
+		switch src.Kind {
+		case Live:
+			b, err := rt.openLive(ctx, src.ChannelID)
+			if err != nil {
+				return err
+			}
+			body = b
+		case Recorded:
+			b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
+			if err != nil {
+				return err
+			}
+			body = b
+			p.mu.Lock()
+			p.start = start
+			p.mu.Unlock()
 		}
-		body = b
-		p.mu.Lock()
-		p.start = start
-		p.mu.Unlock()
 	}
 	defer body.Close()
 
@@ -178,7 +215,10 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.ready)
 	if src.Kind == Live && rt.Timeshift != nil {
 		key, _ := src.ShareKey(q.Name)
-		go rt.Timeshift.Ingest(ctx, key, p.dir)
+		go rt.Timeshift.Ingest(ctx, key, p.dir, time.Time{})
+	}
+	if p.feed != nil && rt.Timeshift != nil {
+		go rt.Timeshift.Ingest(ctx, p.feed.Key, p.dir, base)
 	}
 
 	err = cmd.Wait()
@@ -198,6 +238,39 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	}
 	return nil // 録画を最後まで変換した
 }
+
+// openFeed は録画中のファイルを、巻き戻し用のセグメントがまだない時刻から追いかけて読み、その位置の放送時刻を返す。
+// ファイルの先頭の放送時刻は、いまの長さから見積もる（ffprobe の長さなので 1〜2 秒ずれることがある）
+func (rt Runtime) openFeed(ctx context.Context, feed Feed) (io.ReadCloser, time.Time, error) {
+	url := rt.EPGStationURL + "/api/videos/" + strconv.FormatInt(feed.VideoFileID, 10)
+	duration, err := videoDuration(ctx, url)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	fileStart := time.Now().Add(-time.Duration(duration * float64(time.Second)))
+	position := feedPosition(fileStart, feed.After, duration)
+	body, start, err := rt.openRecorded(ctx, feed.VideoFileID, position, true)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return body, fileStart.Add(time.Duration(start * float64(time.Second))), nil
+}
+
+// feedPosition は録画ファイルのどこ（秒）から読むか。巻き戻し用のセグメントがある after までは飛ばし、
+// 遅れすぎていれば最新の少し前から読む
+func feedPosition(fileStart, after time.Time, duration float64) float64 {
+	position := 0.0
+	if after.After(fileStart) {
+		position = after.Sub(fileStart).Seconds()
+	}
+	if duration-position > feedMaxBacklog.Seconds() {
+		position = max(0, duration-feedTipMargin.Seconds())
+	}
+	return min(position, max(0, duration-feedTipMargin.Seconds()))
+}
+
+// feedTipMargin は最新から読むとき、どれだけ手前から読むか（読み始めて PCR を探す分の余裕）
+const feedTipMargin = 3 * time.Second
 
 // openLive は Mirakurun からサービスのストリームを受け取る。応答ヘッダーが返るまでが選局待ち
 func (rt Runtime) openLive(ctx context.Context, channelID int64) (io.ReadCloser, error) {

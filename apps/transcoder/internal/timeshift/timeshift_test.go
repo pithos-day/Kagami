@@ -51,11 +51,16 @@ func newStore(t *testing.T) *Store {
 
 // ingest は ffmpeg が書いた分を取り込み終わるまで Ingest を動かす
 func ingest(t *testing.T, st *Store, dir string, want int) {
+	ingestFrom(t, st, dir, want, time.Time{})
+}
+
+// ingestFrom は base からの長さで時刻を付けて取り込む
+func ingestFrom(t *testing.T, st *Store, dir string, want int, base time.Time) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		st.Ingest(ctx, "live:1:720p:main", dir)
+		st.Ingest(ctx, "live:1:720p:main", dir, base)
 		close(done)
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -189,5 +194,35 @@ func TestPlaylistDeltaSkipsOldSegments(t *testing.T) {
 	}
 	if strings.Contains(got, "\n28.ts\n") {
 		t.Fatalf("省いたセグメントは書かない:\n%s", got)
+	}
+}
+
+func TestIngestKeepsBroadcastOrder(t *testing.T) {
+	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
+	st := newStore(t)
+	st.now = func() time.Time { return base.Add(10 * time.Minute) }
+
+	// 録画から 8:00:00 の分を 3 本（ffmpeg は書いた時刻を付けるが、base からの長さで付け直す）
+	rec := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base.Add(time.Hour)}
+	rec.write(3)
+	ingestFrom(t, st, rec.dir, 3, base)
+	if end, ok := st.LastEnd("live:1:720p:main"); !ok || !end.Equal(base.Add(6*time.Second)) {
+		t.Fatalf("base からの長さで時刻を付ける: %v", end)
+	}
+
+	// ライブに切り替えたら 8:00:02 から書いてきた。重なる 2 本を捨て、はみ出す 1 本は前の続きにする
+	live := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base.Add(2 * time.Second)}
+	live.write(4) // 8:00:02, 8:00:04, 8:00:06, 8:00:08
+	ingest(t, st, live.dir, 5)
+	a := st.find("live:1:720p:main")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.segs) != 5 {
+		t.Fatalf("重なる分は捨てる: %d 本", len(a.segs))
+	}
+	for i := 1; i < len(a.segs); i++ {
+		if a.segs[i].start.Before(a.segs[i-1].end()) {
+			t.Fatalf("時刻の順に並ぶ: %v の後に %v", a.segs[i-1].start, a.segs[i].start)
+		}
 	}
 }

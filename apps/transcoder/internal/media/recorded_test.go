@@ -1,6 +1,9 @@
 package media
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // pcrPacket は PCR を持つ TS パケットを作る
 func pcrPacket(pid int, pcr int64) []byte {
@@ -64,5 +67,25 @@ func TestTotalSize(t *testing.T) {
 	}
 	if _, err := totalSize(""); err == nil {
 		t.Fatal("ヘッダーがなければエラー")
+	}
+}
+
+func TestFeedPosition(t *testing.T) {
+	start := time.Date(2026, 12, 5, 21, 0, 0, 0, time.UTC)
+	// 録画を始めたばかりなら先頭から
+	if got := feedPosition(start, time.Time{}, 20); got != 0 {
+		t.Errorf("始めたばかり: %v", got)
+	}
+	// 巻き戻し用のセグメントがあるところは飛ばす
+	if got := feedPosition(start, start.Add(100*time.Second), 130); got != 100 {
+		t.Errorf("続きから: %v", got)
+	}
+	// 遅れすぎていたら最新の少し前から（再起動したときなど）
+	if got := feedPosition(start, time.Time{}, 3600); got != 3597 {
+		t.Errorf("最新から: %v", got)
+	}
+	// タイムシフトの方が先まであっても、ファイルの終わりより先からは読まない
+	if got := feedPosition(start, start.Add(200*time.Second), 100); got != 97 {
+		t.Errorf("ファイルの終わりまで: %v", got)
 	}
 }
