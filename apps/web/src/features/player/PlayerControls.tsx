@@ -512,17 +512,12 @@ const useBar = (
 
   const duration = video.duration;
   if (!Number.isFinite(duration) || duration <= 0) return undefined;
-  const buffered = [];
-  for (let i = 0; i < video.buffered.length; i++) {
-    buffered.push({
-      from: video.buffered.start(i) / duration,
-      to: video.buffered.end(i) / duration,
-    });
-  }
   return {
     position: video.currentTime / duration,
     played: video.currentTime / duration,
-    ranges: buffered,
+    // ファイルは Range で読めるのでどこへでも動ける。読み込み済みの範囲だけにすると、
+    // シークした先より左が再生済みの色にならない
+    ranges: [{ from: 0, to: 1 }],
     limit: 1,
     seek: (r) => {
       video.currentTime = r * duration;

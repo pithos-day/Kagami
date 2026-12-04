@@ -46,7 +46,13 @@ export const RecordedDetailPage = () => {
   const thumbnail = item.thumbnails?.[0];
   const error = setProtected.error ?? deleteRecorded.error;
   const drop = item.dropLog;
-  const playingFile = item.videoFiles?.find((file) => file.id === playingFileId);
+  // 開いたらすぐ再生する。エンコード済みの mp4 があればそちらを選ぶ（TS は変換が要り、始まるまで時間がかかる）
+  const playingFile =
+    item.videoFiles?.find((file) => file.id === playingFileId) ??
+    // Kagami がエンコードした mp4 は字幕と副音声も使えるので、ほかの mp4 より先に選ぶ
+    item.videoFiles?.find((file) => file.id === archive?.encodedVideoFileId) ??
+    item.videoFiles?.find((file) => file.type === 'encoded') ??
+    item.videoFiles?.find((file) => file.type === 'ts');
 
   return (
     <article className="page recorded-detail">
@@ -127,7 +133,7 @@ export const RecordedDetailPage = () => {
           {item.videoFiles?.map((file) => (
             <li key={file.id} className="list-row">
               <div>
-                <p className="list-title">{file.name}</p>
+                <p className="list-title">{fileLabel(file.name)}</p>
                 <p className="list-meta">
                   {file.type === 'ts' ? '元の TS' : 'エンコード済み'}　{formatBytes(file.size)}
                   {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
@@ -149,7 +155,7 @@ export const RecordedDetailPage = () => {
                 <button
                   type="button"
                   className="primary"
-                  disabled={file.id === playingFileId}
+                  disabled={file.id === playingFile?.id}
                   onClick={() => setPlayingFileId(file.id)}
                 >
                   再生
@@ -172,6 +178,9 @@ export const RecordedDetailPage = () => {
 };
 
 /** お気に入りの☆。押すと切り替わり、お気に入りにした人の数を出す */
+/** Kagami がエンコードした mp4 は、EPGStation では見分けられるよう「Kagami H.264」と登録している */
+const fileLabel = (name: string) => (name === 'Kagami H.264' ? 'H.264' : name);
+
 /** Kagami が保存用にエンコードした mp4 に、別に残したもの */
 const archiveExtras = (archive: RecordedArchive) =>
   [archive.captions && '字幕', archive.subAudio && '副音声'].filter(Boolean).join('・') || '';
