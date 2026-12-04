@@ -75,27 +75,30 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       lanes.shita = [];
     };
 
-    const pickLane = (position: CommentPosition, speed: number, rowCount: number) => {
+    const pickLane = (position: CommentPosition, speed: number, rowCount: number, at: number) => {
       const list = lanes[position];
       for (let i = 0; i < rowCount; i++) {
         const lane = list[i];
         if (!lane) return i;
         if (position !== 'naka') {
-          if (lane.until <= clock) return i;
+          if (lane.until <= at) return i;
           continue;
         }
         // 前のコメントの後ろ端が画面に入りきっていて、追いつかないなら同じ行に流せる
-        const entered = clock - lane.start >= lane.width / lane.speed;
+        const entered = at - lane.start >= lane.width / lane.speed;
         const viewWidth = root.clientWidth;
         const prevLeaves = lane.start + (viewWidth + lane.width) / lane.speed;
-        const reachesLeft = clock + viewWidth / speed;
+        const reachesLeft = at + viewWidth / speed;
         if (entered && reachesLeft >= prevLeaves) return i;
       }
       return undefined;
     };
 
-    const show = (comment: JikkyoComment) => {
+    /** elapsed: 投稿からの経過（ミリ秒）。シークしたあとは、流れている途中のはずのコメントを途中から出す */
+    const show = (comment: JikkyoComment, elapsed = 0) => {
       if (shown.size >= MAX_ON_SCREEN) return;
+      const lifetime = comment.style.position === 'naka' ? SCROLL_MS : FIXED_MS;
+      if (elapsed >= lifetime) return;
       const width = root.clientWidth;
       const height = root.clientHeight;
       if (width === 0 || height === 0) return;
@@ -114,13 +117,15 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       const textHeight = el.offsetHeight;
       const rowCount = Math.max(1, Math.floor(height / textHeight));
       const speed = (width + textWidth) / SCROLL_MS;
-      const lane = pickLane(position, speed, rowCount);
+      // 途中から出すコメントは、本来の出始めの時刻で行を選ぶ
+      const start = clock - elapsed;
+      const lane = pickLane(position, speed, rowCount, start);
       if (lane === undefined) {
         el.remove();
         return;
       }
 
-      lanes[position][lane] = { start: clock, width: textWidth, speed, until: clock + FIXED_MS };
+      lanes[position][lane] = { start, width: textWidth, speed, until: start + FIXED_MS };
       const top = position === 'shita' ? height - (lane + 1) * textHeight : lane * textHeight;
       el.style.top = `${top}px`;
       const animation =
@@ -134,6 +139,7 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
             )
           : el.animate([{ opacity: 1 }, { opacity: 1 }], { duration: FIXED_MS });
       if (position !== 'naka') el.style.left = `${(width - textWidth) / 2}px`;
+      if (elapsed > 0) animation.currentTime = elapsed;
       const entry = { el, animation };
       shown.add(entry);
       animation.onfinish = () => {
@@ -158,8 +164,12 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       // ずらす設定の分だけ、前（遅らせるとき）や後（早めるとき）のコメントを出す
       const wall = shownWall - getCommentAppearance().delay * 1000;
       if (lastWall === undefined || wall < lastWall || wall - lastWall > JUMP_MS) {
-        // 最初とシークしたあとは、そこから先のコメントだけ出す
+        // 最初とシークしたあとは、その時点で画面を流れている途中のはずのコメントを途中から出す
         if (lastWall !== undefined) clear();
+        for (let i = firstAfter(comments, wall - SCROLL_MS); i < comments.length; i++) {
+          if (comments[i].at > wall) break;
+          show(comments[i], wall - comments[i].at);
+        }
         lastWall = wall;
         return;
       }
