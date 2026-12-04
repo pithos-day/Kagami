@@ -1089,6 +1089,48 @@
     aspect-ratio: auto;
   }
 
+  /*
+   * スマホを横に倒したら、プレイヤーを画面いっぱいに広げ、ほかの要素を消す（擬似的な全画面）。
+   * 本物の全画面は画面を回しただけでは始められず（タップなどの操作が要る）、iPhone では字幕も消えるため CSS で行う。
+   * 横向きのタブレットは高さで外し、今のレイアウトのままにする
+   */
+  @media (orientation: landscape) and (max-height: 32rem) and (pointer: coarse) {
+    /* iPhone のノッチ側の余白に、ページの背景色ではなく黒を出す */
+    html:has(.player),
+    body:has(.player) {
+      background: #000;
+    }
+
+    .app:has(.player) {
+      overflow: hidden;
+    }
+
+    .app:has(.player) .app-header {
+      display: none;
+    }
+
+    .app:has(.player) .app-main {
+      overflow: hidden;
+    }
+
+    .player:not(:fullscreen) {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 0;
+    }
+
+    .player:not(:fullscreen) .player-video,
+    .player:not(:fullscreen) .player-placeholder {
+      width: 100%;
+      height: 100%;
+      aspect-ratio: auto;
+    }
+  }
+
   .player-placeholder {
     display: flex;
     align-items: center;
