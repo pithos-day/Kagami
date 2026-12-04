@@ -1,11 +1,19 @@
 import { cn } from 'cn';
 import type { Signal } from './session.ts';
 
-type Level = { bars: number; tone: 'good' | 'warn' | 'bad' | 'none'; label: string };
+type Level = {
+  bars: number;
+  tone: 'good' | 'warn' | 'bad' | 'loading';
+  label: string;
+};
+
+const LOADING: Level = { bars: 0, tone: 'loading', label: '受信を始めています' };
 
 /** 直近 10 秒のパケットの欠けの割合から、アンテナの本数と色を決める */
 export const signalLevel = (signal: Signal | undefined): Level => {
-  if (!signal) return { bars: 0, tone: 'none', label: '受信状況を確認しています' };
+  if (!signal) return LOADING;
+  // まだ 1 つもデータが届いていない（チューナーを開いているところ）。受信が悪いのとは分けて出す
+  if (signal.packets === 0 && signal.idleSeconds === 0) return LOADING;
   if (signal.idleSeconds > 5 || signal.packets === 0) {
     return { bars: 0, tone: 'bad', label: '受信が止まっています' };
   }
@@ -22,7 +30,7 @@ const TONE = {
   good: 'bg-emerald-500',
   warn: 'bg-amber-400',
   bad: 'bg-red-500',
-  none: 'bg-muted-foreground/40',
+  loading: 'bg-muted-foreground/40',
 } as const;
 
 /** チューナーの受信状況をアンテナの本数で表す */
@@ -30,7 +38,11 @@ export const SignalBars = ({ signal }: { signal: Signal | undefined }) => {
   const level = signalLevel(signal);
   return (
     <span
-      className="inline-flex h-4 items-end gap-0.5 align-middle"
+      className={cn(
+        'inline-flex h-4 items-end gap-0.5 align-middle',
+        // 読み込み中は灰色のまま点滅させる
+        level.tone === 'loading' && 'animate-pulse',
+      )}
       role="img"
       aria-label={level.label}
       title={level.label}
@@ -40,7 +52,11 @@ export const SignalBars = ({ signal }: { signal: Signal | undefined }) => {
           key={n}
           className={cn(
             'w-1 rounded-sm',
-            n <= level.bars ? TONE[level.tone] : 'bg-muted-foreground/25',
+            level.tone === 'loading'
+              ? TONE.loading
+              : n <= level.bars
+                ? TONE[level.tone]
+                : 'bg-muted-foreground/25',
             // 0 本のときも、色で悪いことが分かるように 1 本目だけ色を付ける
             level.bars === 0 && n === 1 && level.tone === 'bad' && TONE.bad,
           )}

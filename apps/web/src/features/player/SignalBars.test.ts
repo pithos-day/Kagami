@@ -15,6 +15,11 @@ describe('signalLevel', () => {
     expect(signalLevel({ packets: 10000, errors: 1000, idleSeconds: 0 }).bars).toBe(0);
   });
 
+  it('まだデータが届いていなければ読み込み中（受信が悪いとは区別する）', () => {
+    expect(signalLevel(undefined).tone).toBe('loading');
+    expect(signalLevel({ packets: 0, errors: 0, idleSeconds: 0 }).tone).toBe('loading');
+  });
+
   it('データが届かなくなったら 0 本', () => {
     expect(signalLevel({ packets: 10000, errors: 0, idleSeconds: 8 }).bars).toBe(0);
   });
