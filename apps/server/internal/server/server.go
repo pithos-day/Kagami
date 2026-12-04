@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +43,9 @@ type Config struct {
 	JikkyoURL *url.URL
 	// AvatarDir はアップロードされたアイコンの置き場所
 	AvatarDir string
-	Logger    *slog.Logger
+	// CommentsDir は録画の実況コメントの置き場所（空なら保存しない）
+	CommentsDir string
+	Logger      *slog.Logger
 }
 
 type Server struct {
@@ -110,6 +113,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/storage", srv.requireUser(http.HandlerFunc(srv.storage)))
 	mux.Handle("PUT /api/kagami/storage", srv.requireAdmin(http.HandlerFunc(srv.updateStorageLimit)))
 	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
+	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
@@ -175,6 +179,15 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 // recordOwner は予約とルールを作ったユーザーを記録する
 func (srv *Server) recordOwner(res *http.Response) error {
 	req := res.Request
+	// 録画を消したら、保存した実況コメントも消す
+	if req.Method == http.MethodDelete && res.StatusCode/100 == 2 {
+		if rest, ok := strings.CutPrefix(req.URL.Path, "/api/recorded/"); ok {
+			if id, err := strconv.ParseInt(rest, 10, 64); err == nil {
+				srv.forgetComments(id)
+			}
+		}
+		return nil
+	}
 	if req.Method != http.MethodPost || res.StatusCode/100 != 2 {
 		return nil
 	}

@@ -228,6 +228,7 @@ func (srv *Server) removeOldest(ctx context.Context, usage storageUsage, limit i
 			errs = append(errs, err)
 			continue
 		}
+		srv.forgetComments(f.ID)
 		used -= f.Size
 		srv.cfg.Logger.Info("録画の容量が上限を超えているので録画を消しました", "recordedId", f.ID, "name", f.Name)
 		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: "removed", Name: f.Name}))

@@ -45,6 +45,11 @@ export const ja = {
     'NX-Jikkyo の対応局で同じ時間に放送していない番組のため、コメントを表示できません',
   'comments.unavailable.error': 'NX-Jikkyo の番組情報を取得できませんでした',
   'comments.source': '{name}の実況（NX-Jikkyo）',
+  'comments.checking.recorded': '保存したコメントを確認しています',
+  'comments.recorded.pending': '録画が終わるとコメントを保存します',
+  'comments.recorded.none':
+    'この録画にはコメントがありません（録画中に NX-Jikkyo の対応局で同じ番組を放送していたときだけ保存します）',
+  'comments.recorded.error': '保存したコメントを読み込めませんでした',
 } as const;
 
 export type MessageKey = keyof typeof ja;

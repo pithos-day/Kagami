@@ -1,0 +1,49 @@
+import { useQuery } from '@tanstack/react-query';
+import { request } from '../../api/kagami/auth.ts';
+import { t } from '../../i18n/index.ts';
+import { parseCommand } from './command.ts';
+import type { JikkyoComment } from './socket.ts';
+
+type Response =
+  | { status: 'saved'; jikkyoName: string; comments: { at: number; mail?: string; text: string }[] }
+  | { status: 'pending'; jikkyoName: string }
+  | { status: 'none' };
+
+export type RecordedComments =
+  | { available: true; comments: JikkyoComment[]; label: string }
+  | { available: false; reason: string };
+
+/** API の応答を、再生で使う形にする */
+const toRecordedComments = (data: Response): RecordedComments => {
+  switch (data.status) {
+    case 'saved':
+      return {
+        available: true,
+        label: t('comments.source', { name: data.jikkyoName }),
+        comments: data.comments.map((c, i) => ({
+          key: String(i),
+          at: c.at,
+          text: c.text,
+          style: parseCommand(c.mail),
+        })),
+      };
+    case 'pending':
+      return { available: false, reason: t('comments.recorded.pending') };
+    default:
+      return { available: false, reason: t('comments.recorded.none') };
+  }
+};
+
+/** 録画に保存した実況コメント（録画中に NX-Jikkyo の番組と一致したものだけ、録画が終わると保存される） */
+export const useRecordedComments = (recordedId: number): RecordedComments => {
+  const query = useQuery({
+    queryKey: ['recorded', recordedId, 'comments'],
+    queryFn: () => request<Response>(`/api/kagami/recorded/${recordedId}/comments`),
+    staleTime: 60 * 1000,
+    // 毎回同じ関数を渡し、コメントの配列を作り直さない（作り直すと描画がやり直しになる）
+    select: toRecordedComments,
+  });
+  if (query.isPending) return { available: false, reason: t('comments.checking.recorded') };
+  if (query.isError) return { available: false, reason: t('comments.recorded.error') };
+  return query.data;
+};

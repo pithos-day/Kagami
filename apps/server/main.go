@@ -68,7 +68,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		return fmt.Errorf("HOME_WARM は auto / on / off のどれか: %s", warm)
 	}
 
-	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), Logger: logger}
+	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), Logger: logger}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,
@@ -84,6 +84,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		server.KeepHomeWarm(ctx, cfg, s, warm)
 	}()
 	go server.KeepStorageLimit(ctx, cfg, s)
+	go server.KeepRecordingComments(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()
