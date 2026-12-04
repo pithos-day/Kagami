@@ -11,6 +11,8 @@ const (
 	nullPID  = 0x1fff
 	// signalWindow 秒ぶんの受信状況をまとめて返す
 	signalWindow = 10
+	// minPacketsToJudge はスクランブルの判定に要るパケット数（地デジで 1 秒弱）
+	minPacketsToJudge = 10000
 )
 
 // Signal は直近の受信状況。チューナーの受信が悪いと TS パケットが欠けるので、その割合で表す
@@ -20,12 +22,21 @@ type Signal struct {
 	Errors  int64 `json:"errors"`
 	// 最後にデータが届いてからの秒数（受信が止まったかどうか）
 	IdleSeconds float64 `json:"idleSeconds"`
+	// 直近 signalWindow 秒に受け取った、スクランブルが解除されていないパケットの数
+	Scrambled int64 `json:"scrambled"`
+}
+
+// Undescrambled は、受信できているのにスクランブルが解除されていないとき true。
+// Mirakurun が B-CAS カードを読めないと、暗号のままの TS が届き、ffmpeg は映像を取り出せない
+func (s Signal) Undescrambled() bool {
+	return s.Packets >= minPacketsToJudge && s.Scrambled*2 > s.Packets
 }
 
 type signalBucket struct {
-	second  int64
-	packets int64
-	errors  int64
+	second    int64
+	packets   int64
+	errors    int64
+	scrambled int64
 }
 
 // SignalMeter は通り過ぎる TS を数える。パケットの連続性カウンタの飛び、
@@ -87,6 +98,10 @@ func (m *SignalMeter) observe(b []byte) {
 			continue
 		}
 		bucket.packets++
+		// transport_scrambling_control が 0 でなければ暗号のまま
+		if data[3]>>6 != 0 {
+			bucket.scrambled++
+		}
 		if m.packetErrorLocked(data[:packetSize]) {
 			bucket.errors++
 		}
@@ -141,6 +156,7 @@ func (m *SignalMeter) Signal() Signal {
 		if now.Unix()-b.second < signalWindow {
 			s.Packets += b.packets
 			s.Errors += b.errors
+			s.Scrambled += b.scrambled
 		}
 	}
 	if !m.last.IsZero() {

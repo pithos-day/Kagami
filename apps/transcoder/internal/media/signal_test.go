@@ -73,3 +73,27 @@ func (c *chunkReader) Read(p []byte) (int, error) {
 	c.data = c.data[n:]
 	return n, nil
 }
+
+func TestSignalMeterScrambled(t *testing.T) {
+	m := NewSignalMeter()
+	now := time.Unix(1000, 0)
+	m.now = func() time.Time { return now }
+
+	var stream []byte
+	for i := range minPacketsToJudge {
+		p := tsPacket(0x111, byte(i))
+		p[3] |= 0xc0 // transport_scrambling_control（奇数鍵で暗号のまま）
+		stream = append(stream, p...)
+	}
+	if _, err := io.Copy(io.Discard, m.Reader(bytes.NewReader(stream))); err != nil {
+		t.Fatal(err)
+	}
+	if s := m.Signal(); s.Scrambled != minPacketsToJudge || !s.Undescrambled() {
+		t.Fatalf("暗号のままと判定する: %+v", s)
+	}
+
+	// 解除されていれば判定しない。少なすぎても判定しない
+	if (Signal{Packets: minPacketsToJudge, Scrambled: 10}).Undescrambled() || (Signal{Packets: 100, Scrambled: 100}).Undescrambled() {
+		t.Fatal("解除できているか、まだ判断できない")
+	}
+}

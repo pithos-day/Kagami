@@ -264,6 +264,9 @@ func (m *Manager) removePipelineLocked(e *pipelineEntry) {
 	m.logger.Info("変換を停止しました", "key", e.key)
 }
 
+// ErrUndescrambled は受信した放送のスクランブルが解除されていないとき
+const ErrUndescrambled = "放送のスクランブルを解除できていません（Mirakurun が B-CAS カードを読めていない可能性があります）"
+
 // stateOf は変換の状態。受信状況は準備中や失敗時も返す（受信が悪くて始まらないときに分かるように）
 func stateOf(p Pipeline) State {
 	signal := p.Signal()
@@ -277,6 +280,10 @@ func stateOf(p Pipeline) State {
 	}
 	if isDone(p) {
 		return State{Status: Failed, Error: "変換が準備前に終了しました", Signal: signal}
+	}
+	if signal != nil && signal.Undescrambled() {
+		// 待っても映像は出ないので、タイムアウトを待たずに理由を返す
+		return State{Status: Failed, Error: ErrUndescrambled, Signal: signal}
 	}
 	return State{Status: Starting, Signal: signal}
 }
