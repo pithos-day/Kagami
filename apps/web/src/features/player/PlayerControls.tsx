@@ -71,6 +71,8 @@ type Props = {
 const HIDE_MS = 2500;
 /** ライブの最新からこれ以内なら「ライブ」とみなす */
 const LIVE_EDGE_MS = 15_000;
+/** iPhone の全画面を閉じたとき、これ以内に止まっていたら閉じたことによる一時停止とみなす */
+const RESUME_WINDOW_MS = 1000;
 
 /** YouTube のように映像に重ねる操作部。再生バーに字幕・音声・画質・全画面をまとめる */
 export const PlayerControls = ({
@@ -130,6 +132,29 @@ export const PlayerControls = ({
       document.removeEventListener('webkitfullscreenchange', update);
     };
   }, []);
+
+  // iPhone の video の全画面は、閉じると勝手に一時停止する。
+  // 閉じたのと前後して止まったら、それは閉じたことによる一時停止なので再生し直す
+  // （pause と webkitendfullscreen のどちらが先に来ても効くようにする）
+  useEffect(() => {
+    let pausedAt = Number.NEGATIVE_INFINITY;
+    let endedAt = Number.NEGATIVE_INFINITY;
+    const resume = () => void video.play().catch(() => {});
+    const onPause = () => {
+      pausedAt = performance.now();
+      if (pausedAt - endedAt < RESUME_WINDOW_MS) resume();
+    };
+    const onEnd = () => {
+      endedAt = performance.now();
+      if (video.paused && endedAt - pausedAt < RESUME_WINDOW_MS) resume();
+    };
+    video.addEventListener('pause', onPause);
+    video.addEventListener('webkitendfullscreen', onEnd);
+    return () => {
+      video.removeEventListener('pause', onPause);
+      video.removeEventListener('webkitendfullscreen', onEnd);
+    };
+  }, [video]);
 
   const togglePlay = () => {
     if (video.paused) void video.play().catch(() => {});
