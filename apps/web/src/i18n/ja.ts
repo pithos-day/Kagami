@@ -14,8 +14,7 @@ export const ja = {
   'nav.users': 'ユーザー',
 
   // フッター・このアプリについて
-  'footer.about': 'このアプリについて',
-  'footer.version': 'バージョン {version}',
+  'footer.version': 'v{version}',
   'about.title': 'このアプリについて',
   'about.description':
     'Mirakurun と EPGStation の上で動く、テレビの視聴と録画予約のためのフロントエンドです。',

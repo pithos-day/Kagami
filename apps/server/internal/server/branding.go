@@ -9,13 +9,17 @@ import (
 // 表示名とアイコンの既定（設定がなければ Kagami のまま）
 const defaultAppName = "Kagami"
 
-// branding は画面に出すアプリ名と、アイコンを差し替えているか。ログイン画面でも使うのでログインは要らない
+// branding は画面に出すアプリ名、アイコンを差し替えているか、「このアプリについて」を出すか。ログイン画面でも使うのでログインは要らない
 func (srv *Server) branding(w http.ResponseWriter, _ *http.Request) {
 	name := srv.cfg.AppName
 	if name == "" {
 		name = defaultAppName
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"name": name, "customIcon": srv.cfg.AppIcon != ""})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name":       name,
+		"customIcon": srv.cfg.AppIcon != "",
+		"about":      !srv.cfg.HideAbout,
+	})
 }
 
 // brandingIcon は設定されたアイコンの画像。設定がなければ 404（画面は同梱のアイコンを使う）

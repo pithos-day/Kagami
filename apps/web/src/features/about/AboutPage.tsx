@@ -1,3 +1,4 @@
+import { Navigate } from 'react-router';
 import { BrandIcon } from '../../components/BrandIcon.tsx';
 import { t } from '../../i18n/index.ts';
 import { useBranding } from '../../lib/branding.ts';
@@ -12,9 +13,11 @@ const CREDITS = [
   ['NX-Jikkyo', 'https://nx-jikkyo.tsukumijima.net/', 'about.credits.nxJikkyo'],
 ] as const;
 
-/** このアプリについて。名前・バージョン・使っているサービス */
+/** このアプリについて。名前・バージョン・使っているサービス。設定（APP_ABOUT=off）で出さなくできる */
 export const AboutPage = () => {
-  const { name } = useBranding();
+  const { name, about } = useBranding();
+  if (about === undefined) return null;
+  if (!about) return <Navigate to="/" replace />;
   return (
     <section className="page">
       <div className="mb-4 flex items-center gap-3">

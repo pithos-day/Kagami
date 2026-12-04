@@ -15,6 +15,9 @@ func TestBranding(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"name":"Kagami"`) || !strings.Contains(rec.Body.String(), `"customIcon":false`) {
 		t.Fatalf("設定がなければ Kagami: %s", rec.Body)
 	}
+	if !strings.Contains(rec.Body.String(), `"about":true`) {
+		t.Fatalf("設定がなければ「このアプリについて」を出す: %s", rec.Body)
+	}
 	rec = httptest.NewRecorder()
 	srv.brandingIcon(rec, httptest.NewRequest("GET", "/api/kagami/branding/icon", nil))
 	if rec.Code != 404 {
@@ -23,10 +26,10 @@ func TestBranding(t *testing.T) {
 
 	icon := filepath.Join(t.TempDir(), "icon.svg")
 	os.WriteFile(icon, []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
-	srv = &Server{cfg: Config{AppName: "うちのテレビ", AppIcon: icon}}
+	srv = &Server{cfg: Config{AppName: "うちのテレビ", AppIcon: icon, HideAbout: true}}
 	rec = httptest.NewRecorder()
 	srv.branding(rec, httptest.NewRequest("GET", "/api/kagami/branding", nil))
-	if !strings.Contains(rec.Body.String(), `"name":"うちのテレビ"`) || !strings.Contains(rec.Body.String(), `"customIcon":true`) {
+	if !strings.Contains(rec.Body.String(), `"name":"うちのテレビ"`) || !strings.Contains(rec.Body.String(), `"customIcon":true`) || !strings.Contains(rec.Body.String(), `"about":false`) {
 		t.Fatalf("設定した名前とアイコン: %s", rec.Body)
 	}
 	rec = httptest.NewRecorder()

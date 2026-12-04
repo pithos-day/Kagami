@@ -48,7 +48,9 @@ type Config struct {
 	// AppName・AppIcon は画面に出すアプリ名とアイコンの画像（空なら Kagami のまま）
 	AppName string
 	AppIcon string
-	Logger  *slog.Logger
+	// HideAbout は「このアプリについて」のページを出さない
+	HideAbout bool
+	Logger    *slog.Logger
 }
 
 type Server struct {

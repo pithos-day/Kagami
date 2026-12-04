@@ -3,14 +3,19 @@ import { APP_VERSION } from '../features/about/AboutPage.tsx';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
 
-/** ページの一番下。アプリ名・バージョンと「このアプリについて」へのリンク */
+/** ページの一番下。アプリ名（「このアプリについて」へのリンク）とバージョン */
 export const AppFooter = () => {
-  const { name } = useBranding();
+  const { name, about } = useBranding();
   return (
     <footer className="app-footer">
-      <span className="font-semibold">{name}</span>
+      {about ? (
+        <Link to="/about" className="font-semibold">
+          {name}
+        </Link>
+      ) : (
+        <span className="font-semibold">{name}</span>
+      )}
       <span>{t('footer.version', { version: APP_VERSION })}</span>
-      <Link to="/about">{t('footer.about')}</Link>
     </footer>
   );
 };

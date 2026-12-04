@@ -79,7 +79,13 @@ func run(logger *slog.Logger, dataFile string) error {
 		}
 	}
 
-	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), AppName: env("APP_NAME", ""), AppIcon: appIcon, Logger: logger}
+	// 「このアプリについて」のページを出すか（on / off）
+	about := env("APP_ABOUT", "on")
+	if about != "on" && about != "off" {
+		return fmt.Errorf("APP_ABOUT は on / off のどちらか: %s", about)
+	}
+
+	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), AppName: env("APP_NAME", ""), AppIcon: appIcon, HideAbout: about == "off", Logger: logger}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,

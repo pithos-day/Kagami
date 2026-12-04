@@ -15,6 +15,8 @@ services:
       # 画面に出すアプリ名とアイコン（空なら Kagami のまま）。アイコンは data/server からの相対パス
       APP_NAME: ${APP_NAME:-}
       APP_ICON: ${APP_ICON:-}
+      # 「このアプリについて」のページを出すか（on / off）
+      APP_ABOUT: ${APP_ABOUT:-on}
     # ユーザーとログインの情報。リポジトリには含めない
     volumes:
       - ../../data/server:/data
