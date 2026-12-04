@@ -112,7 +112,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         )}
         {isAdmin && (
           <Link
-            to={`/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
+            to={`/reserves/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
             className="button"
           >
             この番組名でルールを作る

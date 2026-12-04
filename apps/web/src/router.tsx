@@ -28,7 +28,7 @@ export const router = createBrowserRouter([
       { path: 'live/:channelId', element: <LivePage /> },
       { path: 'reserves', element: <ReservesPage /> },
       {
-        path: 'rules',
+        path: 'reserves/rules',
         element: (
           <AdminOnly>
             <RulesPage />
@@ -36,7 +36,7 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: 'rules/new',
+        path: 'reserves/rules/new',
         element: (
           <AdminOnly>
             <RuleEditPage />
@@ -44,7 +44,7 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: 'rules/:ruleId',
+        path: 'reserves/rules/:ruleId',
         element: (
           <AdminOnly>
             <RuleEditPage />

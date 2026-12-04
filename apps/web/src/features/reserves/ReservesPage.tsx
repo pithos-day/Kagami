@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Link } from 'react-router';
 import {
   useChannels,
   useDeleteReserve,
@@ -9,6 +10,7 @@ import { reserveOwner, useOwners } from '../../api/kagami/auth.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatRange } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
+import { ReservesTabs } from './ReservesTabs.tsx';
 
 export const ReservesPage = () => {
   const reserves = useReserves();
@@ -32,6 +34,7 @@ export const ReservesPage = () => {
 
   return (
     <section className="page">
+      <ReservesTabs />
       <div className="page-header">
         <h1>予約 {reserves.data.total} 件</h1>
       </div>
@@ -47,7 +50,18 @@ export const ReservesPage = () => {
                   {formatRange(reserve.startAt, reserve.endAt)}
                   {'　'}
                   {channelNames.get(reserve.channelId) ?? reserve.channelId}
-                  {reserve.ruleId !== undefined && <span className="badge">ルール</span>}
+                  {reserve.ruleId !== undefined &&
+                    (isAdmin ? (
+                      <Link
+                        to={`/reserves/rules/${reserve.ruleId}`}
+                        className="badge text-inherit no-underline hover:bg-muted"
+                        title="このルールを編集"
+                      >
+                        ルール
+                      </Link>
+                    ) : (
+                      <span className="badge">ルール</span>
+                    ))}
                   {reserve.isConflict && <span className="badge badge-danger">競合</span>}
                   {reserve.isOverlap && <span className="badge">重複</span>}
                   {reserve.isSkip && <span className="badge">除外</span>}

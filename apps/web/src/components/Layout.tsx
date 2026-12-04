@@ -2,7 +2,6 @@ import { useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
-import { useCurrentUser } from '../features/auth/currentUser.ts';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
 import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
@@ -18,8 +17,6 @@ export const Layout = () => (
 
 const AppShell = () => {
   useEpgEvents();
-  const user = useCurrentUser();
-  const isAdmin = user.role === 'admin';
   // 視聴画面はトップページから開くので、ホームを選ばれた状態にする
   const { pathname } = useLocation();
   const watching = pathname.startsWith('/live/');
@@ -46,7 +43,6 @@ const AppShell = () => {
           </NavLink>
           <NavLink to="/guide">{t('nav.guide')}</NavLink>
           <NavLink to="/reserves">{t('nav.reserves')}</NavLink>
-          {isAdmin && <NavLink to="/rules">{t('nav.rules')}</NavLink>}
           <NavLink to="/recorded">{t('nav.recorded')}</NavLink>
         </nav>
         <UserMenu />

@@ -74,7 +74,7 @@ export const GuideSearch = ({ rangeStart, rangeEnd, channelNames, onSelect }: Pr
               番組の説明も探す
             </label>
             {isAdmin && (
-              <Link to={`/rules/new?keyword=${encodeURIComponent(debounced)}`}>
+              <Link to={`/reserves/rules/new?keyword=${encodeURIComponent(debounced)}`}>
                 このキーワードでルールを作る
               </Link>
             )}

@@ -9,7 +9,6 @@ export const ja = {
   'nav.home': 'ホーム',
   'nav.guide': '番組表',
   'nav.reserves': '予約',
-  'nav.rules': 'ルール',
   'nav.recorded': '録画',
 
   // フッター・このアプリについて

@@ -6,6 +6,7 @@ import {
   useRules,
   useSetRuleEnabled,
 } from '../../api/epgstation/queries.ts';
+import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
 import { ALL_WEEK, weekLabel } from './ruleForm.ts';
 
 export const RulesPage = () => {
@@ -25,9 +26,10 @@ export const RulesPage = () => {
 
   return (
     <section className="page">
+      <ReservesTabs />
       <div className="page-header">
         <h1>ルール {rules.data.total} 件</h1>
-        <Link to="/rules/new" className="button primary">
+        <Link to="/reserves/rules/new" className="button primary">
           ルールを追加
         </Link>
       </div>
@@ -78,7 +80,7 @@ export const RulesPage = () => {
                     有効
                   </label>
                   {!rule.isTimeSpecification && (
-                    <Link to={`/rules/${rule.id}`} className="button">
+                    <Link to={`/reserves/rules/${rule.id}`} className="button">
                       編集
                     </Link>
                   )}

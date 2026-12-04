@@ -26,7 +26,7 @@ import {
 const START_HOURS = Array.from({ length: 24 }, (_, h) => h);
 const RANGE_HOURS = Array.from({ length: 23 }, (_, i) => i + 1);
 
-/** /rules/new と /rules/:ruleId。既存ルールは読み込みが終わってからフォームを作る */
+/** /reserves/rules/new と /reserves/rules/:ruleId。既存ルールは読み込みが終わってからフォームを作る */
 export const RuleEditPage = () => {
   const params = useParams();
   const ruleId = params.ruleId === undefined ? undefined : Number(params.ruleId);
@@ -65,7 +65,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
   const save = () =>
     saveRule.mutate(
       { ruleId, rule: formToRuleOption(form, base) },
-      { onSuccess: () => navigate('/rules') },
+      { onSuccess: () => navigate('/reserves/rules') },
     );
 
   return (
@@ -243,7 +243,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
 
         {saveRule.error && <p className="error">{saveRule.error.message}</p>}
         <div className="form-actions">
-          <Link to="/rules" className="button">
+          <Link to="/reserves/rules" className="button">
             キャンセル
           </Link>
           <button type="submit" className="primary" disabled={empty || saveRule.isPending}>
