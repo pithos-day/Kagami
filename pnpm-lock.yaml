@@ -234,6 +234,9 @@ importers:
       cn:
         specifier: ^0.5.2
         version: 0.5.2
+      gen-interface-jp:
+        specifier: 0.8.0
+        version: 0.8.0
       hls.js:
         specifier: ^1.7.4
         version: 1.7.4
@@ -2114,6 +2117,9 @@ packages:
 
   fuzzysort@3.1.0:
     resolution: {integrity: sha512-sR9BNCjBg6LNgwvxlBd0sBABvQitkLzoVY9MYYROQVX/FvfJ4Mai9LsGhDgd8qYdds0bY77VzYd5iuB+v5rwQQ==}
+
+  gen-interface-jp@0.8.0:
+    resolution: {integrity: sha512-7rIytSAfuugVjYithrQseT0zqeUIkJd0LY3Ugdfbk/FxzMSeagcskeZlof5uWJ5liW3Zhn7pdLHq2OIvAftx+A==}
 
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
@@ -4818,6 +4824,8 @@ snapshots:
     optional: true
 
   fuzzysort@3.1.0: {}
+
+  gen-interface-jp@0.8.0: {}
 
   gensync@1.0.0-beta.2: {}
 
