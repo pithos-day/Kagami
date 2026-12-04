@@ -2,8 +2,9 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
+import { t } from '../i18n/index.ts';
 import { AppIcon } from './AppIcon.tsx';
-import { UserAvatar } from './UserAvatar.tsx';
+import { UserMenu } from './UserMenu.tsx';
 
 export const Layout = () => (
   <AuthGate>
@@ -27,18 +28,15 @@ const AppShell = () => {
         </span>
         <nav className="app-nav">
           <NavLink to="/" end className={({ isActive }) => (isActive || watching ? 'active' : '')}>
-            ホーム
+            {t('nav.home')}
           </NavLink>
-          <NavLink to="/guide">番組表</NavLink>
-          <NavLink to="/reserves">予約</NavLink>
-          {isAdmin && <NavLink to="/rules">ルール</NavLink>}
-          <NavLink to="/recorded">録画</NavLink>
-          {isAdmin && <NavLink to="/users">ユーザー</NavLink>}
+          <NavLink to="/guide">{t('nav.guide')}</NavLink>
+          <NavLink to="/reserves">{t('nav.reserves')}</NavLink>
+          {isAdmin && <NavLink to="/rules">{t('nav.rules')}</NavLink>}
+          <NavLink to="/recorded">{t('nav.recorded')}</NavLink>
+          {isAdmin && <NavLink to="/users">{t('nav.users')}</NavLink>}
         </nav>
-        <NavLink to="/account" className="app-account flex items-center gap-2">
-          <span className="max-w-40 truncate">{user.displayName}</span>
-          <UserAvatar person={user} size={28} />
-        </NavLink>
+        <UserMenu />
       </header>
       <main className="app-main">
         <Outlet />

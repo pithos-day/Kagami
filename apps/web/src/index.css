@@ -2,15 +2,18 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
-/* ダークモードは OS の設定に従う */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/*
+ * ダークモードは html の data-theme で切り替える（外観設定。既定は OS の設定に合わせる）。
+ * index.html の先頭のスクリプトが描画の前に付けるので、読み込み中も色が変わらない
+ */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
  * 色は shadcn の名前で定義する。Kagami 固有の状態色（予約・重複・放送中）もここに置く。
  * メインはパントン 18-4244 / 18-4252 くらいの青。背景・面・線は彩度 0 の白・灰・黒にする
  */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   font-size: 15px;
   line-height: 1.5;
 
@@ -55,40 +58,39 @@
   --now: #e5484d;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #fafafa;
-    --card: #141414;
-    --card-foreground: #fafafa;
-    --popover: #141414;
-    --popover-foreground: #fafafa;
-    --primary: #4ba3e3;
-    --primary-foreground: #0a0a0a;
-    --secondary: #262626;
-    --secondary-foreground: #fafafa;
-    --muted: #262626;
-    --muted-foreground: #a3a3a3;
-    --accent: #262626;
-    --accent-foreground: #fafafa;
-    --destructive: #f07167;
-    --border: #2e2e2e;
-    --input: #2e2e2e;
-    --ring: #4ba3e3;
-    --sidebar: #141414;
-    --sidebar-foreground: #fafafa;
-    --sidebar-primary: #4ba3e3;
-    --sidebar-primary-foreground: #0a0a0a;
-    --sidebar-accent: #262626;
-    --sidebar-accent-foreground: #fafafa;
-    --sidebar-border: #2e2e2e;
-    --sidebar-ring: #4ba3e3;
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #0a0a0a;
+  --foreground: #fafafa;
+  --card: #141414;
+  --card-foreground: #fafafa;
+  --popover: #141414;
+  --popover-foreground: #fafafa;
+  --primary: #4ba3e3;
+  --primary-foreground: #0a0a0a;
+  --secondary: #262626;
+  --secondary-foreground: #fafafa;
+  --muted: #262626;
+  --muted-foreground: #a3a3a3;
+  --accent: #262626;
+  --accent-foreground: #fafafa;
+  --destructive: #f07167;
+  --border: #2e2e2e;
+  --input: #2e2e2e;
+  --ring: #4ba3e3;
+  --sidebar: #141414;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #4ba3e3;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #262626;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #2e2e2e;
+  --sidebar-ring: #4ba3e3;
 
-    --reserved-bg: #4a3415;
-    --reserved-border: #d89238;
-    --conflict-bg: #4c1f1d;
-    --conflict-border: #f07167;
-  }
+  --reserved-bg: #4a3415;
+  --reserved-border: #d89238;
+  --conflict-bg: #4c1f1d;
+  --conflict-border: #f07167;
 }
 
 /* shadcn 以前の画面の CSS。Tailwind のユーティリティが勝つように components レイヤーに入れる */
@@ -178,17 +180,6 @@
   .app-nav a {
     color: var(--muted-foreground);
     text-decoration: none;
-  }
-
-  .app-account {
-    margin-left: auto;
-    color: var(--muted-foreground);
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
-  .app-account.active {
-    color: var(--foreground);
   }
 
   /* ログイン・アカウントのフォーム */

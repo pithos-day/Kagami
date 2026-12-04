@@ -2,7 +2,6 @@ import { type ChangeEvent, type FormEvent, useState } from 'react';
 import {
   useChangePassword,
   useDeleteAvatar,
-  useLogout,
   useUpdateProfile,
   useUploadAvatar,
 } from '../../api/kagami/auth.ts';
@@ -12,7 +11,6 @@ import { useCurrentUser } from '../auth/currentUser.ts';
 
 export const AccountPage = () => {
   const user = useCurrentUser();
-  const logout = useLogout();
   const changePassword = useChangePassword();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -32,11 +30,9 @@ export const AccountPage = () => {
 
   return (
     <section className="page account">
+      {/* ログアウトは右上のユーザーメニューにある */}
       <div className="page-header">
         <h1>{user.displayName}</h1>
-        <button type="button" disabled={logout.isPending} onClick={() => logout.mutate()}>
-          ログアウト
-        </button>
       </div>
       <p className="muted">
         ログイン名 {user.name}・{user.role === 'admin' ? '管理者' : '一般ユーザー'}

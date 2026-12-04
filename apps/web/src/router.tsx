@@ -10,6 +10,7 @@ import { RecordedPage } from './features/recorded/RecordedPage.tsx';
 import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
+import { AppearancePage } from './features/settings/AppearancePage.tsx';
 import { UsersPage } from './features/users/UsersPage.tsx';
 
 export const router = createBrowserRouter([
@@ -59,6 +60,7 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'account', element: <AccountPage /> },
+      { path: 'settings/appearance', element: <AppearancePage /> },
     ],
   },
 ]);
