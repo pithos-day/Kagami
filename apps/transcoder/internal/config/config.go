@@ -53,7 +53,7 @@ func Load() (Config, error) {
 		SessionTimeout:    30 * time.Second,
 		TuneTimeout:       15 * time.Second,
 	}
-	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "40"), 64)
+	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "60"), 64)
 	if err != nil || gb < 0 {
 		return c, fmt.Errorf("TIMESHIFT_MAX_GB は 0 以上の数: %q", os.Getenv("TIMESHIFT_MAX_GB"))
 	}

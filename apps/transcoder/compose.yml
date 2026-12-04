@@ -8,9 +8,9 @@ services:
       TZ: Asia/Tokyo
       TRANSCODER_LISTEN: 127.0.0.1:${TRANSCODER_PORT:-8082}
       TRANSCODER_HWACCEL: ${TRANSCODER_HWACCEL:-vaapi}
-      # 巻き戻せる長さと、残す合計の上限（720p で 1 チャンネル 3 時間あたり約 4.3GB）
+      # 巻き戻せる長さと、残す合計の上限（既定の 1080p で 1 チャンネル 3 時間あたり約 8.3GB）
       TIMESHIFT_KEEP_HOURS: ${TIMESHIFT_KEEP_HOURS:-3}
-      TIMESHIFT_MAX_GB: ${TIMESHIFT_MAX_GB:-40}
+      TIMESHIFT_MAX_GB: ${TIMESHIFT_MAX_GB:-60}
       MIRAKURUN_URL: ${MIRAKURUN_URL:?MIRAKURUN_URL を .env に設定してください}
       EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
       TRANSCODER_ARCHIVE_DIR: /archive

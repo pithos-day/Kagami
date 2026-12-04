@@ -97,7 +97,7 @@ var Qualities = []Quality{
 	{Name: "480p", Width: 854, Height: 480, VideoBitrate: 1200, AudioBitrate: 128},
 }
 
-const DefaultQuality = "720p"
+const DefaultQuality = "1080p"
 
 func FindQuality(name string) (Quality, bool) {
 	for _, q := range Qualities {
