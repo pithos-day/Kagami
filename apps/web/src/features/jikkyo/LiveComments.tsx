@@ -3,19 +3,23 @@ import type { Media } from '../player/HlsVideo.tsx';
 import { wallTimeAt } from '../player/timeline.ts';
 import { useFragments } from '../player/useFragments.ts';
 import { CommentLayer } from './CommentLayer.tsx';
-import { connectJikkyo, type JikkyoComment } from './socket.ts';
+import { usePastComments } from './pastComments.ts';
+import { commentAdder, connectJikkyo, type JikkyoComment } from './socket.ts';
 
 /**
  * ライブの実況コメント。NX-Jikkyo から受信しながら、映像の放送時刻に合わせて流す。
- * 録画から再生しているときは、映像の放送時刻を wallTime で渡す（受信する前のコメントは出ない）
+ * 見始める前のコメントも from（番組の開始時刻）から取って、巻き戻したところで流す。
+ * 録画から再生しているときは、映像の放送時刻を wallTime で渡す
  */
 export const LiveComments = ({
   media,
   jikkyoId,
+  from,
   wallTime: videoWallTime,
 }: {
   media: Media;
   jikkyoId: string;
+  from?: number;
   wallTime?: () => number;
 }) => {
   const { video, hls } = media;
@@ -24,11 +28,13 @@ export const LiveComments = ({
   fragmentsRef.current = fragments;
   // 受信したコメントはこの配列に足していく（描画のループが毎回読む）
   const [comments] = useState<JikkyoComment[]>(() => []);
+  const [add] = useState(() => commentAdder(comments));
+  const past = usePastComments(jikkyoId, from);
 
+  useEffect(() => connectJikkyo(jikkyoId, add), [jikkyoId, add]);
   useEffect(() => {
-    comments.length = 0;
-    return connectJikkyo(jikkyoId, comments);
-  }, [jikkyoId, comments]);
+    for (const comment of past.data ?? []) add(comment);
+  }, [past.data, add]);
 
   // 放送時刻。hls.js がなければ（Safari のネイティブ再生）最新からの遅れで見積もる
   const wallTime = () => {

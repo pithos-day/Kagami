@@ -53,17 +53,12 @@ const KEEP_MS = 3 * 60 * 60 * 1000;
 const MAX_RETRY_MS = 60_000;
 
 /**
- * コメントを受信し続ける。切れたら間隔を空けてつなぎ直す（日付が変わるとスレッドも替わる）。
- * 受信したコメントは時刻順に comments へためる。戻り値で接続を閉じる
+ * comments にコメントを時刻順に足す関数を作る。同じコメント（スレッドとコメント番号が同じ）は 1 度だけ入れる。
+ * WebSocket で受け取ったものと、server から取った見始める前のものを同じ配列にまとめるのに使う
  */
-export const connectJikkyo = (jikkyoId: string, comments: JikkyoComment[]) => {
-  const seen = new Set<string>();
-  let socket: WebSocket | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let failures = 0;
-  let closed = false;
-
-  const add = (comment: JikkyoComment) => {
+export const commentAdder = (comments: JikkyoComment[]) => {
+  const seen = new Set(comments.map((c) => c.key));
+  return (comment: JikkyoComment) => {
     if (seen.has(comment.key)) return;
     seen.add(comment.key);
     // ほとんどは新しい順に届くので、後ろから入れる場所を探す
@@ -76,6 +71,17 @@ export const connectJikkyo = (jikkyoId: string, comments: JikkyoComment[]) => {
       if (old) seen.delete(old.key);
     }
   };
+};
+
+/**
+ * コメントを受信し続ける。切れたら間隔を空けてつなぎ直す（日付が変わるとスレッドも替わる）。
+ * 受信したコメントは add に渡す。戻り値で接続を閉じる
+ */
+export const connectJikkyo = (jikkyoId: string, add: (comment: JikkyoComment) => void) => {
+  let socket: WebSocket | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  let closed = false;
 
   const open = () => {
     socket = new WebSocket(`${NX_JIKKYO_WS}/${encodeURIComponent(jikkyoId)}/ws/comment`);

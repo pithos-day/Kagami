@@ -268,6 +268,8 @@ func (srv *Server) saveComments(ctx context.Context, p pendingComments) error {
 }
 
 type threadComment struct {
+	// No はスレッドの中のコメント番号
+	No      int64
 	At      time.Time
 	Mail    string
 	Content string
@@ -294,6 +296,7 @@ func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadCommen
 	// 途中で切れたら JSON の読み込みが失敗するので、保存しない（次の回にやり直す）
 	var thread struct {
 		Comments []struct {
+			No      int64  `json:"no"`
 			Date    string `json:"date"`
 			Mail    string `json:"mail"`
 			Content string `json:"content"`
@@ -308,7 +311,7 @@ func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadCommen
 		if !ok {
 			continue
 		}
-		out = append(out, threadComment{At: at, Mail: c.Mail, Content: c.Content})
+		out = append(out, threadComment{No: c.No, At: at, Mail: c.Mail, Content: c.Content})
 	}
 	return out, nil
 }

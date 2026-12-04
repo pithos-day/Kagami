@@ -109,6 +109,7 @@ export const LivePage = () => {
                       key={jikkyoId}
                       media={media}
                       jikkyoId={jikkyoId}
+                      from={program?.startAt}
                       wallTime={
                         chasing
                           ? () =>
