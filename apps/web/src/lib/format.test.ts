@@ -4,10 +4,12 @@ import { formatBytes, formatDuration } from './format.ts';
 describe('formatBytes', () => {
   it('単位を選んで表示する', () => {
     expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(1536)).toBe('1.5 KB');
-    expect(formatBytes(5789396080)).toBe('5.4 GB');
-    expect(formatBytes(5325081346048)).toBe('4.8 TB');
-    expect(formatBytes(150 * 1024 * 1024)).toBe('150 MB');
+    expect(formatBytes(1500)).toBe('1.5 KB');
+    expect(formatBytes(5_400_000_000)).toBe('5.4 GB');
+    expect(formatBytes(4_800_000_000_000)).toBe('4.8 TB');
+    expect(formatBytes(150_000_000)).toBe('150 MB');
+    // 容量の上限の入力（1 GB = 1000^3）と表示がそろう
+    expect(formatBytes(100 * 1000 ** 3)).toBe('100 GB');
   });
 });
 

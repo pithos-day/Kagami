@@ -1,11 +1,11 @@
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
-/** バイト数を 1024 単位で読みやすくする */
+/** バイト数を 1000 単位で読みやすくする（容量の上限の入力も 1 GB = 1000^3 バイト） */
 export const formatBytes = (bytes: number): string => {
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
-    value /= 1024;
+  while (value >= 1000 && unit < UNITS.length - 1) {
+    value /= 1000;
     unit++;
   }
   return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${UNITS[unit]}`;
