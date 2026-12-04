@@ -338,6 +338,7 @@ export const useSetRecordedProtected = () => {
 
 /** 録画を削除する。録画ファイルも消える */
 export const useDeleteRecorded = () => {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateRecorded();
   return useMutation({
     mutationFn: async (recordedId: number) => {
@@ -346,7 +347,13 @@ export const useDeleteRecorded = () => {
       });
       ensureOk(response);
     },
-    onSettled: invalidate,
+    // 消した録画は取り直さない（404 のリトライで、呼び出し側の onSuccess が数秒遅れる）
+    onSuccess: (_, recordedId) =>
+      queryClient.removeQueries({ queryKey: [...queryKeys.recorded, recordedId], exact: true }),
+    // 一覧の取り直しは待たない。待つと削除後の画面遷移が遅れる
+    onSettled: () => {
+      void invalidate();
+    },
   });
 };
 

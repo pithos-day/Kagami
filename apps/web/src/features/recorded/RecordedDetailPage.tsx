@@ -115,7 +115,10 @@ export const RecordedDetailPage = () => {
                   `「${item.name}」を削除しますか？録画ファイルも削除され、元に戻せません。`,
                 )
               ) {
-                deleteRecorded.mutate(item.id, { onSuccess: () => navigate('/recorded') });
+                // 消した録画のページに戻れないよう、履歴を置き換えて一覧へ
+                deleteRecorded.mutate(item.id, {
+                  onSuccess: () => navigate('/recorded', { replace: true }),
+                });
               }
             }}
           >
