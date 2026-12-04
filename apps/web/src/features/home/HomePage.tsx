@@ -11,6 +11,7 @@ import { useChannelFilter } from '../channels/useChannelFilter.ts';
 import { useQualities } from '../player/backend.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { RecentRecorded } from './RecentRecorded.tsx';
+import { UpcomingReservesSection } from './UpcomingReserves.tsx';
 
 /** 失敗したら（チューナーが使用中など）この間隔でやり直す */
 const RETRY_MS = 10 * 1000;
@@ -46,9 +47,12 @@ export const HomePage = () => (
         <RecentRecorded />
       </div>
     </div>
-    <aside className="hidden min-w-0 xl:block">
-      <h2 className="mb-2 text-lg font-bold">放送中</h2>
-      <OnAirList />
+    <aside className="hidden min-w-0 flex-col gap-6 xl:flex">
+      <div>
+        <h2 className="mb-2 text-lg font-bold">放送中</h2>
+        <OnAirList />
+      </div>
+      <UpcomingReservesSection />
     </aside>
   </section>
 );
