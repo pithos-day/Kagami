@@ -63,7 +63,8 @@ export const RecordedPage = () => {
                   </div>
                 </div>
                 <p className="list-meta">
-                  {formatRange(item.startAt, item.endAt)}　
+                  {formatRange(item.startAt, item.endAt)}
+                  {'　'}
                   {item.channelId !== undefined &&
                     (channelNames.get(item.channelId) ?? item.channelId)}
                 </p>

@@ -44,7 +44,8 @@ export const ReservesPage = () => {
             <li key={reserve.id} className="list-item" data-disabled={reserve.isSkip || undefined}>
               <div>
                 <p className="list-meta">
-                  {formatRange(reserve.startAt, reserve.endAt)}　
+                  {formatRange(reserve.startAt, reserve.endAt)}
+                  {'　'}
                   {channelNames.get(reserve.channelId) ?? reserve.channelId}
                   {reserve.ruleId !== undefined && <span className="badge">ルール</span>}
                   {reserve.isConflict && <span className="badge badge-danger">競合</span>}
@@ -52,7 +53,8 @@ export const ReservesPage = () => {
                   {reserve.isSkip && <span className="badge">除外</span>}
                 </p>
                 <p className="list-title">{reserve.name}</p>
-                <p className="list-meta">
+                {/* アイコンが行の高さより大きいので、行ごと中央にそろえる（上下の行に被らないように） */}
+                <p className="list-meta mt-0.5 flex items-center">
                   {reserve.ruleId !== undefined ? 'ルールで予約' : '予約'}：
                   <PersonLabel userId={reserveOwner(owners.data, reserve)} />
                 </p>

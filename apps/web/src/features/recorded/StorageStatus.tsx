@@ -84,7 +84,8 @@ export const StorageLimitPanel = () => {
                     <span className="text-muted-foreground">
                       {formatDate(e.at)} {formatTime(e.at)}　{EVENT_LABEL[e.kind]}
                     </span>
-                    　{e.name}
+                    {'　'}
+                    {e.name}
                   </li>
                 ))}
               </ul>

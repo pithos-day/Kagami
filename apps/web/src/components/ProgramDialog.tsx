@@ -62,7 +62,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         <h2>{program.name}</h2>
       </header>
       {mark && mark.state !== 'skip' && (
-        <p className="program-dialog-meta">
+        <p className="program-dialog-meta flex items-center">
           {mark.ruleId !== undefined ? 'ルールで予約' : '予約'}：
           <PersonLabel userId={owner} unknownLabel="不明（Kagami 以外で予約）" />
         </p>

@@ -41,7 +41,8 @@ export const ProgramList = ({ programs }: { programs: Program[] }) => {
                 onClick={() => setSelectedId(program.id)}
               >
                 <p className="list-meta">
-                  {formatRange(program.startAt, program.endAt)}　
+                  {formatRange(program.startAt, program.endAt)}
+                  {'　'}
                   {channelNames.get(program.channelId) ?? program.channelId}
                   {mark && (
                     <span
