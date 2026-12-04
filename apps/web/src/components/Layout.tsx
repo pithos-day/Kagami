@@ -30,7 +30,8 @@ const AppShell = () => {
   const footer = pathname !== '/guide';
   // スマホでは下にスクロールしたらヘッダーを隠し、上に戻したら出す。
   // 番組表は中身の高さが画面に合わせて決まっていて、隠すと上に空きができるので隠さない
-  const hiddenByScroll = useHideOnScroll(mainRef) && footer;
+  // 視聴画面では、出したヘッダーをプレイヤーより下の部分のスクロールでも隠す
+  const hiddenByScroll = useHideOnScroll(mainRef, watching ? concealHeader : undefined) && footer;
   // 視聴画面では、プレイヤーを下にスワイプしたときだけ出す（スマホの幅のときだけ効く。CSS で切り替える）
   const revealed = useHeaderRevealed();
   const narrow = useNarrow();
@@ -60,7 +61,12 @@ const AppShell = () => {
         </nav>
         <UserMenu />
       </header>
-      <main className="app-main" ref={mainRef} data-watching={watching || undefined}>
+      <main
+        className="app-main"
+        ref={mainRef}
+        data-watching={watching || undefined}
+        data-header-shown={!headerHidden || undefined}
+      >
         <div className="app-content">
           <Outlet />
         </div>

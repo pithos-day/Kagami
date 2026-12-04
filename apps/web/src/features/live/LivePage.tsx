@@ -55,7 +55,7 @@ export const LivePage = () => {
       {/* スマホでは列の囲みをなくし、プレイヤーがページの最後まで上に固定されるようにする */}
       <div className="flex min-w-0 flex-col gap-4 max-sm:contents">
         <div
-          className="live-player max-sm:sticky max-sm:top-0 max-sm:z-20"
+          className="live-player"
           // プレイヤーを掴んで下にスワイプしたらヘッダーを出す
           {...swipe}
         >

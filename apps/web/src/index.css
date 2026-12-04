@@ -188,9 +188,24 @@
       padding-top: var(--header-height);
     }
 
-    /* 視聴画面はプレイヤーを画面の一番上に出す。ヘッダーはプレイヤーを下にスワイプしたときだけ重ねて出す */
+    /*
+     * 視聴画面はプレイヤーを画面の一番上に固定する。ヘッダーはプレイヤーを下にスワイプしたときだけ出し、
+     * そのときはプレイヤーもヘッダーの下に下げる（重ねない）
+     */
     .app-main[data-watching] {
       padding-top: 0;
+      transition: padding-top 250ms ease;
+    }
+
+    .app-main[data-watching][data-header-shown] {
+      padding-top: var(--header-height);
+    }
+
+    /* sticky の位置は .app-main の padding の内側から数えるので、ヘッダーの分は padding だけで下がる */
+    .live-player {
+      position: sticky;
+      top: 0;
+      z-index: 20;
     }
   }
 
