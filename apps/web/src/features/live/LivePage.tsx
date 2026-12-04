@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
-import { headerSwipeHandlers } from '../../lib/headerReveal.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
@@ -47,18 +46,13 @@ export const LivePage = () => {
   );
   const jikkyoId = jikkyo.available ? jikkyo.channel.id : undefined;
   const sourceKey = `live:${channelId}:${audio}`;
-  const swipe = useMemo(headerSwipeHandlers, []);
 
   return (
-    // スマホではプレイヤーを余白なしで画面の上に固定し、下の番組情報や放送中の一覧だけスクロールする
+    // スマホではプレイヤーを余白なしでヘッダーの下に固定し、下の番組情報や放送中の一覧だけスクロールする
     <section className="mx-auto grid max-w-[96rem] gap-6 p-4 max-sm:gap-4 max-sm:p-0 max-sm:pb-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
       {/* スマホでは列の囲みをなくし、プレイヤーがページの最後まで上に固定されるようにする */}
       <div className="flex min-w-0 flex-col gap-4 max-sm:contents">
-        <div
-          className="live-player"
-          // プレイヤーを掴んで下にスワイプしたらヘッダーを出す
-          {...swipe}
-        >
+        <div className="live-player">
           {channelId !== undefined && quality !== undefined && (
             <SessionPlayer
               key={channelId}

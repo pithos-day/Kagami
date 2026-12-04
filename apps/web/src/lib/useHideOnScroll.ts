@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 
 /** これより狭い画面（スマホ）だけヘッダーを隠す */
 const NARROW_QUERY = '(max-width: 40rem)';
@@ -11,14 +11,8 @@ const TRANSITION_MS = 250;
  * 下にスクロールしたら true、上にスクロールしたら false。
  * スクロールするのは window ではなく scroller（.app-main とその中の要素）
  */
-export const useHideOnScroll = (
-  scroller: RefObject<HTMLElement | null>,
-  /** 下にスクロールするたびに呼ぶ（視聴画面で、出したヘッダーを隠すのに使う） */
-  onScrollDown?: () => void,
-) => {
+export const useHideOnScroll = (scroller: RefObject<HTMLElement | null>) => {
   const [hidden, setHidden] = useState(false);
-  const onScrollDownRef = useRef(onScrollDown);
-  onScrollDownRef.current = onScrollDown;
 
   useEffect(() => {
     const el = scroller.current;
@@ -43,7 +37,6 @@ export const useHideOnScroll = (
       const prev = last.get(target);
       last.set(target, top);
       if (!narrow.matches) return set(false);
-      if (prev !== undefined && top - prev > THRESHOLD) onScrollDownRef.current?.();
       if (prev === undefined || performance.now() < lockedUntil) return;
       if (top <= 0) return set(false);
       const delta = top - prev;
@@ -65,15 +58,3 @@ export const useHideOnScroll = (
 
   return hidden;
 };
-
-/** スマホの幅のとき true */
-export const useNarrow = () =>
-  useSyncExternalStore(
-    (l) => {
-      const q = matchMedia(NARROW_QUERY);
-      q.addEventListener('change', l);
-      return () => q.removeEventListener('change', l);
-    },
-    () => matchMedia(NARROW_QUERY).matches,
-    () => false,
-  );

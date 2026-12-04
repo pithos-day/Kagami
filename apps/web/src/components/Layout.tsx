@@ -1,12 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
-import { concealHeader, useHeaderRevealed } from '../lib/headerReveal.ts';
-import { useHideOnScroll, useNarrow } from '../lib/useHideOnScroll.ts';
+import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
 import { AppFooter } from './AppFooter.tsx';
 import { BrandIcon } from './BrandIcon.tsx';
 import { UserMenu } from './UserMenu.tsx';
@@ -29,17 +28,9 @@ const AppShell = () => {
   // 番組表は画面の高さいっぱいに使い、中でスクロールするのでフッターを付けない
   const footer = pathname !== '/guide';
   // スマホでは下にスクロールしたらヘッダーを隠し、上に戻したら出す。
-  // 番組表は中身の高さが画面に合わせて決まっていて、隠すと上に空きができるので隠さない
-  // 視聴画面では、出したヘッダーをプレイヤーより下の部分のスクロールでも隠す
-  const hiddenByScroll = useHideOnScroll(mainRef, watching ? concealHeader : undefined) && footer;
-  // 視聴画面では、プレイヤーを下にスワイプしたときだけ出す（スマホの幅のときだけ効く。CSS で切り替える）
-  const revealed = useHeaderRevealed();
-  const narrow = useNarrow();
-  const headerHidden = watching && narrow ? !revealed : hiddenByScroll;
-  // 視聴画面を離れたら、次に開いたときはまた隠しておく
-  useEffect(() => {
-    if (!watching) concealHeader();
-  }, [watching]);
+  // 番組表は中身の高さが画面に合わせて決まっていて、隠すと上に空きができるので隠さない。
+  // 視聴画面はヘッダーを固定し、その下にプレイヤーを固定する
+  const headerHidden = useHideOnScroll(mainRef) && footer && !watching;
 
   return (
     <div className="app">
@@ -61,12 +52,7 @@ const AppShell = () => {
         </nav>
         <UserMenu />
       </header>
-      <main
-        className="app-main"
-        ref={mainRef}
-        data-watching={watching || undefined}
-        data-header-shown={!headerHidden || undefined}
-      >
+      <main className="app-main" ref={mainRef}>
         <div className="app-content">
           <Outlet />
         </div>
