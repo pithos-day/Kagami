@@ -1,14 +1,14 @@
 import { useEffect, useRef } from 'react';
-import type { Media } from '../player/HlsVideo.tsx';
-import { wallTimeAt } from '../player/timeline.ts';
-import { useFragments } from '../player/useFragments.ts';
 import type { CommentPosition, CommentSize } from './command.ts';
-import { connectJikkyo, type JikkyoComment } from './socket.ts';
+import { getCommentAppearance, useCommentAppearance } from './commentStyle.ts';
+import type { JikkyoComment } from './socket.ts';
 
 type Props = {
-  media: Media;
-  /** NX-Jikkyo の実況チャンネル（jk1 など） */
-  jikkyoId: string;
+  video: HTMLVideoElement;
+  /** 投稿時刻の順に並んだコメント。ライブでは受信するたびに増える（同じ配列に足していく） */
+  comments: readonly JikkyoComment[];
+  /** いま映っている場面の放送時刻（ミリ秒）。分からなければ undefined */
+  wallTime: () => number | undefined;
 };
 
 /** 流れるコメントが画面を横切る時間 */
@@ -48,21 +48,17 @@ const firstAfter = (comments: readonly JikkyoComment[], time: number) => {
 
 /**
  * ニコニコ実況のコメントを映像に重ねて流す。
- * コメントは投稿された時刻で、映像の放送時刻（PROGRAM-DATE-TIME）に合わせて出すので、
- * 配信の遅れや巻き戻しにも合う
+ * コメントは投稿された時刻で、映像の放送時刻に合わせて出すので、配信の遅れや巻き戻し、録画にも合う
  */
-export const CommentLayer = ({ media, jikkyoId }: Props) => {
-  const { video, hls } = media;
-  const fragments = useFragments(hls);
-  const fragmentsRef = useRef(fragments);
-  fragmentsRef.current = fragments;
+export const CommentLayer = ({ video, comments, wallTime }: Props) => {
   const rootRef = useRef<HTMLDivElement>(null);
+  const wallTimeRef = useRef(wallTime);
+  wallTimeRef.current = wallTime;
+  const { opacity } = useCommentAppearance();
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const comments: JikkyoComment[] = [];
-    const disconnect = connectJikkyo(jikkyoId, comments);
     const shown = new Set<Shown>();
     const lanes: Record<CommentPosition, Lane[]> = { naka: [], ue: [], shita: [] };
     // 一時停止中は進まない時計。コメントの重なりの計算に使う
@@ -70,15 +66,6 @@ export const CommentLayer = ({ media, jikkyoId }: Props) => {
     let lastFrame = performance.now();
     let lastWall: number | undefined;
     let frame = 0;
-
-    // 放送時刻。hls.js がなければ（Safari のネイティブ再生）最新からの遅れで見積もる
-    const wallNow = () => {
-      const at = wallTimeAt(fragmentsRef.current, video.currentTime);
-      if (at !== undefined) return at;
-      const seekable = video.seekable;
-      if (seekable.length === 0) return undefined;
-      return Date.now() - (seekable.end(seekable.length - 1) - video.currentTime) * 1000;
-    };
 
     const clear = () => {
       for (const s of shown) s.el.remove();
@@ -113,7 +100,8 @@ export const CommentLayer = ({ media, jikkyoId }: Props) => {
       const height = root.clientHeight;
       if (width === 0 || height === 0) return;
       const rowHeight = height / ROWS;
-      const fontSize = rowHeight * 0.8 * SIZE_SCALE[comment.style.size];
+      const fontSize =
+        rowHeight * 0.8 * SIZE_SCALE[comment.style.size] * getCommentAppearance().scale;
       const { position } = comment.style;
 
       const el = document.createElement('span');
@@ -165,7 +153,7 @@ export const CommentLayer = ({ media, jikkyoId }: Props) => {
       }
       if (!playing) return;
 
-      const wall = wallNow();
+      const wall = wallTimeRef.current();
       if (wall === undefined) return;
       if (lastWall === undefined || wall < lastWall || wall - lastWall > JUMP_MS) {
         // 最初とシークしたあとは、そこから先のコメントだけ出す
@@ -184,16 +172,16 @@ export const CommentLayer = ({ media, jikkyoId }: Props) => {
 
     return () => {
       cancelAnimationFrame(frame);
-      disconnect();
       clear();
     };
-  }, [jikkyoId, video]);
+  }, [comments, video]);
 
   return (
     <div
       ref={rootRef}
       aria-hidden
       className="pointer-events-none absolute inset-0 overflow-hidden"
+      style={{ opacity }}
     />
   );
 };

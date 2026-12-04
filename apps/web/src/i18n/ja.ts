@@ -28,6 +28,13 @@ export const ja = {
   'appearance.theme.system': 'システムに合わせる',
   'appearance.theme.light': 'ライト',
   'appearance.theme.dark': 'ダーク',
+  'appearance.comments': '実況コメント',
+  'appearance.comments.description':
+    'プレイヤーに流すコメントの見た目です。このブラウザでの表示に使います。',
+  'appearance.comments.opacity': '不透明度',
+  'appearance.comments.size': '文字の大きさ',
+  'appearance.comments.preview': 'コメントの表示の例',
+  'appearance.reset': '既定に戻す',
 
   // 実況コメント
   'comments.show': 'コメントを流す',

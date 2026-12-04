@@ -4,7 +4,7 @@ import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
-import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
+import { LiveComments } from '../jikkyo/LiveComments.tsx';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useQualities } from '../player/backend.ts';
@@ -62,7 +62,7 @@ export const LivePage = () => {
             renderControls={(media) => (
               <>
                 {comments && jikkyoId && (
-                  <CommentLayer key={jikkyoId} media={media} jikkyoId={jikkyoId} />
+                  <LiveComments key={jikkyoId} media={media} jikkyoId={jikkyoId} />
                 )}
                 <PlayerControls
                   media={media}
