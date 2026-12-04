@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { availableRanges, mediaTimeAt, timedFragments, wallTimeAt } from './timeline.ts';
+import {
+  availableRanges,
+  mediaTimeAt,
+  resolveLiveSeek,
+  timedFragments,
+  wallTimeAt,
+} from './timeline.ts';
 
 // 8:00:00 から 3 本見て、8:05:00 から 2 本見た（再生位置はつながっている）
 const T = Date.UTC(2026, 11, 4, 8);
@@ -26,5 +32,66 @@ describe('timeline', () => {
     expect(mediaTimeAt(fragments, T + 100_000)).toBe(6);
     expect(wallTimeAt(fragments, 3)).toBe(T + 3000);
     expect(wallTimeAt(fragments, 7)).toBe(T + 301_000);
+  });
+});
+
+describe('resolveLiveSeek', () => {
+  // 録画は 7:59:50 から（番組の少し前から録っている）。いまは 8:05:10
+  const now = T + 310_000;
+  const from = T - 10_000;
+  const base = { now, fragments, seekableEnd: 10 };
+
+  it('受信した区間ならその中で動く', () => {
+    expect(resolveLiveSeek({ ...base, wall: T + 3000, recording: { from } })).toEqual({
+      kind: 'media',
+      time: 3,
+    });
+  });
+
+  it('受信していない区間は録画から再生する', () => {
+    expect(resolveLiveSeek({ ...base, wall: T + 60_000, recording: { from } })).toEqual({
+      kind: 'recording',
+      position: 70,
+    });
+    // 見始める前
+    expect(resolveLiveSeek({ ...base, wall: T - 5000, recording: { from } })).toEqual({
+      kind: 'recording',
+      position: 5,
+    });
+  });
+
+  it('録画がなければ、次に受信した区間の先頭へ動く', () => {
+    expect(resolveLiveSeek({ ...base, wall: T + 60_000 })).toEqual({ kind: 'media', time: 6 });
+  });
+
+  it('最後に受信したところより先は、録画があっても最新にする', () => {
+    expect(resolveLiveSeek({ ...base, wall: T + 305_000, recording: { from } })).toEqual({
+      kind: 'media',
+      time: 10,
+    });
+  });
+
+  it('録画から再生しているときは、変換済みならその中で動き、それ以外は変換し直す', () => {
+    // 録画の 100 秒目から変換していて、40 秒ぶん変換済み
+    const recording = { from, offset: 100 };
+    const chase = { ...base, seekableEnd: 40, recording };
+    expect(resolveLiveSeek({ ...chase, wall: from + 120_000 })).toEqual({
+      kind: 'media',
+      time: 20,
+    });
+    expect(resolveLiveSeek({ ...chase, wall: from + 50_000 })).toEqual({
+      kind: 'recording',
+      position: 50,
+    });
+    expect(resolveLiveSeek({ ...chase, wall: from + 200_000 })).toEqual({
+      kind: 'recording',
+      position: 200,
+    });
+  });
+
+  it('録画から再生しているときに最新の近くへ動いたら、ライブに戻る', () => {
+    expect(resolveLiveSeek({ ...base, wall: now - 5000, recording: { from, offset: 0 } })).toEqual({
+      kind: 'live',
+    });
   });
 });

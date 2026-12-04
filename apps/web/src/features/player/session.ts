@@ -18,6 +18,8 @@ export type PlaybackSource =
       /** 再生開始位置（秒） */
       position: number;
       audio: AudioTrack;
+      /** 録画中のファイルを、伸びなくなるまで追いかけて再生する */
+      follow?: boolean;
     };
 
 /** ライブの受信状況（直近 10 秒） */

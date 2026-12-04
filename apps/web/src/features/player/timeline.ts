@@ -5,7 +5,7 @@
 
 export type Fragment = { start: number; duration: number; programDateTime: number | null };
 
-type Timed = { start: number; duration: number; at: number };
+export type Timed = { start: number; duration: number; at: number };
 
 /** 放送時刻が隣とこれ以上離れていたら、見ていない区間とみなす */
 const GAP_MS = 1500;
@@ -55,4 +55,70 @@ export const wallTimeAt = (fragments: readonly Timed[], time: number): number | 
   }
   if (!found) return fragments[0]?.at;
   return found.at + Math.min(time - found.start, found.duration) * 1000;
+};
+
+/** ライブの最新からこれ以内なら「ライブ」とみなす */
+export const LIVE_EDGE_MS = 15_000;
+
+/**
+ * ライブ視聴中に、録画中のファイルから再生できるようにするための情報。
+ * from は録画ファイルの先頭の放送時刻。offset は録画から再生しているときの変換の開始位置（秒）で、
+ * ライブを再生しているときは undefined
+ */
+export type LiveRecording = { from: number; offset?: number };
+
+/** 録画から再生しているとき、再生位置 time の放送時刻 */
+export const chaseWallTime = (recording: { from: number; offset: number }, time: number) =>
+  recording.from + (recording.offset + time) * 1000;
+
+/**
+ * ライブ視聴で放送時刻 wall へ動くときの行き先。
+ * - media: いまの video の中で time 秒へ動く
+ * - recording: 録画の position 秒から変換し直す
+ * - live: ライブの再生に戻る
+ */
+export type LiveSeek =
+  | { kind: 'media'; time: number }
+  | { kind: 'recording'; position: number }
+  | { kind: 'live' };
+
+/**
+ * ライブを再生しているときは、受信した区間ならその中で動く。受信していない区間でも録画にあれば録画から再生し、
+ * なければ次に受信した区間の先頭へ動く。最後に受信したところより先は最新にする。
+ * 録画から再生しているときは、最新に近ければライブに戻り、変換済みの範囲ならその中で動き、それ以外は変換し直す
+ */
+export const resolveLiveSeek = ({
+  wall,
+  now,
+  fragments,
+  seekableEnd,
+  recording,
+}: {
+  wall: number;
+  now: number;
+  fragments: readonly Timed[];
+  seekableEnd: number;
+  recording?: LiveRecording;
+}): LiveSeek | undefined => {
+  if (recording?.offset !== undefined) {
+    if (now - wall < LIVE_EDGE_MS) return { kind: 'live' };
+    const position = Math.max(0, (wall - recording.from) / 1000);
+    const local = position - recording.offset;
+    if (local >= 0 && local <= seekableEnd - 1) return { kind: 'media', time: local };
+    return { kind: 'recording', position };
+  }
+  const covering = fragments.find((f) => f.at <= wall && wall < f.at + f.duration * 1000);
+  if (covering) {
+    return {
+      kind: 'media',
+      time: Math.min(covering.start + (wall - covering.at) / 1000, seekableEnd),
+    };
+  }
+  const last = fragments.at(-1);
+  const received = last ? last.at + last.duration * 1000 : undefined;
+  if (recording && wall >= recording.from && (received === undefined || wall < received)) {
+    return { kind: 'recording', position: (wall - recording.from) / 1000 };
+  }
+  const time = mediaTimeAt(fragments, wall);
+  return time === undefined ? undefined : { kind: 'media', time: Math.min(time, seekableEnd) };
 };

@@ -27,7 +27,8 @@ const (
 )
 
 // openRecorded は録画を position 秒の付近から読み始め、実際の開始位置（秒）を返す。
-func (rt Runtime) openRecorded(ctx context.Context, videoFileID int64, position float64) (io.ReadCloser, float64, error) {
+// follow なら、録画中で伸びていくファイルを伸びなくなるまで読み続ける
+func (rt Runtime) openRecorded(ctx context.Context, videoFileID int64, position float64, follow bool) (io.ReadCloser, float64, error) {
 	url := rt.EPGStationURL + "/api/videos/" + strconv.FormatInt(videoFileID, 10)
 
 	offset, start := int64(0), 0.0
@@ -41,6 +42,9 @@ func (rt Runtime) openRecorded(ctx context.Context, videoFileID int64, position 
 	body, _, err := readRange(ctx, url, offset, -1)
 	if err != nil {
 		return nil, 0, err
+	}
+	if follow {
+		return newFollowReader(ctx, url, body, offset), start, nil
 	}
 	return body, start, nil
 }

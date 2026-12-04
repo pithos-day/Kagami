@@ -34,17 +34,38 @@ import {
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { AudioTrack } from './session.ts';
-import { availableRanges, mediaTimeAt, type Range, wallTimeAt } from './timeline.ts';
+import {
+  availableRanges,
+  chaseWallTime,
+  LIVE_EDGE_MS,
+  type LiveRecording,
+  type LiveSeek,
+  type Range,
+  resolveLiveSeek,
+  type Timed,
+  wallTimeAt,
+} from './timeline.ts';
 import { useFragments } from './useFragments.ts';
 
 /**
  * 再生バーの時間軸。
- * - live: 放送中の番組の開始〜終了（放送時刻）。見た区間だけ巻き戻せる
+ * - live: 放送中の番組の開始〜終了（放送時刻）。見た区間だけ巻き戻せる。
+ *   録画中なら recording を渡し、見ていない区間も録画から再生できる（録画から再生しているときは recording.offset がある）
  * - recorded: 録画の先頭からの秒。変換は offset 秒から始まっているので、変換済みより先は onSeek で変換し直す
  * - file: video の長さそのまま（エンコード済みの mp4）
  */
 export type Timeline =
-  | { kind: 'live'; programStart?: number; programEnd?: number }
+  | {
+      kind: 'live';
+      programStart?: number;
+      programEnd?: number;
+      recording?: LiveRecording & {
+        /** 録画の position 秒から再生する */
+        onSeek: (position: number) => void;
+        /** 録画からの再生をやめてライブに戻る */
+        onLive: () => void;
+      };
+    }
   | { kind: 'recorded'; duration: number; offset: number; onSeek: (position: number) => void }
   | { kind: 'file' };
 
@@ -69,8 +90,6 @@ type Props = {
 
 /** 操作がなければこの時間で操作部を隠す（再生中だけ） */
 const HIDE_MS = 2500;
-/** ライブの最新からこれ以内なら「ライブ」とみなす */
-const LIVE_EDGE_MS = 15_000;
 /** iPhone の全画面を閉じたとき、これ以内に止まっていたら閉じたことによる一時停止とみなす */
 const RESUME_WINDOW_MS = 1000;
 
@@ -89,6 +108,7 @@ export const PlayerControls = ({
   // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
   const sound = media.sound ?? video;
   const playback = usePlayback(video, sound);
+  const fragments = useFragments(hls);
   // コメントを流しているときだけ、設定にずらす秒数を出す
   const commentsOn = comments?.value === true && comments.disabledReason === undefined;
   const [visible, setVisible] = useState(true);
@@ -158,6 +178,15 @@ export const PlayerControls = ({
     };
   }, [video]);
 
+  // 録画から再生していて録画が終わったら（番組が終わった）、ライブに戻る
+  const onRecordingEnd = timeline.kind === 'live' ? timeline.recording?.onLive : undefined;
+  const chasing = timeline.kind === 'live' && timeline.recording?.offset !== undefined;
+  useEffect(() => {
+    if (!chasing || !onRecordingEnd) return;
+    video.addEventListener('ended', onRecordingEnd);
+    return () => video.removeEventListener('ended', onRecordingEnd);
+  }, [video, chasing, onRecordingEnd]);
+
   const togglePlay = () => {
     if (video.paused) void video.play().catch(() => {});
     else video.pause();
@@ -174,6 +203,25 @@ export const PlayerControls = ({
     if (timeline.kind === 'recorded') {
       seekRecorded(video, timeline, timeline.offset + video.currentTime + seconds);
       return;
+    }
+    // ライブで受信していない区間へ戻るときと、録画から再生しているときは放送時刻で動く
+    // （受信した区間どうしの間は、つながった再生位置のまま飛び越える）
+    if (timeline.kind === 'live' && timeline.recording) {
+      const wall = liveWallTime(video, fragments, timeline);
+      const target =
+        wall === undefined
+          ? undefined
+          : resolveLiveSeek({
+              wall: Math.min(wall + seconds * 1000, Date.now()),
+              now: Date.now(),
+              fragments,
+              seekableEnd: seekableEnd(video),
+              recording: timeline.recording,
+            });
+      if (target && (timeline.recording.offset !== undefined || target.kind === 'recording')) {
+        applyLiveSeek(video, timeline, target);
+        return;
+      }
     }
     const end = seekableEnd(video);
     video.currentTime = Math.max(seekableStart(video), Math.min(end, video.currentTime + seconds));
@@ -429,6 +477,44 @@ const useTick = (video: HTMLVideoElement, ms = 500) => {
   }, [video, ms]);
 };
 
+type LiveTimeline = Extract<Timeline, { kind: 'live' }>;
+
+/** ライブ視聴の再生位置の放送時刻。録画から再生しているときは録画の位置から求める */
+const liveWallTime = (
+  video: HTMLVideoElement,
+  fragments: readonly Timed[],
+  timeline: LiveTimeline,
+) => {
+  const recording = timeline.recording;
+  if (recording?.offset !== undefined) {
+    return chaseWallTime({ from: recording.from, offset: recording.offset }, video.currentTime);
+  }
+  return wallTimeAt(fragments, video.currentTime);
+};
+
+/** ライブ視聴で放送時刻 wall へ動く。受信していない区間は録画から再生する */
+const seekLive = (
+  video: HTMLVideoElement,
+  fragments: readonly Timed[],
+  timeline: LiveTimeline,
+  wall: number,
+) => {
+  const target = resolveLiveSeek({
+    wall: Math.min(wall, Date.now()),
+    now: Date.now(),
+    fragments,
+    seekableEnd: seekableEnd(video),
+    recording: timeline.recording,
+  });
+  if (target) applyLiveSeek(video, timeline, target);
+};
+
+const applyLiveSeek = (video: HTMLVideoElement, timeline: LiveTimeline, target: LiveSeek) => {
+  if (target.kind === 'media') video.currentTime = Math.max(seekableStart(video), target.time);
+  else if (target.kind === 'recording') timeline.recording?.onSeek(target.position);
+  else timeline.recording?.onLive();
+};
+
 const seekableStart = (video: HTMLVideoElement) =>
   video.seekable.length > 0 ? video.seekable.start(0) : 0;
 const seekableEnd = (video: HTMLVideoElement) =>
@@ -476,21 +562,21 @@ const useBar = (
     if (!hls || programStart === undefined || programEnd === undefined) return undefined;
     const span = programEnd - programStart;
     const ratio = (wall: number) => clamp01((wall - programStart) / span);
-    const now = wallTimeAt(fragments, video.currentTime);
-    const ranges = availableRanges(fragments).map((r: Range) => ({
-      from: ratio(r.from),
-      to: ratio(r.to),
-    }));
+    const now = liveWallTime(video, fragments, timeline);
+    const { recording } = timeline;
+    // 録画から再生しているときは、受信した区間ではなく録画の全体から選ぶ
+    const received: Range[] = recording?.offset !== undefined ? [] : availableRanges(fragments);
+    const available = recording
+      ? [...received, { from: recording.from, to: Date.now() }]
+      : received;
+    const ranges = available.map((r) => ({ from: ratio(r.from), to: ratio(r.to) }));
     const position = now !== undefined ? ratio(now) : 1;
     return {
       position,
       played: position,
       ranges,
       limit: ratio(Date.now()),
-      seek: (r) => {
-        const time = mediaTimeAt(fragments, programStart + r * span);
-        if (time !== undefined) video.currentTime = Math.min(time, seekableEnd(video));
-      },
+      seek: (r) => seekLive(video, fragments, timeline, programStart + r * span),
       label: (r) => formatClock(programStart + r * span),
     };
   }
@@ -687,10 +773,13 @@ const TimeLabel = ({
   const fragments = useFragments(hls);
 
   if (timeline.kind === 'live') {
-    const at = wallTimeAt(fragments, video.currentTime);
+    const at = liveWallTime(video, fragments, timeline);
     const edge = hls?.liveSyncPosition ?? seekableEnd(video);
+    // 録画から再生しているときは、ライブに戻れるようにいつも押せるようにする
+    const onLive = timeline.recording?.offset !== undefined ? timeline.recording.onLive : undefined;
     const atEdge =
-      at === undefined || Date.now() - at < LIVE_EDGE_MS || video.currentTime >= edge - 3;
+      !onLive &&
+      (at === undefined || Date.now() - at < LIVE_EDGE_MS || video.currentTime >= edge - 3);
     return (
       <div className="ml-1 flex items-center gap-2 text-sm">
         <button
@@ -701,7 +790,8 @@ const TimeLabel = ({
           )}
           disabled={atEdge}
           onClick={() => {
-            video.currentTime = edge;
+            if (onLive) onLive();
+            else video.currentTime = edge;
           }}
         >
           <span className={cn('size-2 rounded-full', atEdge ? 'bg-red-600' : 'bg-white/50')} />

@@ -372,3 +372,34 @@ export const useVideoDuration = (videoFileId: number | undefined) =>
       ).duration;
     },
   });
+
+/** 録画中の番組 */
+export const useRecording = () =>
+  useQuery({
+    queryKey: [...queryKeys.recorded, 'recording'],
+    queryFn: async () =>
+      unwrap(
+        await epg.GET('/recording', {
+          params: { query: { isHalfWidth: true, limit: LIST_LIMIT } },
+        }),
+      ).records,
+    refetchInterval: 60 * 1000,
+  });
+
+/**
+ * 録画中のファイルの先頭の放送時刻（ミリ秒）。いまの長さから見積もる（ffprobe の長さなので 1〜2 秒ずれることがある）。
+ * 先頭は変わらないので、1 度だけ求める
+ */
+export const useRecordingFileStart = (videoFileId: number | undefined) =>
+  useQuery({
+    queryKey: ['recordingFileStart', videoFileId],
+    enabled: videoFileId !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      if (videoFileId === undefined) throw new Error('videoFileId がありません');
+      const { duration } = unwrap(
+        await epg.GET('/videos/{videoFileId}/duration', { params: { path: { videoFileId } } }),
+      );
+      return Date.now() - duration * 1000;
+    },
+  });

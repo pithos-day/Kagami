@@ -11,11 +11,19 @@ import { useQualities } from '../player/backend.ts';
 import { PlayerControls } from '../player/PlayerControls.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
-import type { AudioTrack, Signal } from '../player/session.ts';
+import type { AudioTrack, PlaybackSource, Signal } from '../player/session.ts';
+import { chaseWallTime } from '../player/timeline.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
+import { useLiveRecording } from './liveRecording.ts';
 import { TunerStatus } from './TunerStatus.tsx';
 
-/** ライブ視聴。右側（狭い画面では下）に、いま放送中のほかのチャンネルを並べる */
+/** 録画から再生しているときの、録画のファイルと再生を始めた位置（秒） */
+type Chase = { channelId: number; videoFileId: number; from: number; position: number };
+
+/**
+ * ライブ視聴。右側（狭い画面では下）に、いま放送中のほかのチャンネルを並べる。
+ * 見ているチャンネルを録画していれば、見始める前の区間へ戻ったときは録画中のファイルから再生する
+ */
 export const LivePage = () => {
   const params = useParams();
   const channels = useChannels();
@@ -28,6 +36,9 @@ export const LivePage = () => {
   const playerRef = useRef<HTMLDivElement>(null);
   const [audio, setAudio] = useState<AudioTrack>('main');
   const [signal, setSignal] = useState<{ key: string; value: Signal }>();
+  const [chase, setChase] = useState<Chase>();
+  // 録画から再生しているときの、録画の先頭からの再生位置（秒）。画質や音声を変えたらここから再生し直す
+  const playing = useRef(0);
 
   const channelId =
     params.channelId === undefined ? channels.data?.[0]?.id : Number(params.channelId);
@@ -45,7 +56,31 @@ export const LivePage = () => {
       : undefined,
   );
   const jikkyoId = jikkyo.available ? jikkyo.channel.id : undefined;
-  const sourceKey = `live:${channelId}:${audio}`;
+  const recording = useLiveRecording(channelId);
+  // チャンネルを変えたら録画からの再生をやめる（戻ってきたときもライブから見る）
+  const [chaseChannel, setChaseChannel] = useState(channelId);
+  if (chaseChannel !== channelId) {
+    setChaseChannel(channelId);
+    setChase(undefined);
+  }
+  const chasing = chase?.channelId === channelId ? chase : undefined;
+  const rewind = chasing ?? recording;
+  const source: PlaybackSource | undefined = chasing
+    ? {
+        kind: 'recorded',
+        videoFileId: chasing.videoFileId,
+        position: chasing.position,
+        audio,
+        follow: true,
+      }
+    : channelId !== undefined
+      ? { kind: 'live', channelId, audio }
+      : undefined;
+  const sourceKey = chasing
+    ? `chase:${chasing.videoFileId}:${chasing.position}:${audio}`
+    : `live:${channelId}:${audio}`;
+  /** 録画から再生していれば、いまの位置から再生し直す（画質や音声を変えたとき） */
+  const restartChase = () => setChase((c) => c && { ...c, position: playing.current });
 
   return (
     // スマホではプレイヤーを余白なしでヘッダーの下に固定し、下の番組情報や放送中の一覧だけスクロールする
@@ -53,19 +88,37 @@ export const LivePage = () => {
       {/* スマホでは列の囲みをなくし、プレイヤーがページの最後まで上に固定されるようにする */}
       <div className="flex min-w-0 flex-col gap-4 max-sm:contents">
         <div className="live-player">
-          {channelId !== undefined && quality !== undefined && (
+          {channelId !== undefined && source && quality !== undefined && (
             <SessionPlayer
               key={channelId}
-              source={{ kind: 'live', channelId, audio }}
+              source={source}
               sourceKey={sourceKey}
               quality={quality}
               captions={captions}
               onSignal={(value) => setSignal({ key: sourceKey, value })}
+              onTimeUpdate={(position) => {
+                playing.current = position;
+              }}
+              // 録画から再生できなくなったら（録画を消したなど）、ライブに戻る
+              onError={() => setChase(undefined)}
               ref={playerRef}
-              renderControls={(media) => (
+              renderControls={(media, startPosition) => (
                 <>
                   {comments && jikkyoId && (
-                    <LiveComments key={jikkyoId} media={media} jikkyoId={jikkyoId} />
+                    <LiveComments
+                      key={jikkyoId}
+                      media={media}
+                      jikkyoId={jikkyoId}
+                      wallTime={
+                        chasing
+                          ? () =>
+                              chaseWallTime(
+                                { from: chasing.from, offset: startPosition },
+                                media.video.currentTime,
+                              )
+                          : undefined
+                      }
+                    />
                   )}
                   <PlayerControls
                     media={media}
@@ -73,6 +126,20 @@ export const LivePage = () => {
                       kind: 'live',
                       programStart: program?.startAt,
                       programEnd: program?.endAt,
+                      recording: rewind && {
+                        from: rewind.from,
+                        offset: chasing ? startPosition : undefined,
+                        onSeek: (position) => {
+                          playing.current = position;
+                          setChase({
+                            channelId,
+                            videoFileId: rewind.videoFileId,
+                            from: rewind.from,
+                            position,
+                          });
+                        },
+                        onLive: () => setChase(undefined),
+                      },
                     }}
                     fullscreenTarget={playerRef}
                     captions={{ value: captions, onChange: setCaptions }}
@@ -82,8 +149,21 @@ export const LivePage = () => {
                       label: jikkyo.available ? jikkyo.label : undefined,
                       disabledReason: jikkyo.available ? undefined : jikkyo.reason,
                     }}
-                    audio={{ value: audio, onChange: setAudio }}
-                    quality={{ names: qualities.names, value: quality, onChange: setSelected }}
+                    audio={{
+                      value: audio,
+                      onChange: (next) => {
+                        restartChase();
+                        setAudio(next);
+                      },
+                    }}
+                    quality={{
+                      names: qualities.names,
+                      value: quality,
+                      onChange: (next) => {
+                        restartChase();
+                        setSelected(next);
+                      },
+                    }}
                   />
                 </>
               )}

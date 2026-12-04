@@ -21,6 +21,8 @@ type Source struct {
 	VideoFileID int64 `json:"videoFileId,omitempty"`
 	// Recorded の再生開始位置（秒）
 	Position float64 `json:"position,omitempty"`
+	// Follow は録画中のファイルを、伸びなくなるまで追いかけて読む（Recorded のとき）
+	Follow bool `json:"follow,omitempty"`
 	// 主音声か副音声か。空なら主音声
 	Audio Audio `json:"audio,omitempty"`
 	// Ambient はトップページのように、見る人が選んだのではなく流しておく再生。
@@ -54,6 +56,9 @@ func (s Source) Validate() error {
 	}
 	if s.Ambient && s.Kind != Live {
 		return fmt.Errorf("ambient はライブだけです")
+	}
+	if s.Follow && s.Kind != Recorded {
+		return fmt.Errorf("follow は録画だけです")
 	}
 	if s.Audio != "" && s.Audio != MainAudio && s.Audio != SubAudio {
 		return fmt.Errorf("audio は main か sub です: %q", s.Audio)

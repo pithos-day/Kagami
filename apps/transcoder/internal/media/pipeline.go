@@ -113,7 +113,7 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 		}
 		body = b
 	case Recorded:
-		b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position)
+		b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
 		if err != nil {
 			return err
 		}
