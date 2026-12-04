@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Program } from '../../api/epgstation/client.ts';
@@ -12,6 +13,7 @@ import {
   guideDayStart,
 } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
+import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useChannelFilter } from '../channels/useChannelFilter.ts';
 import { GuideSearch } from './GuideSearch.tsx';
 import { PX_PER_MINUTE, programBlock, timeAt, timeOffset } from './layout.ts';
@@ -26,7 +28,7 @@ const FETCH_MARGIN_MS = 6 * HOUR_MS;
 /** ジャンプしたとき、目的の時刻の上に空けておく高さ */
 const JUMP_OFFSET_PX = 60;
 
-type Channel = { id: number; name: string };
+type Channel = { id: number; name: string; hasLogoData: boolean };
 
 /** 8 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
 export const GuidePage = () => {
@@ -68,7 +70,7 @@ export const GuidePage = () => {
         if (!byId) {
           byId = new Map();
           programsByChannel.set(channel.id, byId);
-          channels.push({ id: channel.id, name: channel.name });
+          channels.push({ id: channel.id, name: channel.name, hasLogoData: channel.hasLogoData });
         }
         // 日をまたぐ番組は両方の日に入っているので、ID でまとめる
         for (const program of programs) byId.set(program.id, program);
@@ -141,19 +143,12 @@ export const GuidePage = () => {
   return (
     <div className="guide">
       <div className="guide-toolbar">
-        <div className="guide-days" role="tablist">
-          {days.map((day) => (
-            <button
-              key={day}
-              type="button"
-              role="tab"
-              aria-selected={day === currentDay}
-              onClick={() => setJump({ time: day + (JUMP_OFFSET_PX / PX_PER_MINUTE) * 60 * 1000 })}
-            >
-              {formatDate(day)}
-            </button>
-          ))}
-        </div>
+        <DayNav
+          day={currentDay}
+          first={days[0]}
+          last={days[days.length - 1]}
+          onJump={(day) => setJump({ time: day + (JUMP_OFFSET_PX / PX_PER_MINUTE) * 60 * 1000 })}
+        />
         <label className="guide-sub-toggle">
           <input type="checkbox" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} />
           サブチャンネル
@@ -184,7 +179,13 @@ export const GuidePage = () => {
               className="guide-channel"
               title="ライブで見る"
             >
-              {channel.name}
+              <ChannelLogo
+                channelId={channel.id}
+                name={channel.name}
+                hasLogo={channel.hasLogoData}
+                className="h-6 w-10 rounded"
+              />
+              <span className="truncate">{channel.name}</span>
             </Link>
           ))}
 
@@ -224,14 +225,18 @@ export const GuidePage = () => {
                     type="button"
                     className="guide-program"
                     data-reserve={mark?.state}
-                    data-genre={program.genre1}
                     data-past={program.endAt <= now || undefined}
                     data-highlight={program.id === highlight || undefined}
                     style={{ top: block.top, height: block.height }}
                     onClick={() => setSelected(program)}
                   >
-                    <span className="guide-program-time">{formatTime(program.startAt)}</span>
-                    <span className="guide-program-name">{program.name}</span>
+                    <span className="guide-program-head">
+                      <span className="guide-program-time">{formatTime(program.startAt)}</span>
+                      <span className="guide-program-name">{program.name}</span>
+                    </span>
+                    {program.description && (
+                      <span className="guide-program-description">{program.description}</span>
+                    )}
                   </button>
                 );
               })}
@@ -262,3 +267,45 @@ export const GuidePage = () => {
     </div>
   );
 };
+
+/** 日付の切り替え。◀ 今見ている日 ▶ の形で、前後の日の始まりへ飛ぶ */
+const DayNav = ({
+  day,
+  first,
+  last,
+  onJump,
+}: {
+  day: number;
+  first: number;
+  last: number;
+  onJump: (day: number) => void;
+}) => (
+  <div className="guide-days">
+    <button
+      type="button"
+      className="guide-day-arrow"
+      aria-label="前の日"
+      disabled={day <= first}
+      onClick={() => onJump(addDays(day, -1))}
+    >
+      <ChevronLeft className="size-4" />
+    </button>
+    <button
+      type="button"
+      className="guide-day-current"
+      title="この日の始まりへ"
+      onClick={() => onJump(day)}
+    >
+      {formatDate(day)}
+    </button>
+    <button
+      type="button"
+      className="guide-day-arrow"
+      aria-label="次の日"
+      disabled={day >= last}
+      onClick={() => onJump(addDays(day, 1))}
+    >
+      <ChevronRight className="size-4" />
+    </button>
+  </div>
+);

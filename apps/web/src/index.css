@@ -268,11 +268,25 @@
 
   .guide-days {
     display: flex;
-    flex: 1;
-    min-width: 0;
+    align-items: center;
     gap: 0.25rem;
-    overflow-x: auto;
-    scrollbar-width: none;
+    margin-right: auto;
+  }
+
+  .guide-day-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: 999px;
+  }
+
+  .guide-day-current {
+    min-width: 6.5rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
 
   .guide-sub-toggle {
@@ -348,6 +362,7 @@
 
     .guide-days {
       flex-basis: 100%;
+      justify-content: center;
     }
 
     .guide-search {
@@ -360,14 +375,8 @@
     white-space: nowrap;
   }
 
-  .guide-days button[aria-selected='true'] {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: var(--primary-foreground);
-  }
-
   .guide-scroll {
-    --guide-header: 2.25rem;
+    --guide-header: 2.75rem;
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -400,12 +409,12 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 0.4rem;
     padding: 0 0.5rem;
     border-left: 1px solid var(--border);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .guide-hours {
@@ -428,62 +437,26 @@
     border-left: 1px solid var(--border);
   }
 
+  /* よくある番組表のように、上に詰めて「時刻 番組名」、その下に概要を出す */
   .guide-program {
     position: absolute;
     inset-inline: 0;
-    display: block;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 0.15rem;
     overflow: hidden;
-    padding: 0.15rem 0.35rem;
+    padding: 0.25rem 0.35rem;
     border: 0;
     border-bottom: 1px solid var(--border);
     border-radius: 0;
-    background: var(--card);
+    background: var(--background);
+    color: var(--foreground);
     text-align: left;
     font-size: 0.8rem;
     line-height: 1.35;
   }
-
-  /* ジャンル（ARIB の大分類）ごとに背景を薄く色付けする */
-  .guide-program[data-genre] {
-    background: color-mix(in srgb, var(--genre) 14%, var(--card));
-  }
-
-  .guide-program[data-genre='0'] {
-    --genre: #3b82f6;
-  } /* ニュース・報道 */
-  .guide-program[data-genre='1'] {
-    --genre: #16a34a;
-  } /* スポーツ */
-  .guide-program[data-genre='2'] {
-    --genre: #f59e0b;
-  } /* 情報・ワイドショー */
-  .guide-program[data-genre='3'] {
-    --genre: #e11d48;
-  } /* ドラマ */
-  .guide-program[data-genre='4'] {
-    --genre: #8b5cf6;
-  } /* 音楽 */
-  .guide-program[data-genre='5'] {
-    --genre: #f97316;
-  } /* バラエティ */
-  .guide-program[data-genre='6'] {
-    --genre: #b91c1c;
-  } /* 映画 */
-  .guide-program[data-genre='7'] {
-    --genre: #ec4899;
-  } /* アニメ・特撮 */
-  .guide-program[data-genre='8'] {
-    --genre: #0d9488;
-  } /* ドキュメンタリー・教養 */
-  .guide-program[data-genre='9'] {
-    --genre: #a16207;
-  } /* 劇場・公演 */
-  .guide-program[data-genre='10'] {
-    --genre: #65a30d;
-  } /* 趣味・教育 */
-  .guide-program[data-genre='11'] {
-    --genre: #0891b2;
-  } /* 福祉 */
 
   .guide-program:hover {
     filter: brightness(0.96);
@@ -503,9 +476,30 @@
     box-shadow: inset 3px 0 0 var(--conflict-border);
   }
 
-  .guide-program-time {
-    margin-right: 0.35rem;
+  .guide-program-head {
+    display: block;
     font-weight: 700;
+  }
+
+  .guide-program-time {
+    display: inline-block;
+    margin-right: 0.3rem;
+    padding: 0 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    vertical-align: 0.05em;
+  }
+
+  .guide-program-description {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 0.72rem;
+    line-height: 1.4;
   }
 
   .guide-hour[data-day-start] {
