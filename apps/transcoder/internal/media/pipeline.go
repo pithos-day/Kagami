@@ -278,10 +278,12 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
-// Tuners は Mirakurun のチューナーの数と、そのうち空いている数
+// Tuners は Mirakurun のチューナーの数と、そのうち空いている数、チューナーが受信しているチャンネル
 type Tuners struct {
 	Total int `json:"total"`
 	Free  int `json:"free"`
+	// Channels はいまチューナーが受信しているチャンネル（EPGStation のチャンネル ID）
+	Channels []int64 `json:"channels"`
 }
 
 // Tuners は Mirakurun にチューナーの状態を問い合わせる
@@ -300,16 +302,40 @@ func (rt Runtime) Tuners(ctx context.Context) (Tuners, error) {
 	if res.StatusCode != http.StatusOK {
 		return Tuners{}, fmt.Errorf("Mirakurun: %s", res.Status)
 	}
+	return parseTuners(res.Body)
+}
+
+// parseTuners は Mirakurun の GET /api/tuners を読む
+func parseTuners(r io.Reader) (Tuners, error) {
 	var tuners []struct {
 		IsFree bool `json:"isFree"`
+		Users  []struct {
+			StreamSetting struct {
+				NetworkID int64 `json:"networkId"`
+				ServiceID int64 `json:"serviceId"`
+			} `json:"streamSetting"`
+		} `json:"users"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&tuners); err != nil {
+	if err := json.NewDecoder(r).Decode(&tuners); err != nil {
 		return Tuners{}, err
 	}
-	t := Tuners{Total: len(tuners)}
+	t := Tuners{Total: len(tuners), Channels: []int64{}}
+	seen := map[int64]bool{}
 	for _, tuner := range tuners {
 		if tuner.IsFree {
 			t.Free++
+		}
+		for _, u := range tuner.Users {
+			ss := u.StreamSetting
+			if ss.ServiceID == 0 {
+				continue // サービスを選ばない受信（チャンネル全体）
+			}
+			// EPGStation のチャンネル ID は Mirakurun のサービス ID と同じ（networkId * 100000 + serviceId）
+			id := ss.NetworkID*100000 + ss.ServiceID
+			if !seen[id] {
+				seen[id] = true
+				t.Channels = append(t.Channels, id)
+			}
 		}
 	}
 	return t, nil

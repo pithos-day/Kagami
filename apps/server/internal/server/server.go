@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -577,8 +578,18 @@ func (srv *Server) tuner(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
 		return
 	}
+	// 開いているだけでなく、そのチャンネルをチューナーが受信しているときだけ視聴中とする
+	var tuners struct {
+		Channels []int64 `json:"channels"`
+	}
+	if err := srv.getJSON(r.Context(), srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil {
+		// Mirakurun に聞けないときは、受信していると確かめられないので視聴者は出さない（録画中は出す）
+		slog.Warn("チューナーの状態を取得できません", "err", err)
+	}
 	for _, s := range sessions {
-		res.Viewers = append(res.Viewers, viewer{UserID: s.Viewer, ChannelID: s.Source.ChannelID})
+		if slices.Contains(tuners.Channels, s.Source.ChannelID) {
+			res.Viewers = append(res.Viewers, viewer{UserID: s.Viewer, ChannelID: s.Source.ChannelID})
+		}
 	}
 
 	recs, err := srv.recordings(r.Context())
@@ -592,6 +603,7 @@ func (srv *Server) tuner(w http.ResponseWriter, r *http.Request) {
 
 type playSession struct {
 	Viewer string `json:"viewer"`
+	Status string `json:"status"`
 	Source struct {
 		Kind      string `json:"kind"`
 		ChannelID int64  `json:"channelId"`
@@ -599,7 +611,8 @@ type playSession struct {
 	} `json:"source"`
 }
 
-// liveSessions はだれかが選んで見ているライブ（チューナーを使う視聴）。トップページで流しているだけのものは除く
+// liveSessions はだれかが選んで見ているライブ（チューナーを使う視聴）。
+// トップページで流しているだけのものと、チューナーを取れずに失敗したものは除く
 func (srv *Server) liveSessions(ctx context.Context) ([]playSession, error) {
 	var sessions []playSession
 	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/api/play/sessions"), &sessions); err != nil {
@@ -607,7 +620,7 @@ func (srv *Server) liveSessions(ctx context.Context) ([]playSession, error) {
 	}
 	live := sessions[:0]
 	for _, s := range sessions {
-		if s.Source.Kind == "live" && !s.Source.Ambient {
+		if s.Source.Kind == "live" && !s.Source.Ambient && s.Status != "error" {
 			live = append(live, s)
 		}
 	}

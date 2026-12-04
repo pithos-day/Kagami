@@ -25,12 +25,14 @@ type env struct {
 	epgPaths   []string
 	viewerSeen string
 	memberID   string
-	lastBody   string
+	// チューナーが受信しているチャンネル（GET /api/play/tuners の channels）
+	tunerChannels string
+	lastBody      string
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{t: t}
+	e := &env{t: t, tunerChannels: `[5]`}
 	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.epgPaths = append(e.epgPaths, r.Method+" "+r.URL.Path)
 		switch {
@@ -48,8 +50,12 @@ func newEnv(t *testing.T) *env {
 			io.WriteString(w, `{"status":"ok"}`)
 			return
 		}
+		if r.URL.Path == "/api/play/tuners" {
+			io.WriteString(w, `{"total":1,"free":0,"channels":`+e.tunerChannels+`}`)
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/api/play/sessions" {
-			io.WriteString(w, `[{"viewer":"`+e.memberID+`","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}},{"viewer":"y","source":{"kind":"live","channelId":9,"ambient":true}}]`)
+			io.WriteString(w, `[{"viewer":"`+e.memberID+`","source":{"kind":"live","channelId":5}},{"viewer":"z","status":"error","source":{"kind":"live","channelId":5}},{"viewer":"x","source":{"kind":"recorded","videoFileId":1}},{"viewer":"y","source":{"kind":"live","channelId":9,"ambient":true}}]`)
 			return
 		}
 		e.viewerSeen = r.Header.Get(viewerHeader)
@@ -189,6 +195,12 @@ func TestReserveOwnerAndViewer(t *testing.T) {
 	code, body := e.do(member, "GET", "/api/kagami/tuner", "")
 	if code != 200 || !strings.Contains(body, `"viewers":[{"userId":"`+e.memberID+`","channelId":5}]`) || !strings.Contains(body, `"recordings":[{"name":"ニュース","channelId":7,"endAt":1}]`) {
 		t.Fatalf("ライブの視聴者と録画中の番組: %d %s", code, body)
+	}
+
+	// 開いていても、そのチャンネルをチューナーが受信していなければ視聴中にしない
+	e.tunerChannels = `[]`
+	if _, body := e.do(member, "GET", "/api/kagami/tuner", ""); !strings.Contains(body, `"viewers":[]`) {
+		t.Fatalf("チューナーが動いていなければ視聴者は出さない: %s", body)
 	}
 }
 
