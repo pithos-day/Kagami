@@ -948,6 +948,22 @@
     background: #000;
   }
 
+  /* 実況コメント（features/jikkyo/CommentLayer.tsx） */
+  .jikkyo-comment {
+    position: absolute;
+    top: 0;
+    left: 0;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: pre;
+    text-shadow:
+      1px 1px 1px rgb(0 0 0 / 0.8),
+      -1px -1px 1px rgb(0 0 0 / 0.8),
+      1px -1px 1px rgb(0 0 0 / 0.8),
+      -1px 1px 1px rgb(0 0 0 / 0.8);
+    will-change: transform;
+  }
+
   .player-video {
     display: block;
     width: 100%;

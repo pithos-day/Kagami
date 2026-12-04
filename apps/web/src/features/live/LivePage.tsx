@@ -4,6 +4,9 @@ import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
+import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
+import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
+import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useQualities } from '../player/backend.ts';
 import { PlayerControls } from '../player/PlayerControls.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
@@ -21,6 +24,7 @@ export const LivePage = () => {
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
   const [captions, setCaptions] = useCaptionsSetting();
+  const [comments, setComments] = useCommentsSetting();
   const playerRef = useRef<HTMLDivElement>(null);
   const [audio, setAudio] = useState<AudioTrack>('main');
   const [signal, setSignal] = useState<{ key: string; value: Signal }>();
@@ -28,7 +32,19 @@ export const LivePage = () => {
   const channelId =
     params.channelId === undefined ? channels.data?.[0]?.id : Number(params.channelId);
   const channel = channels.data?.find((c) => c.id === channelId);
-  const program = broadcasting.data?.find((s) => s.channel.id === channelId)?.programs[0];
+  const schedule = broadcasting.data?.find((s) => s.channel.id === channelId);
+  const program = schedule?.programs[0];
+  const jikkyo = useJikkyo(
+    program && schedule
+      ? {
+          name: program.name,
+          startAt: program.startAt,
+          endAt: program.endAt,
+          channelType: schedule.channel.channelType,
+        }
+      : undefined,
+  );
+  const jikkyoId = jikkyo.available ? jikkyo.channel.id : undefined;
   const sourceKey = `live:${channelId}:${audio}`;
 
   return (
@@ -44,18 +60,29 @@ export const LivePage = () => {
             onSignal={(value) => setSignal({ key: sourceKey, value })}
             ref={playerRef}
             renderControls={(media) => (
-              <PlayerControls
-                media={media}
-                timeline={{
-                  kind: 'live',
-                  programStart: program?.startAt,
-                  programEnd: program?.endAt,
-                }}
-                fullscreenTarget={playerRef}
-                captions={{ value: captions, onChange: setCaptions }}
-                audio={{ value: audio, onChange: setAudio }}
-                quality={{ names: qualities.names, value: quality, onChange: setSelected }}
-              />
+              <>
+                {comments && jikkyoId && (
+                  <CommentLayer key={jikkyoId} media={media} jikkyoId={jikkyoId} />
+                )}
+                <PlayerControls
+                  media={media}
+                  timeline={{
+                    kind: 'live',
+                    programStart: program?.startAt,
+                    programEnd: program?.endAt,
+                  }}
+                  fullscreenTarget={playerRef}
+                  captions={{ value: captions, onChange: setCaptions }}
+                  comments={{
+                    value: comments,
+                    onChange: setComments,
+                    label: jikkyo.available ? jikkyo.label : undefined,
+                    disabledReason: jikkyo.available ? undefined : jikkyo.reason,
+                  }}
+                  audio={{ value: audio, onChange: setAudio }}
+                  quality={{ names: qualities.names, value: quality, onChange: setSelected }}
+                />
+              </>
             )}
           />
         )}

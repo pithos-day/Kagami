@@ -54,6 +54,10 @@ func run(logger *slog.Logger, dataFile string) error {
 	if err != nil {
 		return err
 	}
+	jikkyo, err := url.Parse(strings.TrimRight(env("NX_JIKKYO_URL", "https://nx-jikkyo.tsukumijima.net"), "/"))
+	if err != nil {
+		return err
+	}
 	s, err := store.Open(dataFile)
 	if err != nil {
 		return err
@@ -64,7 +68,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		return fmt.Errorf("HOME_WARM は auto / on / off のどれか: %s", warm)
 	}
 
-	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), Logger: logger}
+	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), Logger: logger}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,

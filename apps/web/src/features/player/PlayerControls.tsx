@@ -1,9 +1,10 @@
 import { cn } from 'cn';
-import type { Events } from 'hls.js';
 import {
   Captions,
   CaptionsOff,
   Maximize,
+  MessageSquareOff,
+  MessageSquareText,
   Minimize,
   Pause,
   Play,
@@ -21,18 +22,13 @@ import {
   useRef,
   useState,
 } from 'react';
+import { t } from '../../i18n/index.ts';
 import { formatTime } from '../../lib/time.ts';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { AudioTrack } from './session.ts';
-import {
-  availableRanges,
-  type Fragment,
-  mediaTimeAt,
-  type Range,
-  timedFragments,
-  wallTimeAt,
-} from './timeline.ts';
+import { availableRanges, mediaTimeAt, type Range, wallTimeAt } from './timeline.ts';
+import { useFragments } from './useFragments.ts';
 
 /**
  * 再生バーの時間軸。
@@ -51,6 +47,13 @@ type Props = {
   /** 全画面にする枠（字幕の canvas と操作部ごと全画面にする） */
   fullscreenTarget: RefObject<HTMLElement | null>;
   captions?: { value: boolean; onChange: (value: boolean) => void };
+  /** 実況コメント。流せないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
+  comments?: {
+    value: boolean;
+    onChange: (value: boolean) => void;
+    label?: string;
+    disabledReason?: string;
+  };
   audio?: { value: AudioTrack; onChange: (value: AudioTrack) => void };
   quality?: { names: string[]; value: string; onChange: (value: string) => void };
 };
@@ -66,6 +69,7 @@ export const PlayerControls = ({
   timeline,
   fullscreenTarget,
   captions,
+  comments,
   audio,
   quality,
 }: Props) => {
@@ -74,6 +78,15 @@ export const PlayerControls = ({
   const [visible, setVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  // 押せないボタンを押したときの理由（タッチでは title が見えないので、しばらく映像の上に出す）
+  const [notice, setNotice] = useState<string>();
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const flash = (message: string) => {
+    setNotice(message);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(undefined), 3000);
+  };
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -130,6 +143,12 @@ export const PlayerControls = ({
       ['m', toggleMute],
       ['f', goFullscreen],
       ['c', () => captions?.onChange(!captions.value)],
+      [
+        'd',
+        () => {
+          if (comments && !comments.disabledReason) comments.onChange(!comments.value);
+        },
+      ],
       ['ArrowLeft', () => seekBy(-10)],
       ['ArrowRight', () => seekBy(10)],
     ];
@@ -174,6 +193,11 @@ export const PlayerControls = ({
           visible || menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
+        {notice && (
+          <p className="absolute right-3 bottom-full mb-2 max-w-[min(24rem,calc(100%-1.5rem))] rounded bg-black/80 px-2 py-1 text-sm">
+            {notice}
+          </p>
+        )}
         <SeekBar video={video} hls={hls} timeline={timeline} onActivity={show} />
         <div className="mt-1 flex items-center gap-1">
           <IconButton label={playback.paused ? '再生' : '一時停止'} onClick={togglePlay}>
@@ -197,6 +221,32 @@ export const PlayerControls = ({
                 <Captions className="size-5" />
               ) : (
                 <CaptionsOff className="size-5" />
+              )}
+            </IconButton>
+          )}
+          {comments && (
+            <IconButton
+              label={
+                comments.disabledReason ??
+                (comments.value ? t('comments.hide') : t('comments.show'))
+              }
+              title={
+                comments.disabledReason ??
+                [comments.value ? t('comments.hide') : t('comments.show'), comments.label]
+                  .filter(Boolean)
+                  .join('\n')
+              }
+              pressed={comments.disabledReason ? undefined : comments.value}
+              disabled={comments.disabledReason !== undefined}
+              onClick={() => {
+                if (comments.disabledReason) flash(comments.disabledReason);
+                else comments.onChange(!comments.value);
+              }}
+            >
+              {comments.value && !comments.disabledReason ? (
+                <MessageSquareText className="size-5" />
+              ) : (
+                <MessageSquareOff className="size-5" />
               )}
             </IconButton>
           )}
@@ -225,12 +275,17 @@ export const PlayerControls = ({
 
 const IconButton = ({
   label,
+  title = label,
   pressed,
+  disabled,
   onClick,
   children,
 }: {
   label: string;
+  title?: string;
   pressed?: boolean;
+  /** 押せない見た目にする。押したときに理由を出せるように、disabled ではなく aria-disabled にする */
+  disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) => (
@@ -238,8 +293,12 @@ const IconButton = ({
     type="button"
     aria-label={label}
     aria-pressed={pressed}
-    title={label}
-    className="flex size-9 items-center justify-center rounded-full border-0 bg-transparent p-0 text-white hover:bg-white/15"
+    aria-disabled={disabled}
+    title={title}
+    className={cn(
+      'flex size-9 items-center justify-center rounded-full border-0 bg-transparent p-0 text-white',
+      disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-white/15',
+    )}
     onClick={onClick}
   >
     {children}
@@ -292,27 +351,6 @@ const seekRecorded = (
   const local = target - timeline.offset;
   if (local >= 0 && local <= seekableEnd(video) - 1) video.currentTime = local;
   else timeline.onSeek(target);
-};
-
-// hls.js は再生するときだけ読み込むので、イベント名は値で書く（Hls.Events.LEVEL_UPDATED と同じ）
-const LEVEL_UPDATED = 'hlsLevelUpdated' as unknown as Events.LEVEL_UPDATED;
-
-/** hls.js が読んだプレイリストのフラグメント */
-const useFragments = (hls: Media['hls']) => {
-  const [fragments, setFragments] = useState<Fragment[]>([]);
-  useEffect(() => {
-    if (!hls) return;
-    const update = () => {
-      const level = hls.levels[Math.max(hls.currentLevel, 0)];
-      setFragments(level?.details?.fragments ?? []);
-    };
-    update();
-    hls.on(LEVEL_UPDATED, update);
-    return () => {
-      hls.off(LEVEL_UPDATED, update);
-    };
-  }, [hls]);
-  return timedFragments(fragments);
 };
 
 type Bar = {

@@ -28,7 +28,7 @@ export const onUnauthorized = () => {
   void queryClient.invalidateQueries({ queryKey: authKey });
 };
 
-const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+export const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   const response = await fetch(path, {
     ...init,
     headers: typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : undefined,

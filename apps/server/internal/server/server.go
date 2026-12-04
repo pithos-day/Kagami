@@ -38,6 +38,8 @@ const (
 type Config struct {
 	EPGStationURL *url.URL
 	TranscoderURL *url.URL
+	// JikkyoURL は実況コメントの NX-Jikkyo（番組情報を取り次ぐ）
+	JikkyoURL *url.URL
 	// AvatarDir はアップロードされたアイコンの置き場所
 	AvatarDir string
 	Logger    *slog.Logger
@@ -51,6 +53,7 @@ type Server struct {
 	transcoder *httputil.ReverseProxy
 	client     *http.Client
 	usage      usageCache
+	jikkyo     jikkyoCache
 }
 
 type ctxKey struct{}
@@ -106,6 +109,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/home", srv.requireUser(http.HandlerFunc(srv.home)))
 	mux.Handle("GET /api/kagami/storage", srv.requireUser(http.HandlerFunc(srv.storage)))
 	mux.Handle("PUT /api/kagami/storage", srv.requireAdmin(http.HandlerFunc(srv.updateStorageLimit)))
+	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
