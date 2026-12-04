@@ -11,6 +11,10 @@ services:
       TIMESHIFT_MAX_GB: ${TIMESHIFT_MAX_GB:-20}
       MIRAKURUN_URL: ${MIRAKURUN_URL:?MIRAKURUN_URL を .env に設定してください}
       EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
+      TRANSCODER_ARCHIVE_DIR: /archive
+    # 録画を保存用の mp4 にエンコードする作業場所（1 本あたり数 GB）
+    volumes:
+      - ../../data/transcoder:/archive
     # VAAPI を使わない環境（TRANSCODER_HWACCEL=software）では devices と group_add を消す
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128

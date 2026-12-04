@@ -30,6 +30,9 @@ type Config struct {
 	TuneTimeout time.Duration
 	// ライブの見た区間を残す合計の上限（バイト）
 	TimeshiftMaxBytes int64
+	// 録画を保存用の mp4 にエンコードする作業場所。数 GB 使うので、永続化したディスクに置く
+	ArchiveDir string
+	FFprobe    string
 }
 
 func Load() (Config, error) {
@@ -39,6 +42,8 @@ func Load() (Config, error) {
 		EPGStationURL:     strings.TrimRight(env("EPGSTATION_URL", "http://127.0.0.1:8888"), "/"),
 		WorkDir:           env("TRANSCODER_WORK_DIR", "/tmp/kagami-transcoder"),
 		FFmpeg:            env("FFMPEG", "ffmpeg"),
+		FFprobe:           env("FFPROBE", "ffprobe"),
+		ArchiveDir:        env("TRANSCODER_ARCHIVE_DIR", "/tmp/kagami-archive"),
 		TSReadEx:          env("TSREADEX", "tsreadex"),
 		HWAccel:           env("TRANSCODER_HWACCEL", "vaapi"),
 		VAAPIDevice:       env("VAAPI_DEVICE", "/dev/dri/renderD128"),

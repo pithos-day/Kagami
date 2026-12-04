@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
@@ -76,9 +77,19 @@ func run(logger *slog.Logger) error {
 		}
 	}()
 
+	archives, err := archive.New(cfg.ArchiveDir, archive.Tools{FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, TSReadEx: cfg.TSReadEx},
+		cfg.EPGStationURL, logger)
+	if err != nil {
+		return err
+	}
+	defer archives.Close()
+	mux := http.NewServeMux()
+	mux.Handle("/archive/", archives.Handler())
+	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, logger))
+
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           api.NewHandler(sessions, rt.Tuners, ts, logger),
+		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)
