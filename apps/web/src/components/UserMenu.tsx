@@ -1,4 +1,4 @@
-import { Clapperboard, LogOut, Palette, Settings, Star, Trash2, UserRound } from 'lucide-react';
+import { Clapperboard, LogOut, Palette, Settings, Star, UserRound } from 'lucide-react';
 import { Link } from 'react-router';
 import { useLogout } from '../api/kagami/auth.ts';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
@@ -70,12 +70,6 @@ export const UserMenu = () => {
         {user.role === 'admin' && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link to="/recorded/trash" className={linkItem}>
-                <Trash2 />
-                {t('userMenu.trash')}
-              </Link>
-            </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link to="/settings" className={linkItem}>
                 <Settings />

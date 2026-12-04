@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { RECORDED_PAGE_SIZE, useChannels, useRecordedList } from '../../api/epgstation/queries.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import { RecordedCard } from './RecordedCard.tsx';
+import { RecordedTabs } from './RecordedTabs.tsx';
 import { StorageLimitPanel, StorageSummary } from './StorageStatus.tsx';
+import { TrashedNotice } from './TrashedNotice.tsx';
 
 export const RecordedPage = () => {
   const [input, setInput] = useState('');
@@ -18,6 +20,8 @@ export const RecordedPage = () => {
 
   return (
     <section className="page">
+      <RecordedTabs />
+      <TrashedNotice />
       <div className="page-header">
         <h1>録画 {recorded.data?.total ?? ''} 件</h1>
         <StorageSummary />

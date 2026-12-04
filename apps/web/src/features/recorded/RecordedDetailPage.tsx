@@ -21,6 +21,7 @@ import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
+import type { TrashedState } from './TrashedNotice.tsx';
 
 export const RecordedDetailPage = () => {
   const recordedId = Number(useParams().recordedId);
@@ -109,18 +110,16 @@ export const RecordedDetailPage = () => {
             className="danger"
             disabled={deleteRecorded.isPending || item.isRecording || item.isProtected}
             title={item.isProtected ? '保護を外すと削除できます' : undefined}
-            onClick={() => {
-              if (
-                window.confirm(
-                  `「${item.name}」をゴミ箱に移しますか？7 日後に録画ファイルごと削除されます。それまではゴミ箱から元に戻せます。`,
-                )
-              ) {
-                // 消した録画のページに戻れないよう、履歴を置き換えて一覧へ
-                deleteRecorded.mutate(item.id, {
-                  onSuccess: () => navigate('/recorded', { replace: true }),
-                });
-              }
-            }}
+            onClick={() =>
+              // ゴミ箱から戻せるので確認は出さない。消した録画のページに戻れないよう、履歴を置き換えて一覧へ
+              deleteRecorded.mutate(item.id, {
+                onSuccess: () =>
+                  navigate('/recorded', {
+                    replace: true,
+                    state: { trashed: { id: item.id, name: item.name } } satisfies TrashedState,
+                  }),
+              })
+            }
           >
             削除
           </button>

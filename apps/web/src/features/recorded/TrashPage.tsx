@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useChannels } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import { usePurgeTrash, useRestoreTrash, useTrash } from '../../api/kagami/trash.ts';
@@ -6,6 +6,7 @@ import { formatBytes } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { formatPurgeRemaining } from '../../lib/trash.ts';
 import { useNow } from '../../lib/useNow.ts';
+import { RecordedTabs } from './RecordedTabs.tsx';
 
 /** ゴミ箱の録画（管理者だけ）。期限が過ぎると server が録画ファイルごと削除する */
 export const TrashPage = () => {
@@ -14,6 +15,8 @@ export const TrashPage = () => {
   const purge = usePurgeTrash();
   const channels = useChannels();
   const now = useNow();
+  // 完全に削除する前に、行の中で確かめている録画
+  const [confirming, setConfirming] = useState<number>();
   const channelNames = useMemo(
     () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
     [channels.data],
@@ -24,6 +27,7 @@ export const TrashPage = () => {
 
   return (
     <section className="page">
+      <RecordedTabs />
       <div className="page-header">
         <h1>ゴミ箱 {trash.data ? `${trash.data.items.length} 件` : ''}</h1>
       </div>
@@ -52,41 +56,54 @@ export const TrashPage = () => {
                 <p className="list-title">{item.name}</p>
                 <p className="list-meta">
                   {formatRange(item.startAt, item.endAt)}
+                  {'　'}
                   {channelNames.get(item.channelId) ?? item.channelId}
                   {item.size > 0 && <>　{formatBytes(item.size)}</>}
                 </p>
                 <p className="list-meta">
                   {formatDate(item.trashedAt)} {formatTime(item.trashedAt)} に削除
+                  {'　'}
                   {formatPurgeRemaining(item.purgeAt, now)}
                 </p>
               </div>
             </div>
-            <div className="list-actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={busy}
-                onClick={() => restore.mutate(item.id)}
-              >
-                元に戻す
-              </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `「${item.name}」を完全に削除しますか？録画ファイルも削除され、元に戻せません。`,
-                    )
-                  ) {
-                    purge.mutate(item.id);
+            {confirming === item.id ? (
+              <div className="list-actions">
+                <span className="error">録画ファイルも削除され、元に戻せません</span>
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={busy}
+                  onClick={() =>
+                    purge.mutate(item.id, { onSettled: () => setConfirming(undefined) })
                   }
-                }}
-              >
-                完全に削除
-              </button>
-            </div>
+                >
+                  完全に削除する
+                </button>
+                <button type="button" disabled={busy} onClick={() => setConfirming(undefined)}>
+                  やめる
+                </button>
+              </div>
+            ) : (
+              <div className="list-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => restore.mutate(item.id)}
+                >
+                  元に戻す
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={busy}
+                  onClick={() => setConfirming(item.id)}
+                >
+                  完全に削除
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
