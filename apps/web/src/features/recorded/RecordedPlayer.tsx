@@ -9,13 +9,14 @@ import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
+import { recordingStartAt } from './recordingStart.ts';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
-type Recorded = { id: number; startAt: number };
+type Recorded = { id: number; startAt: number; endAt: number };
 
 /**
  * 録画の実況コメントの表示と、操作部のボタン。
- * 録画ファイルの先頭を番組の開始時刻とみなす（実際は数秒ずれることがある）
+ * ファイルの先頭の放送時刻は録画の長さから見積もる（数秒ずれることがある）
  */
 const useComments = (recorded: Recorded) => {
   const saved = useRecordedComments(recorded.id);
@@ -26,13 +27,19 @@ const useComments = (recorded: Recorded) => {
     label: saved.available ? saved.label : undefined,
     disabledReason: saved.available ? undefined : saved.reason,
   };
-  /** position: 録画の先頭からの再生位置（秒） */
-  const layer = (video: HTMLVideoElement, position: () => number) =>
+  /** position: 録画の先頭からの再生位置（秒）、duration: 録画ファイルの長さ（秒） */
+  const layer = (
+    video: HTMLVideoElement,
+    position: () => number,
+    duration: () => number | undefined,
+  ) =>
     enabled && saved.available ? (
       <CommentLayer
         video={video}
         comments={saved.comments}
-        wallTime={() => recorded.startAt + position() * 1000}
+        wallTime={() =>
+          recordingStartAt(recorded.startAt, recorded.endAt, duration()) + position() * 1000
+        }
       />
     ) : null;
   return { controls, layer };
@@ -45,7 +52,13 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
     <VideoFilePlayer
       src={`/api/epg/videos/${file.id}`}
       comments={comments.controls}
-      overlay={({ video }) => comments.layer(video, () => video.currentTime)}
+      overlay={({ video }) =>
+        comments.layer(
+          video,
+          () => video.currentTime,
+          () => video.duration,
+        )
+      }
     />
   ) : (
     <TsPlayer videoFileId={file.id} comments={comments} />
@@ -89,7 +102,11 @@ const TsPlayer = ({
       renderControls={(media, startPosition) => (
         <>
           {/* 変換は startPosition 秒から始まっている */}
-          {comments.layer(media.video, () => startPosition + media.video.currentTime)}
+          {comments.layer(
+            media.video,
+            () => startPosition + media.video.currentTime,
+            () => duration.data,
+          )}
           <PlayerControls
             media={media}
             timeline={{
