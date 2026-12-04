@@ -1,6 +1,7 @@
 import { Maximize, MessageSquareText, Pause, Settings, Volume2 } from 'lucide-react';
-import { useRecordedList } from '../../api/epgstation/queries.ts';
-import { thumbnailUrl } from '../../api/epgstation/urls.ts';
+// 見本の背景。Unsplash の写真（Unsplash License、https://unsplash.com/license）を縮小したもの
+// 元: https://images.unsplash.com/photo-1501785888041-af3ef285b470
+import previewImage from '../../assets/preview-landscape.jpg';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
@@ -123,12 +124,10 @@ const SAMPLES = [
 ] as const;
 
 /**
- * プレイヤーの見た目の見本。最新の録画のサムネイル（なければ放送のような色合いの背景）に、
+ * プレイヤーの見た目の見本。テレビの映像のような明るさ・色合いの風景写真に、
  * 実際のプレイヤーと同じ大きさの割合でコメントを重ねる
  */
 const CommentPreview = ({ opacity, scale }: { opacity: number; scale: number }) => {
-  const recorded = useRecordedList({ keyword: '', page: 0 });
-  const thumbnail = recorded.data?.records.find((r) => r.thumbnails?.length)?.thumbnails?.[0];
   // 実際のプレイヤーは高さを 12 行に分け、行の 0.8 倍の文字にする。幅 100cqw の 16:9 なら 1 行は 100 / 16 * 9 / 12 cqw
   const fontSize = `${(0.8 * scale * ((100 / 16) * 9)) / 12}cqw`;
   const rowHeight = `${((100 / 16) * 9) / 12}cqw`;
@@ -138,15 +137,7 @@ const CommentPreview = ({ opacity, scale }: { opacity: number; scale: number }) 
       aria-label={t('appearance.comments.preview')}
       className="relative aspect-video w-full overflow-hidden rounded-lg bg-neutral-900 [container-type:inline-size]"
     >
-      {thumbnail !== undefined ? (
-        <img
-          src={thumbnailUrl(thumbnail)}
-          alt=""
-          className="absolute inset-0 size-full object-cover"
-        />
-      ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_35%,#f2c9a0_0%,transparent_35%),radial-gradient(ellipse_at_70%_60%,#3d6fa8_0%,transparent_45%),linear-gradient(180deg,#8fb7d9_0%,#c7b08a_55%,#5a4636_100%)]" />
-      )}
+      <img src={previewImage} alt="" className="absolute inset-0 size-full object-cover" />
       <div className="absolute inset-0" style={{ opacity }}>
         {SAMPLES.map((s) => (
           <span
@@ -166,8 +157,12 @@ const CommentPreview = ({ opacity, scale }: { opacity: number; scale: number }) 
       </div>
       {/* 操作部の見本 */}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-[3%] pt-[6%] pb-[2%] text-white">
-        <div className="relative h-1 rounded-full bg-white/30">
-          <div className="absolute inset-y-0 left-0 w-2/5 rounded-full bg-primary" />
+        {/* 実際の再生バーと同じく、再生位置に丸を出す */}
+        <div className="relative flex h-3 items-center">
+          <div className="relative h-1 w-full rounded-full bg-white/30">
+            <div className="absolute inset-y-0 left-0 w-2/5 rounded-full bg-primary" />
+          </div>
+          <div className="absolute left-2/5 size-3 -translate-x-1/2 rounded-full bg-primary" />
         </div>
         <div className="mt-[1.5%] flex items-center gap-[2.5%] [&_svg]:size-[clamp(14px,3.2cqw,22px)]">
           <Pause />
