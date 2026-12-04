@@ -1,0 +1,43 @@
+/**
+ * 日本語の表示文字列。画面に出す文言はキーで t() から呼び出す。
+ * キーは「画面や機能.項目」のドット区切りにする。ほかの言語を足すときは
+ * Record<MessageKey, string> で型を付けた辞書を作ると、訳し漏れが型エラーになる。
+ * {name} の形のプレースホルダは t() の引数で置き換える。
+ */
+export const ja = {
+  // ナビゲーション
+  'nav.home': 'ホーム',
+  'nav.guide': '番組表',
+  'nav.reserves': '予約',
+  'nav.rules': 'ルール',
+  'nav.recorded': '録画',
+  'nav.users': 'ユーザー',
+
+  // ユーザーメニュー
+  'userMenu.open': 'ユーザーメニューを開く',
+  'userMenu.account': 'アカウント設定',
+  'userMenu.appearance': '外観設定',
+  'userMenu.logout': 'ログアウト',
+  'role.admin': '管理者',
+  'role.user': '一般ユーザー',
+
+  // 外観設定
+  'appearance.title': '外観設定',
+  'appearance.theme': 'テーマ',
+  'appearance.theme.description': 'このブラウザでの表示に使います。',
+  'appearance.theme.system': 'システムに合わせる',
+  'appearance.theme.light': 'ライト',
+  'appearance.theme.dark': 'ダーク',
+
+  // 実況コメント
+  'comments.show': 'コメントを流す',
+  'comments.hide': 'コメントを消す',
+  'comments.checking': 'NX-Jikkyo の番組情報を確認しています',
+  'comments.unavailable.noProgram': '番組の情報がないため、コメントを表示できません',
+  'comments.unavailable.notSimulcast':
+    'NX-Jikkyo の対応局で同じ時間に放送していない番組のため、コメントを表示できません',
+  'comments.unavailable.error': 'NX-Jikkyo の番組情報を取得できませんでした',
+  'comments.source': '{name}の実況（NX-Jikkyo）',
+} as const;
+
+export type MessageKey = keyof typeof ja;
