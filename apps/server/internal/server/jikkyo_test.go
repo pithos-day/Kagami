@@ -17,7 +17,7 @@ func TestJikkyoChannels(t *testing.T) {
 		if r.URL.Path != "/api/v1/channels" || r.Header.Get("Cookie") != "" {
 			t.Errorf("取りに行く先が違う: %s cookie=%q", r.URL.Path, r.Header.Get("Cookie"))
 		}
-		io.WriteString(w, `[{"id":"jk6","name":"TBSテレビ","program_present":{"title":"ラヴィット！","start_at":"2026-12-04T08:00:00+09:00","end_at":"2026-12-04T09:55:00+09:00","duration":6900},"program_following":null,"threads":[{"id":1,"comments":100}]}]`)
+		io.WriteString(w, `[{"id":"jk6","name":"TBSテレビ","program_present":{"title":"ラヴィット！","start_at":"2026-12-04T08:00:00+09:00","end_at":"2026-12-04T09:55:00+09:00","duration":6900},"program_following":null,"threads":[{"id":1,"status":"PAST","jikkyo_force":0,"comments":100},{"id":2,"status":"ACTIVE","jikkyo_force":42,"comments":30}]},{"id":"jk7","name":"テレビ東京","program_present":null,"program_following":null,"threads":[]}]`)
 	}))
 	defer nx.Close()
 	u, _ := url.Parse(nx.URL)
@@ -31,6 +31,9 @@ func TestJikkyoChannels(t *testing.T) {
 		body := rec.Body.String()
 		if rec.Code != 200 || !strings.Contains(body, `"program_present":{"title":"ラヴィット！"`) {
 			t.Fatalf("番組情報を返す: %d %s", rec.Code, body)
+		}
+		if !strings.Contains(body, `"force":42`) || !strings.Contains(body, `"force":null`) {
+			t.Fatalf("実況中のスレッドの勢いを返し、なければ null: %s", body)
 		}
 		if strings.Contains(body, "threads") {
 			t.Fatalf("スレッドの一覧は落とす: %s", body)

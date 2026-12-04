@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findJikkyoChannel, type JikkyoChannel, normalizeTitle } from './match.ts';
+import { findJikkyoChannel, type JikkyoChannel, normalizeTitle, onAirJikkyo } from './match.ts';
 
 const at = (hhmm: string) => Date.parse(`2026-12-04T${hhmm}:00+09:00`);
 const program = (title: string, start: string, end: string) => ({
@@ -116,5 +116,47 @@ describe('findJikkyoChannel', () => {
     expect(findJikkyoChannel(bs, channels)).toBeUndefined();
     const nhkBs = { ...gr('[再]ダークサイドミステリー', '09:00', '10:00'), channelType: 'BS' };
     expect(findJikkyoChannel(nhkBs, channels)?.id).toBe('jk101');
+  });
+});
+
+describe('onAirJikkyo', () => {
+  const watching = {
+    name: 'みんなの体操',
+    startAt: at('09:55'),
+    endAt: at('10:00'),
+    channelType: 'GR',
+  };
+  const nhk = (force: number | null | undefined): JikkyoChannel[] => [
+    {
+      id: 'jk1',
+      name: 'NHK総合',
+      program_present: program('みんなの体操', '09:55', '10:00'),
+      program_following: null,
+      force,
+    },
+  ];
+
+  it('実況の一覧がまだないときは分からないので何も返さない', () => {
+    expect(onAirJikkyo(watching, undefined)).toBeUndefined();
+  });
+
+  it('実況がない番組は無効', () => {
+    expect(onAirJikkyo({ ...watching, name: '地方の番組' }, nhk(5))).toEqual({
+      available: false,
+    });
+  });
+
+  it('実況がある番組は勢いを返し、100 以上なら目立たせる', () => {
+    expect(onAirJikkyo(watching, nhk(42))).toEqual({ available: true, force: 42, hot: false });
+    expect(onAirJikkyo(watching, nhk(100))).toEqual({ available: true, force: 100, hot: true });
+  });
+
+  it('勢いが取れないときは null', () => {
+    expect(onAirJikkyo(watching, nhk(null))).toEqual({ available: true, force: null, hot: false });
+    expect(onAirJikkyo(watching, nhk(undefined))).toEqual({
+      available: true,
+      force: null,
+      hot: false,
+    });
   });
 });

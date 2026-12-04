@@ -3,12 +3,15 @@ import { request } from '../../api/kagami/auth.ts';
 import { type MessageKey, t } from '../../i18n/index.ts';
 import { findJikkyoChannel, type JikkyoChannel, type WatchingProgram } from './match.ts';
 
-/** NX-Jikkyo の実況チャンネルといま放送中の番組（Kagami のサーバーが取り次ぐ） */
-const useJikkyoChannels = (enabled: boolean) =>
+/**
+ * NX-Jikkyo の実況チャンネルといま放送中の番組・勢い（Kagami のサーバーが取り次ぐ）。
+ * サーバーは 30 秒使い回すので、勢いもそれに合わせて取り直す
+ */
+export const useJikkyoChannels = (enabled = true) =>
   useQuery({
     queryKey: ['jikkyo', 'channels'],
     queryFn: () => request<JikkyoChannel[]>('/api/kagami/jikkyo/channels'),
-    refetchInterval: 60 * 1000,
+    refetchInterval: 30 * 1000,
     enabled,
   });
 

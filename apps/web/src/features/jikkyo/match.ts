@@ -11,6 +11,8 @@ export type JikkyoChannel = {
   name: string;
   program_present: JikkyoProgram | null;
   program_following: JikkyoProgram | null;
+  /** いまの勢い（1 分あたりのコメント数）。実況中のスレッドがなければ null */
+  force?: number | null;
 };
 
 /** 見ている番組（EPGStation の放送中の番組） */
@@ -71,3 +73,26 @@ export const findJikkyoChannel = (
       sameKind(watching.channelType, c.id) &&
       [c.program_present, c.program_following].some((p) => p && sameProgram(watching, p)),
   );
+
+/** 勢いがこれ以上なら盛り上がっている番組として目立たせる（コメント/分） */
+const HOT_FORCE = 100;
+
+/** 放送中の番組表に出す実況の状態 */
+export type OnAirJikkyo =
+  | { available: true; force: number | null; hot: boolean }
+  | { available: false };
+
+/**
+ * 放送中の番組表に出す実況の状態。実況の一覧がまだ取れていない（取れなかった）ときは
+ * 「実況なし」と区別できないので undefined を返し、何も出さない
+ */
+export const onAirJikkyo = (
+  program: WatchingProgram,
+  channels: readonly JikkyoChannel[] | undefined,
+): OnAirJikkyo | undefined => {
+  if (!channels) return undefined;
+  const channel = findJikkyoChannel(program, channels);
+  if (!channel) return { available: false };
+  const force = channel.force ?? null;
+  return { available: true, force, hot: force !== null && force >= HOT_FORCE };
+};

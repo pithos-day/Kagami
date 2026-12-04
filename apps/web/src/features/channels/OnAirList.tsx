@@ -1,8 +1,12 @@
 import { cn } from 'cn';
+import { MessageSquareOff, MessageSquareText } from 'lucide-react';
 import { Link } from 'react-router';
 import { useBroadcasting } from '../../api/epgstation/queries.ts';
+import { t } from '../../i18n/index.ts';
 import { formatTime } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
+import { type OnAirJikkyo, onAirJikkyo } from '../jikkyo/match.ts';
+import { useJikkyoChannels } from '../jikkyo/useJikkyo.ts';
 import { ChannelLogo } from './ChannelLogo.tsx';
 import { useChannelFilter } from './useChannelFilter.ts';
 
@@ -12,6 +16,7 @@ import { useChannelFilter } from './useChannelFilter.ts';
  */
 export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) => {
   const broadcasting = useBroadcasting();
+  const jikkyoChannels = useJikkyoChannels();
   const { isShown } = useChannelFilter();
   const now = useNow(30 * 1000);
 
@@ -27,6 +32,10 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
     <ul className="m-0 flex list-none flex-col gap-1 p-0">
       {items.map(({ channel, program }) => {
         const progress = (now - program.startAt) / (program.endAt - program.startAt);
+        const jikkyo = onAirJikkyo(
+          { ...program, channelType: channel.channelType },
+          jikkyoChannels.data,
+        );
         return (
           <li key={channel.id}>
             <Link
@@ -42,9 +51,12 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
                 hasLogo={channel.hasLogoData}
               />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs text-muted-foreground">
-                  {channel.name}　{formatTime(program.startAt)}〜{formatTime(program.endAt)}
-                </p>
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <p className="min-w-0 truncate">
+                    {channel.name}　{formatTime(program.startAt)}〜{formatTime(program.endAt)}
+                  </p>
+                  {jikkyo && <JikkyoBadge jikkyo={jikkyo} />}
+                </div>
                 <p className="line-clamp-2 text-sm font-semibold leading-snug">{program.name}</p>
                 {program.description && (
                   <p className="line-clamp-2 text-xs text-muted-foreground">
@@ -60,5 +72,40 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
         );
       })}
     </ul>
+  );
+};
+
+/** コメント実況の有無と、あれば勢い（1 分あたりのコメント数） */
+const JikkyoBadge = ({ jikkyo }: { jikkyo: OnAirJikkyo }) => {
+  if (!jikkyo.available) {
+    const label = t('comments.onAir.unavailable');
+    return (
+      <span
+        role="img"
+        title={label}
+        aria-label={label}
+        className="flex shrink-0 items-center opacity-60"
+      >
+        <MessageSquareOff className="size-3.5" aria-hidden />
+      </span>
+    );
+  }
+  const label =
+    jikkyo.force === null
+      ? t('comments.onAir.available')
+      : t('comments.onAir.force', { force: jikkyo.force });
+  return (
+    <span
+      role="img"
+      title={label}
+      aria-label={label}
+      className={cn(
+        'flex shrink-0 items-center gap-0.5 tabular-nums',
+        jikkyo.hot && 'font-semibold text-primary',
+      )}
+    >
+      <MessageSquareText className="size-3.5" aria-hidden />
+      {jikkyo.force !== null && <span aria-hidden>{jikkyo.force}</span>}
+    </span>
   );
 };

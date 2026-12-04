@@ -131,6 +131,9 @@ export const ja = {
     'NX-Jikkyo の対応局で同じ時間に放送していない番組のため、コメントを表示できません',
   'comments.unavailable.error': 'NX-Jikkyo の番組情報を取得できませんでした',
   'comments.source': '{name}の実況（NX-Jikkyo）',
+  'comments.onAir.available': 'コメント実況あり',
+  'comments.onAir.force': 'コメント実況あり：勢い {force} コメント/分',
+  'comments.onAir.unavailable': 'コメント実況なし',
   'comments.checking.recorded': '保存したコメントを確認しています',
   'comments.recorded.pending': '録画が終わるとコメントを保存します',
   'comments.recorded.none':

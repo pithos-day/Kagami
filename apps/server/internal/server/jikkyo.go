@@ -19,12 +19,23 @@ type jikkyoProgram struct {
 	EndAt   string `json:"end_at"`
 }
 
-// jikkyoChannel は実況チャンネルと、その局でいま放送中・次に放送する番組
+// jikkyoChannel は実況チャンネルと、その局でいま放送中・次に放送する番組、いまの勢い
 type jikkyoChannel struct {
 	ID        string         `json:"id"`
 	Name      string         `json:"name"`
 	Present   *jikkyoProgram `json:"program_present"`
 	Following *jikkyoProgram `json:"program_following"`
+	// 1 分あたりのコメント数。実況中のスレッドがなければ null
+	Force *int `json:"force"`
+}
+
+// nxJikkyoChannel は NX-Jikkyo の /api/v1/channels の 1 件。勢いは実況中のスレッドから読む
+type nxJikkyoChannel struct {
+	jikkyoChannel
+	Threads []struct {
+		Status string `json:"status"`
+		Force  *int   `json:"jikkyo_force"`
+	} `json:"threads"`
 }
 
 type jikkyoCache struct {
@@ -35,7 +46,7 @@ type jikkyoCache struct {
 
 // jikkyoChannels は NX-Jikkyo の実況チャンネルと放送中の番組を返す。
 // NX-Jikkyo の API は CORS でブラウザから読めないので、ここで取り次ぐ。
-// スレッドの一覧は大きく、画面では使わないので落とす
+// スレッドの一覧は大きいので、実況中のスレッドの勢いだけを残して落とす
 func (srv *Server) jikkyoChannels(w http.ResponseWriter, r *http.Request) {
 	channels, err := srv.fetchJikkyoChannels(r.Context())
 	if err != nil {
@@ -67,9 +78,18 @@ func (srv *Server) fetchJikkyoChannels(ctx context.Context) ([]jikkyoChannel, er
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("NX-Jikkyo が %d を返しました", res.StatusCode)
 	}
-	var channels []jikkyoChannel
-	if err := json.NewDecoder(res.Body).Decode(&channels); err != nil {
+	var raw []nxJikkyoChannel
+	if err := json.NewDecoder(res.Body).Decode(&raw); err != nil {
 		return nil, err
+	}
+	channels := make([]jikkyoChannel, len(raw))
+	for i, ch := range raw {
+		channels[i] = ch.jikkyoChannel
+		for _, th := range ch.Threads {
+			if th.Status == "ACTIVE" {
+				channels[i].Force = th.Force
+			}
+		}
 	}
 	c.at = time.Now()
 	c.channels = channels
