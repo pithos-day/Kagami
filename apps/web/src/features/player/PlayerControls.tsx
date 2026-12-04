@@ -101,6 +101,8 @@ export const PlayerControls = ({
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
+  const tapAreaRef = useRef<HTMLButtonElement>(null);
+  const lastPointer = useRef('mouse');
 
   const show = useCallback(() => {
     setVisible(true);
@@ -109,6 +111,10 @@ export const PlayerControls = ({
       if (!video.paused) setVisible(false);
     }, HIDE_MS);
   }, [video]);
+  const hide = () => {
+    clearTimeout(hideTimer.current);
+    setVisible(false);
+  };
   useEffect(() => () => clearTimeout(hideTimer.current), []);
   useEffect(() => {
     if (playback.paused) setVisible(true);
@@ -183,23 +189,62 @@ export const PlayerControls = ({
         'absolute inset-0 flex flex-col justify-end outline-none select-none',
         !visible && !menuOpen && 'cursor-none',
       )}
-      onPointerMove={show}
+      // タッチでは指が少し動いただけでも pointermove が来るので、操作部を出すのはマウスのときだけにする
+      onPointerMove={(e) => {
+        if (e.pointerType === 'mouse') show();
+      }}
+      onPointerDown={(e) => {
+        // 操作部のボタンなどに触れている間は隠さない
+        if (e.pointerType !== 'mouse' && e.target !== tapAreaRef.current) show();
+      }}
       onKeyDown={onKeyDown}
     >
-      {/* 映像の部分。マウスでは押すと再生・一時停止、タッチでは操作部を出し入れする */}
+      {/*
+       * 映像の部分。マウスでは押すと再生・一時停止する。
+       * タッチでは再生・一時停止はせず、操作部が隠れていれば出し、出ていれば隠すだけにする
+       */}
       <button
+        ref={tapAreaRef}
         type="button"
         aria-label={playback.paused ? '再生' : '一時停止'}
         className="flex-1 cursor-[inherit] border-0 bg-transparent p-0"
-        onClick={(e) => {
+        onPointerDown={(e) => {
+          // click の pointerType は Safari では入らないことがあるので、押したときに覚えておく
+          lastPointer.current = e.pointerType;
+        }}
+        onClick={() => {
+          const pointer = lastPointer.current;
+          lastPointer.current = 'mouse';
           if (menuOpen) return setMenuOpen(false);
-          const touch = (e.nativeEvent as PointerEvent).pointerType === 'touch';
-          if (touch && !visible) return show();
-          if (!touch) togglePlay();
-          show();
+          if (pointer === 'mouse') {
+            togglePlay();
+            return show();
+          }
+          if (visible) hide();
+          else show();
         }}
         onDoubleClick={goFullscreen}
       />
+
+      {/* タッチの画面では、操作部を出したときに中央へ大きな再生・一時停止ボタンを出す */}
+      <button
+        type="button"
+        aria-label={playback.paused ? '再生' : '一時停止'}
+        className={cn(
+          'absolute top-1/2 left-1/2 hidden size-16 -translate-1/2 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white transition-opacity duration-200 pointer-coarse:flex',
+          visible || menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
+        )}
+        onClick={() => {
+          togglePlay();
+          show();
+        }}
+      >
+        {playback.paused ? (
+          <Play className="size-8 translate-x-0.5 fill-current" />
+        ) : (
+          <Pause className="size-8 fill-current" />
+        )}
+      </button>
 
       <div
         className={cn(
