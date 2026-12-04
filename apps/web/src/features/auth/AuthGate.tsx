@@ -1,5 +1,16 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useAuthStatus, useLogin, useSetup } from '../../api/kagami/auth.ts';
+import { AppIcon } from '../../components/AppIcon.tsx';
+import { Button } from '../../components/ui/button.tsx';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../../components/ui/card.tsx';
+import { Input } from '../../components/ui/input.tsx';
+import { Label } from '../../components/ui/label.tsx';
 import { CurrentUserContext } from './currentUser.ts';
 
 /** ログインしていなければログイン画面（ユーザーがまだいなければ初期設定）を出す */
@@ -27,37 +38,50 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
   };
 
   return (
-    <form className="page login" onSubmit={submit}>
-      <h1>Kagami</h1>
-      {setup && (
-        <p>
-          最初の管理者を作ります。ほかの人のアカウントは、あとで管理者が「ユーザー」画面から追加します。
-        </p>
-      )}
-      <label className="field-label">
-        ユーザー名
-        <input
-          autoComplete="username"
-          value={name}
-          required
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
-      <label className="field-label">
-        パスワード{setup && '（8 文字以上）'}
-        <input
-          type="password"
-          autoComplete={setup ? 'new-password' : 'current-password'}
-          value={password}
-          required
-          minLength={setup ? 8 : undefined}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-      </label>
-      {mutation.error && <p className="error">{mutation.error.message}</p>}
-      <button type="submit" className="primary" disabled={mutation.isPending}>
-        {setup ? '管理者を作ってログイン' : 'ログイン'}
-      </button>
-    </form>
+    <main className="flex min-h-svh items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-sm">
+        <CardHeader className="items-center text-center">
+          <AppIcon className="mx-auto mb-2 size-10 text-primary" />
+          <CardTitle className="text-xl">Kagami</CardTitle>
+          <CardDescription>
+            {setup
+              ? '最初の管理者を作ります。ほかの人のアカウントは、あとで管理者が「ユーザー」画面から追加します。'
+              : 'ユーザー名とパスワードでログインしてください。'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="login-name">ユーザー名</Label>
+              <Input
+                id="login-name"
+                autoComplete="username"
+                value={name}
+                required
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="login-password">
+                パスワード{setup && <span className="text-muted-foreground">（8 文字以上）</span>}
+              </Label>
+              <Input
+                id="login-password"
+                type="password"
+                autoComplete={setup ? 'new-password' : 'current-password'}
+                value={password}
+                required
+                minLength={setup ? 8 : undefined}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {mutation.error && <p className="text-sm text-destructive">{mutation.error.message}</p>}
+            <Button type="submit" size="lg" className="w-full" disabled={mutation.isPending}>
+              {setup ? '管理者を作ってログイン' : 'ログイン'}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </main>
   );
 };
