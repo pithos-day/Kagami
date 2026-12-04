@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import { RECORDED_PAGE_SIZE, useChannels, useRecordedList } from '../../api/epgstation/queries.ts';
-import { thumbnailUrl } from '../../api/epgstation/urls.ts';
-import { formatBytes } from '../../lib/format.ts';
-import { formatRange } from '../../lib/time.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
+import { RecordedCard } from './RecordedCard.tsx';
 import { StorageLimitPanel, StorageSummary } from './StorageStatus.tsx';
 
 export const RecordedPage = () => {
@@ -46,34 +43,16 @@ export const RecordedPage = () => {
       )}
 
       <ul className="recorded-grid">
-        {recorded.data?.records.map((item) => {
-          const size = item.videoFiles?.reduce((sum, file) => sum + file.size, 0) ?? 0;
-          const thumbnail = item.thumbnails?.[0];
-          return (
-            <li key={item.id}>
-              <Link to={`/recorded/${item.id}`} className="recorded-card">
-                <div className="thumbnail">
-                  {thumbnail !== undefined && (
-                    <img src={thumbnailUrl(thumbnail)} alt="" loading="lazy" />
-                  )}
-                  <div className="thumbnail-badges">
-                    {item.isRecording && <span className="badge badge-danger">録画中</span>}
-                    {item.isEncoding && <span className="badge">エンコード中</span>}
-                    {item.isProtected && <span className="badge">保護</span>}
-                  </div>
-                </div>
-                <p className="list-meta">
-                  {formatRange(item.startAt, item.endAt)}
-                  {'　'}
-                  {item.channelId !== undefined &&
-                    (channelNames.get(item.channelId) ?? item.channelId)}
-                </p>
-                <p className="recorded-card-title">{item.name}</p>
-                {size > 0 && <p className="list-meta">{formatBytes(size)}</p>}
-              </Link>
-            </li>
-          );
-        })}
+        {recorded.data?.records.map((item) => (
+          <li key={item.id}>
+            <RecordedCard
+              item={item}
+              channelName={
+                item.channelId !== undefined ? channelNames.get(item.channelId) : undefined
+              }
+            />
+          </li>
+        ))}
       </ul>
 
       {pageCount > 1 && (

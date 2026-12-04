@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { useChannels, useRecordedList } from '../../api/epgstation/queries.ts';
-import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import { formatRange } from '../../lib/time.ts';
+import { RecordedThumbnail } from '../recorded/RecordedThumbnail.tsx';
 
 /** 新しい録画から順に並べる */
 export const RecentRecorded = () => {
@@ -20,26 +20,13 @@ export const RecentRecorded = () => {
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {recorded.data.records.map((item) => {
-        const thumbnail = item.thumbnails?.[0];
         return (
           <li key={item.id}>
             <Link
               to={`/recorded/${item.id}`}
               className="flex gap-3 rounded-lg p-2 text-inherit no-underline hover:bg-accent"
             >
-              <div className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-md bg-muted sm:w-56">
-                {thumbnail !== undefined && (
-                  <img
-                    src={thumbnailUrl(thumbnail)}
-                    alt=""
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
-                )}
-                {item.isRecording && (
-                  <span className="badge badge-danger absolute top-1 left-1">録画中</span>
-                )}
-              </div>
+              <RecordedThumbnail item={item} className="mb-0 w-40 shrink-0 sm:w-56" />
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 font-semibold leading-snug">{item.name}</p>
                 <p className="text-xs text-muted-foreground">

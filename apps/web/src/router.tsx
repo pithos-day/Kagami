@@ -6,6 +6,7 @@ import { AdminOnly } from './features/auth/AdminOnly.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
 import { HomePage } from './features/home/HomePage.tsx';
 import { LivePage } from './features/live/LivePage.tsx';
+import { RecordedCollectionPage } from './features/recorded/RecordedCollectionPage.tsx';
 import { RecordedDetailPage } from './features/recorded/RecordedDetailPage.tsx';
 import { RecordedPage } from './features/recorded/RecordedPage.tsx';
 import { ReservesPage } from './features/reserves/ReservesPage.tsx';
@@ -51,6 +52,8 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'recorded', element: <RecordedPage /> },
+      { path: 'recorded/mine', element: <RecordedCollectionPage kind="mine" /> },
+      { path: 'recorded/favorites', element: <RecordedCollectionPage kind="favorites" /> },
       { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
       {
         path: 'users',

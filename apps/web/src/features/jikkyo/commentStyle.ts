@@ -8,10 +8,17 @@ export type CommentAppearance = {
   scale: number;
   /** コメントを映像からずらす秒数（-30〜30）。正なら遅らせ、負なら早める。プレイヤーの設定で変える */
   delay: number;
+  /** 録画の再生バーの上に、コメントの勢いのグラフを出すか。外観設定で変える */
+  heatmap: boolean;
 };
 
 const STORAGE_KEY = 'kagami.commentAppearance';
-export const DEFAULT_COMMENT_APPEARANCE: CommentAppearance = { opacity: 0.7, scale: 1, delay: 0 };
+export const DEFAULT_COMMENT_APPEARANCE: CommentAppearance = {
+  opacity: 0.7,
+  scale: 1,
+  delay: 0,
+  heatmap: true,
+};
 export const COMMENT_DELAY_LIMIT = 30;
 
 const clamp = (n: unknown, min: number, max: number, fallback: number) =>
@@ -33,6 +40,8 @@ export const parseCommentAppearance = (stored: string | null): CommentAppearance
     opacity: clamp(value.opacity, 0.1, 1, DEFAULT_COMMENT_APPEARANCE.opacity),
     scale: clamp(value.scale, 0.5, 2, DEFAULT_COMMENT_APPEARANCE.scale),
     delay: clampDelay(value.delay),
+    heatmap:
+      typeof value.heatmap === 'boolean' ? value.heatmap : DEFAULT_COMMENT_APPEARANCE.heatmap,
   };
 };
 

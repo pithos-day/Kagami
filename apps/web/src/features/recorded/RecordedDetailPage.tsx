@@ -1,3 +1,5 @@
+import { cn } from 'cn';
+import { Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -7,6 +9,10 @@ import {
   useSetRecordedProtected,
 } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl, videoDownloadUrl } from '../../api/epgstation/urls.ts';
+import { useRecordedMeta, useSetFavorite } from '../../api/kagami/recorded.ts';
+import { PersonLabel } from '../../components/PersonLabel.tsx';
+import { Button } from '../../components/ui/button.tsx';
+import { t } from '../../i18n/index.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
@@ -20,6 +26,8 @@ export const RecordedDetailPage = () => {
   const setProtected = useSetRecordedProtected();
   const deleteRecorded = useDeleteRecorded();
   const isAdmin = useIsAdmin();
+  const meta = useRecordedMeta();
+  const owner = meta.data?.owners[recordedId];
   const [playingFileId, setPlayingFileId] = useState<number>();
   const channelName = useMemo(
     () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
@@ -53,6 +61,15 @@ export const RecordedDetailPage = () => {
           {item.isProtected && <span className="badge">保護</span>}
         </p>
         <h1>{item.name}</h1>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <FavoriteButton recordedId={item.id} />
+          {owner !== undefined && (
+            <span className="list-meta inline-flex items-center gap-1.5">
+              {t('recorded.reservedBy')}
+              <PersonLabel userId={owner} />
+            </span>
+          )}
+        </div>
       </header>
 
       {error && <p className="error">{error.message}</p>}
@@ -127,5 +144,29 @@ export const RecordedDetailPage = () => {
         )}
       </section>
     </article>
+  );
+};
+
+/** お気に入りの☆。押すと切り替わり、お気に入りにした人の数を出す */
+const FavoriteButton = ({ recordedId }: { recordedId: number }) => {
+  const meta = useRecordedMeta();
+  const setFavorite = useSetFavorite();
+  const on = meta.data?.myFavorites.includes(String(recordedId)) ?? false;
+  const count = meta.data?.favorites[recordedId] ?? 0;
+  const label = t(on ? 'recorded.favorite.remove' : 'recorded.favorite.add');
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      disabled={!meta.data}
+      className="rounded-full"
+      onClick={() => setFavorite.mutate({ recordedId, on: !on })}
+    >
+      <Star className={cn(on && 'fill-amber-400 text-amber-400')} />
+      <span className="tabular-nums">{count}</span>
+    </Button>
   );
 };

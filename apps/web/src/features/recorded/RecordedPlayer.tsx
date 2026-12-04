@@ -1,6 +1,9 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
+import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
+import { useCommentAppearance } from '../jikkyo/commentStyle.ts';
+import { commentHeatmap } from '../jikkyo/heatmap.ts';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useQualities } from '../player/backend.ts';
@@ -10,6 +13,7 @@ import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
 import { recordingStartAt } from './recordingStart.ts';
+import { resumePosition, useWatchProgress } from './watchProgress.ts';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
 type Recorded = { id: number; startAt: number; endAt: number };
@@ -18,9 +22,10 @@ type Recorded = { id: number; startAt: number; endAt: number };
  * 録画の実況コメントの表示と、操作部のボタン。
  * ファイルの先頭の放送時刻は録画の長さから見積もる（数秒ずれることがある）
  */
-const useComments = (recorded: Recorded) => {
+const useComments = (recorded: Recorded, durationSec: number | undefined) => {
   const saved = useRecordedComments(recorded.id);
   const [enabled, setEnabled] = useCommentsSetting();
+  const { heatmap: showHeatmap } = useCommentAppearance();
   const controls = {
     value: enabled,
     onChange: setEnabled,
@@ -42,15 +47,65 @@ const useComments = (recorded: Recorded) => {
         }
       />
     ) : null;
-  return { controls, layer };
+  /** 再生バーの上に出す勢いのグラフ。外観設定で消せる */
+  const savedComments = saved.available ? saved.comments : undefined;
+  const heatmap = useMemo(
+    () =>
+      showHeatmap && savedComments && durationSec
+        ? commentHeatmap(
+            savedComments,
+            recordingStartAt(recorded.startAt, recorded.endAt, durationSec),
+            durationSec,
+          )
+        : undefined,
+    [showHeatmap, savedComments, durationSec, recorded.startAt, recorded.endAt],
+  );
+  return { controls, layer, heatmap };
 };
 
-/** エンコード済みの mp4 はそのまま再生し、TS は HLS に変換して再生する */
+/**
+ * エンコード済みの mp4 はそのまま再生し、TS は HLS に変換して再生する。
+ * 前回どこまで見たかを覚えていて、続きから再生する
+ */
 export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: Recorded }) => {
-  const comments = useComments(recorded);
+  const meta = useRecordedMeta();
+  const duration = useVideoDuration(file.id);
+  const comments = useComments(recorded, duration.data);
+  const report = useWatchProgress(recorded.id);
+  if ((meta.isPending && !meta.error) || duration.isPending) {
+    return <div className="player player-placeholder muted">読み込み中…</div>;
+  }
+  const start = resumePosition(meta.data?.progress[recorded.id], duration.data);
   return file.type === 'encoded' ? (
+    <EncodedPlayer fileId={file.id} start={start} comments={comments} onTimeUpdate={report} />
+  ) : (
+    <TsPlayer
+      videoFileId={file.id}
+      start={start}
+      duration={duration.data}
+      comments={comments}
+      onTimeUpdate={report}
+    />
+  );
+};
+
+const EncodedPlayer = ({
+  fileId,
+  start,
+  comments,
+  onTimeUpdate,
+}: {
+  fileId: number;
+  start: number;
+  comments: ReturnType<typeof useComments>;
+  onTimeUpdate: (position: number) => void;
+}) => {
+  return (
     <VideoFilePlayer
-      src={`/api/epg/videos/${file.id}`}
+      src={`/api/epg/videos/${fileId}`}
+      start={start}
+      onTimeUpdate={onTimeUpdate}
+      heatmap={comments.heatmap}
       comments={comments.controls}
       overlay={({ video }) =>
         comments.layer(
@@ -60,8 +115,6 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
         )
       }
     />
-  ) : (
-    <TsPlayer videoFileId={file.id} comments={comments} />
   );
 };
 
@@ -72,17 +125,22 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
  */
 const TsPlayer = ({
   videoFileId,
+  start,
+  duration,
   comments,
+  onTimeUpdate,
 }: {
   videoFileId: number;
+  start: number;
+  duration: number | undefined;
   comments: ReturnType<typeof useComments>;
+  onTimeUpdate: (position: number) => void;
 }) => {
   const qualities = useQualities();
-  const duration = useVideoDuration(videoFileId);
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
-  const [position, setPosition] = useState(0);
-  const playing = useRef(0);
+  const [position, setPosition] = useState(start);
+  const playing = useRef(start);
   const [captions, setCaptions] = useCaptionsSetting();
   const playerRef = useRef<HTMLDivElement>(null);
   const [audio, setAudio] = useState<AudioTrack>('main');
@@ -98,6 +156,7 @@ const TsPlayer = ({
       ref={playerRef}
       onTimeUpdate={(t) => {
         playing.current = t;
+        onTimeUpdate(t);
       }}
       renderControls={(media, startPosition) => (
         <>
@@ -105,19 +164,20 @@ const TsPlayer = ({
           {comments.layer(
             media.video,
             () => startPosition + media.video.currentTime,
-            () => duration.data,
+            () => duration,
           )}
           <PlayerControls
             media={media}
             timeline={{
               kind: 'recorded',
-              duration: duration.data ?? 0,
+              duration: duration ?? 0,
               offset: startPosition,
               onSeek: setPosition,
             }}
             fullscreenTarget={playerRef}
             captions={{ value: captions, onChange: setCaptions }}
             comments={comments.controls}
+            heatmap={comments.heatmap}
             audio={{
               value: audio,
               onChange: (next) => {

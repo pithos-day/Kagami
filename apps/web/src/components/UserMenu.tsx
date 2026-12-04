@@ -1,4 +1,4 @@
-import { LogOut, Palette, UserRound } from 'lucide-react';
+import { Clapperboard, LogOut, Palette, Star, UserRound } from 'lucide-react';
 import { Link } from 'react-router';
 import { useLogout } from '../api/kagami/auth.ts';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
@@ -13,8 +13,10 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu.tsx';
 
+// 項目は既定より 1.15 倍くらい大きくする（押しやすく、読みやすく）
+const item = "gap-2.5 px-2 py-2 text-[0.95rem] [&_svg:not([class*='size-'])]:size-[1.15rem]";
 // リンクの項目。ブラウザの既定のリンクの色と下線を消す
-const linkItem = 'text-inherit no-underline';
+const linkItem = `${item} text-inherit no-underline`;
 
 /** 右上のアイコン。押すと GitHub のようにメニューが下に開く */
 export const UserMenu = () => {
@@ -29,16 +31,29 @@ export const UserMenu = () => {
       >
         <UserAvatar person={user} size={32} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="flex items-center gap-2 py-2 text-sm text-foreground">
-          <UserAvatar person={user} size={32} />
+      <DropdownMenuContent align="end" className="w-68 p-1.5">
+        <DropdownMenuLabel className="flex items-center gap-2.5 px-2 py-2 text-[0.95rem] text-foreground">
+          <UserAvatar person={user} size={38} />
           <span className="min-w-0">
             <span className="block truncate font-semibold">{user.displayName}</span>
-            <span className="block truncate text-xs font-normal text-muted-foreground">
+            <span className="block truncate text-sm font-normal text-muted-foreground">
               {user.name}・{t(user.role === 'admin' ? 'role.admin' : 'role.user')}
             </span>
           </span>
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/recorded/mine" className={linkItem}>
+            <Clapperboard />
+            {t('userMenu.mine')}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/recorded/favorites" className={linkItem}>
+            <Star />
+            {t('userMenu.favorites')}
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/account" className={linkItem}>
@@ -53,7 +68,11 @@ export const UserMenu = () => {
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>
+        <DropdownMenuItem
+          className={item}
+          disabled={logout.isPending}
+          onSelect={() => logout.mutate()}
+        >
           <LogOut />
           {t('userMenu.logout')}
         </DropdownMenuItem>

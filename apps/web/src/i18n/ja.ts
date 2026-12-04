@@ -28,25 +28,62 @@ export const ja = {
 
   // ユーザーメニュー
   'userMenu.open': 'ユーザーメニューを開く',
+  'userMenu.mine': 'マイ録画',
+  'userMenu.favorites': 'お気に入り',
   'userMenu.account': 'アカウント設定',
   'userMenu.appearance': '外観設定',
   'userMenu.logout': 'ログアウト',
   'role.admin': '管理者',
   'role.user': '一般ユーザー',
 
+  // 録画
+  'recorded.mine': 'マイ録画',
+  'recorded.mine.empty': '自分が予約した録画はありません。',
+  'recorded.favorites': 'お気に入り',
+  'recorded.favorites.empty': 'お気に入りにした録画はありません。録画のページの☆で追加できます。',
+  'recorded.count': '{count} 件',
+  'recorded.favorite.add': 'お気に入りに追加',
+  'recorded.favorite.remove': 'お気に入りから外す',
+  'recorded.reservedBy': '予約',
+
+  // アカウント設定
+  'account.title': 'アカウント設定',
+  'account.description': 'ほかのユーザーに見える名前とアイコン、ログインの設定です。',
+  'account.profile': 'プロフィール',
+  'account.profile.description': '予約や視聴中の表示で、ほかのユーザーにも見えます。',
+  'account.avatar': 'アイコン',
+  'account.avatar.pick': '画像を選ぶ',
+  'account.avatar.reset': '初期アイコンに戻す',
+  'account.displayName': '表示名',
+  'account.displayName.hint': '空にするとログイン名を表示します。32 文字まで。',
+  'account.save': '保存する',
+  'account.saved': '保存しました',
+  'account.password': 'パスワード',
+  'account.password.description': '変更すると、ほかの端末ではログインし直しになります。',
+  'account.password.current': '今のパスワード',
+  'account.password.new': '新しいパスワード（8 文字以上）',
+  'account.password.submit': '変更する',
+  'account.password.changed': '変更しました',
+  'account.info': 'アカウントの情報',
+  'account.loginName': 'ログイン名',
+  'account.role': '権限',
+
   // 外観設定
   'appearance.title': '外観設定',
+  'appearance.description': 'このブラウザでの表示の設定です。ほかの端末には反映されません。',
   'appearance.theme': 'テーマ',
-  'appearance.theme.description': 'このブラウザでの表示に使います。',
+  'appearance.theme.description': 'ライト・ダークを選ぶか、端末の設定に合わせます。',
   'appearance.theme.system': 'システムに合わせる',
   'appearance.theme.light': 'ライト',
   'appearance.theme.dark': 'ダーク',
   'appearance.comments': '実況コメント',
-  'appearance.comments.description':
-    'プレイヤーに流すコメントの見た目です。このブラウザでの表示に使います。',
+  'appearance.comments.description': 'プレイヤーに流すコメントの見た目です。',
   'appearance.comments.opacity': '不透明度',
   'appearance.comments.size': '文字の大きさ',
   'appearance.comments.preview': 'コメントの表示の例',
+  'appearance.comments.heatmap': '録画にコメントの勢いのグラフを出す',
+  'appearance.comments.heatmap.description':
+    'コメントのある録画で、再生バーの上に盛り上がったところを山の形で表示します。',
   'appearance.reset': '既定に戻す',
 
   // プレイヤーの設定

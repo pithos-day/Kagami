@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDuration } from './format.ts';
+import { formatBytes, formatClockDuration, formatDuration } from './format.ts';
 
 describe('formatBytes', () => {
   it('単位を選んで表示する', () => {
@@ -18,5 +18,12 @@ describe('formatDuration', () => {
     expect(formatDuration(30 * 60000)).toBe('30分');
     expect(formatDuration(60 * 60000)).toBe('1時間');
     expect(formatDuration(90 * 60000)).toBe('1時間30分');
+  });
+});
+
+describe('formatClockDuration', () => {
+  it('1 時間未満は分:秒、以上は時:分:秒', () => {
+    expect(formatClockDuration(65)).toBe('1:05');
+    expect(formatClockDuration(3723.9)).toBe('1:02:03');
   });
 });

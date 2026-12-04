@@ -63,6 +63,8 @@ type Props = {
   };
   audio?: { value: AudioTrack; onChange: (value: AudioTrack) => void };
   quality?: { names: string[]; value: string; onChange: (value: string) => void };
+  /** 再生バーの上に出す勢いのグラフ（再生バーを等分した区間ごとの 0〜1） */
+  heatmap?: readonly number[];
 };
 
 /** 操作がなければこの時間で操作部を隠す（再生中だけ） */
@@ -79,6 +81,7 @@ export const PlayerControls = ({
   comments,
   audio,
   quality,
+  heatmap,
 }: Props) => {
   const { video, hls } = media;
   const playback = usePlayback(video);
@@ -209,7 +212,7 @@ export const PlayerControls = ({
             {notice}
           </p>
         )}
-        <SeekBar video={video} hls={hls} timeline={timeline} onActivity={show} />
+        <SeekBar video={video} hls={hls} timeline={timeline} heatmap={heatmap} onActivity={show} />
         <div className="mt-1 flex items-center gap-1">
           <IconButton label={playback.paused ? '再生' : '一時停止'} onClick={togglePlay}>
             {playback.paused ? <Play className="size-5" /> : <Pause className="size-5" />}
@@ -425,7 +428,8 @@ const useBar = (
     return {
       position,
       played: position,
-      ranges: [{ from: offset / duration, to: clamp01((offset + seekableEnd(video)) / duration) }],
+      // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、全体を再生できる範囲にする
+      ranges: [{ from: 0, to: 1 }],
       limit: 1,
       seek: (r) => seekRecorded(video, timeline, r * duration),
       label: (r) => formatDuration(r * duration),
@@ -457,11 +461,13 @@ const SeekBar = ({
   video,
   hls,
   timeline,
+  heatmap,
   onActivity,
 }: {
   video: HTMLVideoElement;
   hls: Media['hls'];
   timeline: Timeline;
+  heatmap?: readonly number[];
   onActivity: () => void;
 }) => {
   const bar = useBar(video, hls, timeline);
@@ -515,6 +521,7 @@ const SeekBar = ({
       }}
       onPointerLeave={() => setHover(undefined)}
     >
+      {heatmap && <Heatmap values={heatmap} />}
       <div className="relative h-1 w-full rounded-full bg-white/20 transition-[height] group-hover:h-1.5">
         {/* まだ放送していない部分 */}
         <div
@@ -783,6 +790,24 @@ const MenuItem = ({
     {selected && <span aria-hidden>✓</span>}
   </button>
 );
+
+/** YouTube の「よく再生されている部分」のような山のグラフ。再生バーのすぐ上に重ねる */
+const Heatmap = ({ values }: { values: readonly number[] }) => {
+  const n = values.length;
+  // 0〜1000 × 0〜100 の座標で、区間の真ん中を通る折れ線の下を塗る
+  const points = values.map((v, i) => `${((i + 0.5) / n) * 1000},${100 - v * 90}`);
+  const d = `M0,100 L0,${100 - values[0] * 90} L${points.join(' L')} L1000,${100 - values[n - 1] * 90} L1000,100 Z`;
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 1000 100"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-x-0 bottom-2.5 h-8 w-full"
+    >
+      <path d={d} className="fill-white/25" />
+    </svg>
+  );
+};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 

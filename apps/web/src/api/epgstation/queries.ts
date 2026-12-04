@@ -281,12 +281,30 @@ export const useRecordedList = ({ keyword, page }: { keyword: string; page: numb
 export const useRecorded = (recordedId: number) =>
   useQuery({
     queryKey: [...queryKeys.recorded, recordedId],
-    queryFn: async () =>
-      unwrap(
-        await epg.GET('/recorded/{recordedId}', {
-          params: { path: { recordedId }, query: { isHalfWidth: true } },
-        }),
-      ),
+    queryFn: () => fetchRecorded(recordedId),
+  });
+
+const fetchRecorded = async (recordedId: number) =>
+  unwrap(
+    await epg.GET('/recorded/{recordedId}', {
+      params: { path: { recordedId }, query: { isHalfWidth: true } },
+    }),
+  );
+
+/** ID を指定した録画（マイ録画・お気に入り）。消えた録画は除き、新しい順に並べる */
+export const useRecordedByIds = (ids: number[] | undefined) =>
+  useQueries({
+    queries: (ids ?? []).map((recordedId) => ({
+      queryKey: [...queryKeys.recorded, recordedId],
+      queryFn: () => fetchRecorded(recordedId),
+      retry: false,
+    })),
+    combine: (results) => ({
+      isPending: ids === undefined || results.some((r) => r.isPending),
+      records: results
+        .flatMap((r) => (r.data ? [r.data] : []))
+        .sort((a, b) => b.startAt - a.startAt),
+    }),
   });
 
 export const useStorages = () =>
