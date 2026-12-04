@@ -41,11 +41,11 @@ import {
   type LiveProgram,
   type LiveRecording,
   type LiveSeek,
+  liveBarRange,
   programAt,
   programBoundaries,
   type Range,
   resolveLiveSeek,
-  TIMESHIFT_SPAN_MS,
   type Timed,
   wallTimeAt,
 } from './timeline.ts';
@@ -53,7 +53,8 @@ import { useFragments } from './useFragments.ts';
 
 /**
  * 再生バーの時間軸。
- * - live: いまから TIMESHIFT_SPAN_MS 前まで（放送時刻）。見た区間だけ巻き戻せ、番組の切れ目に印を付ける。
+ * - live: 放送中の番組の開始〜終わり（放送時刻）。見た区間だけ巻き戻せる。番組の開始より前にも戻れるなら
+ *   （3 時間前まで）バーを左へ伸ばし、番組の切れ目に印を付けて、そこはマイナスの時間で出す。
  *   録画中なら recording を渡し、見ていない区間も録画から再生できる（録画から再生しているときは recording.offset がある）
  * - recorded: 録画の先頭からの秒。変換は offset 秒から始まっているので、変換済みより先は onSeek で変換し直す
  * - file: video の長さそのまま（エンコード済みの mp4）
@@ -61,7 +62,9 @@ import { useFragments } from './useFragments.ts';
 export type Timeline =
   | {
       kind: 'live';
-      /** 巻き戻せる範囲の番組（切れ目の印と、時刻の横に出す番組名に使う） */
+      programStart?: number;
+      programEnd?: number;
+      /** 番組の開始より前の番組（切れ目の印と、時刻の横に出す番組名に使う） */
       programs?: readonly LiveProgram[];
       recording?: LiveRecording & {
         /** 録画の position 秒から再生する */
@@ -566,31 +569,42 @@ const useBar = (
 
   if (timeline.kind === 'live') {
     if (!hls) return undefined;
-    const end = Date.now();
-    const start = end - TIMESHIFT_SPAN_MS;
-    const span = TIMESHIFT_SPAN_MS;
-    const ratio = (wall: number) => clamp01((wall - start) / span);
+    const { programStart, programEnd, recording } = timeline;
     const programs = timeline.programs ?? [];
     const now = liveWallTime(video, fragments, timeline);
-    const { recording } = timeline;
     // 録画から再生しているときは、受信した区間ではなく録画の全体から選ぶ
     const received: Range[] = recording?.offset !== undefined ? [] : availableRanges(fragments);
     const available = recording
       ? [...received, { from: recording.from, to: Date.now() }]
       : received;
+    const range = liveBarRange({
+      programStart,
+      programEnd,
+      earliest: available.length > 0 ? Math.min(...available.map((r) => r.from)) : undefined,
+      now: Date.now(),
+    });
+    const start = range.from;
+    const span = range.to - range.from;
+    const ratio = (wall: number) => clamp01((wall - start) / span);
     const ranges = available.map((r) => ({ from: ratio(r.from), to: ratio(r.to) }));
     const position = now !== undefined ? ratio(now) : 1;
     return {
       position,
       played: position,
       ranges,
-      limit: 1,
-      marks: programBoundaries(programs, start, end).map(ratio),
+      limit: ratio(Date.now()),
+      // 伸ばした部分の番組の切れ目と、放送中の番組の開始
+      marks: programBoundaries(programs, start, range.to)
+        .filter((at) => programStart === undefined || at <= programStart)
+        .map(ratio),
       seek: (r) => seekLive(video, fragments, timeline, start + r * span),
       label: (r) => {
         const wall = start + r * span;
+        // 放送中の番組の中はいままで通りの時刻。それより前は番組の開始からさかのぼった時間と、そのときの番組名
+        if (programStart === undefined || wall >= programStart) return formatClock(wall);
+        const before = `-${formatDuration((programStart - wall) / 1000)}`;
         const name = programAt(programs, wall)?.name;
-        return name ? `${formatClock(wall)} ${truncate(name, 24)}` : formatClock(wall);
+        return name ? `${before} ${truncate(name, 24)}` : before;
       },
     };
   }

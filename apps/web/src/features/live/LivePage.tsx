@@ -125,6 +125,8 @@ export const LivePage = () => {
                     media={media}
                     timeline={{
                       kind: 'live',
+                      programStart: program?.startAt,
+                      programEnd: program?.endAt,
                       programs: recent.data,
                       recording: rewind && {
                         from: rewind.from,

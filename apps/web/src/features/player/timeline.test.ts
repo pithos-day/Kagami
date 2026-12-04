@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   availableRanges,
+  liveBarRange,
   mediaTimeAt,
   programAt,
   programBoundaries,
@@ -114,5 +115,32 @@ describe('programAt / programBoundaries', () => {
   it('範囲の中の切れ目だけを時刻順に返す', () => {
     expect(programBoundaries(programs, T - 60_000, T + 3_600_000)).toEqual([T, T + 1_800_000]);
     expect(programBoundaries(programs, T, T + 3_600_000)).toEqual([T + 1_800_000]);
+  });
+});
+
+describe('liveBarRange', () => {
+  // 番組は 8:00〜8:30、いまは 8:10
+  const base = { programStart: T, programEnd: T + 1_800_000, now: T + 600_000 };
+
+  it('番組の開始より前に戻れなければ、番組の開始〜終わり', () => {
+    expect(liveBarRange(base)).toEqual({ from: T, to: T + 1_800_000 });
+    expect(liveBarRange({ ...base, earliest: T + 60_000 })).toEqual({ from: T, to: T + 1_800_000 });
+  });
+
+  it('番組の開始より前に戻れるなら、その分だけ左へ伸ばす', () => {
+    expect(liveBarRange({ ...base, earliest: T - 3_600_000 })).toEqual({
+      from: T - 3_600_000,
+      to: T + 1_800_000,
+    });
+  });
+
+  it('伸ばすのは 3 時間前まで', () => {
+    expect(liveBarRange({ ...base, earliest: T - 5 * 3_600_000 }).from).toBe(
+      T + 600_000 - 3 * 3_600_000,
+    );
+  });
+
+  it('番組が分からなければ、いまから 3 時間前まで', () => {
+    expect(liveBarRange({ now: T })).toEqual({ from: T - 3 * 3_600_000, to: T });
   });
 });
