@@ -11,7 +11,6 @@ export const ja = {
   'nav.reserves': '予約',
   'nav.rules': 'ルール',
   'nav.recorded': '録画',
-  'nav.users': 'ユーザー',
 
   // フッター・このアプリについて
   'footer.version': 'v{version}',
@@ -32,6 +31,7 @@ export const ja = {
   'userMenu.favorites': 'お気に入り',
   'userMenu.account': 'アカウント設定',
   'userMenu.appearance': '外観設定',
+  'userMenu.appSettings': 'アプリの設定',
   'userMenu.logout': 'ログアウト',
   'role.admin': '管理者',
   'role.user': '一般ユーザー',
@@ -67,6 +67,36 @@ export const ja = {
   'account.info': 'アカウントの情報',
   'account.loginName': 'ログイン名',
   'account.role': '権限',
+
+  // アプリの設定（管理者だけ）
+  'appSettings.title': 'アプリの設定',
+  'appSettings.description': 'すべてのユーザーに効く設定です。管理者だけが変えられます。',
+  'appSettings.save': '保存する',
+  'appSettings.saved': '保存しました',
+  'appSettings.storage': '録画の容量',
+  'appSettings.storage.description':
+    '同じサーバーのほかのサービスの場所を残すために、録画の合計に上限を付けます。',
+  'appSettings.storage.limit': '上限（GB）',
+  'appSettings.storage.limit.hint': '0 で上限なし',
+  'appSettings.storage.action': '上限を超えたとき',
+  'appSettings.storage.action.block': '新しい録画を止める',
+  'appSettings.storage.action.remove': '古い録画から消す',
+  'appSettings.storage.action.warn': '表示だけ',
+  'appSettings.storage.invalid': '0 以上の数を入れてください',
+  'appSettings.users': 'ユーザー',
+  'appSettings.users.count': 'ユーザー {count} 人',
+  'appSettings.users.description': '権限の変更、パスワードの再設定、削除ができます。',
+  'appSettings.users.lastAdmin': 'ただ 1 人の管理者なので、一般に変えたり削除したりできません',
+  'appSettings.newUser': 'ユーザーを追加',
+  'appSettings.newUser.description':
+    '追加したら、ログイン名と最初のパスワードを本人に伝えてください。',
+  'appSettings.newUser.name': 'ログイン名',
+  'appSettings.newUser.password': '最初のパスワード',
+  'appSettings.newUser.password.hint': '8 文字以上。ログインしたあと本人に変えてもらいます。',
+  'appSettings.newUser.role': '権限',
+  'appSettings.newUser.role.user': '一般（予約と視聴）',
+  'appSettings.newUser.role.admin': '管理者（削除・ルール・アプリの設定も）',
+  'appSettings.newUser.submit': '追加する',
 
   // 外観設定
   'appearance.title': '外観設定',

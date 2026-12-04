@@ -1,21 +1,9 @@
-import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useStorages } from '../../api/epgstation/queries.ts';
-import {
-  type StorageAction,
-  useStorageStatus,
-  useUpdateStorageLimit,
-} from '../../api/kagami/auth.ts';
+import { type StorageAction, useStorageStatus } from '../../api/kagami/auth.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { formatDate, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
-
-const GB = 1000 ** 3;
-
-const ACTION_LABEL: Record<StorageAction, string> = {
-  block: '新しい録画を止める',
-  remove: '古い録画から消す',
-  warn: '表示だけ',
-};
 
 const OVER_MESSAGE: Record<StorageAction, string> = {
   block:
@@ -60,7 +48,7 @@ export const StorageSummary = () => {
   );
 };
 
-/** 上限を超えたときの警告、上限の設定（管理者）、上限のために止めた予約・消した録画 */
+/** 上限を超えたときの警告と、上限のために止めた予約・消した録画。上限はアプリの設定で変える */
 export const StorageLimitPanel = () => {
   const status = useStorageStatus();
   const isAdmin = useIsAdmin();
@@ -69,79 +57,35 @@ export const StorageLimitPanel = () => {
 
   return (
     <div className="flex flex-col gap-2">
-      {over && <p className="error">{OVER_MESSAGE[limit.action]}</p>}
-      {(isAdmin || events.length > 0) && (
+      {over && (
+        <p className="error">
+          {OVER_MESSAGE[limit.action]}
+          {isAdmin && (
+            <>
+              {' '}
+              <Link to="/settings">上限を変える</Link>
+            </>
+          )}
+        </p>
+      )}
+      {events.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">
-            録画の容量の上限{events.length > 0 && `（上限のために止めた記録 ${events.length} 件）`}
+            録画の容量の上限のために止めた記録 {events.length} 件
           </summary>
-          <div className="mt-2 flex flex-col gap-3">
-            {isAdmin && <LimitForm bytes={limit.bytes} action={limit.action} />}
-            {events.length > 0 && (
-              <ul className="m-0 list-none p-0 text-sm">
-                {events.slice(0, 10).map((e) => (
-                  <li key={`${e.at}:${e.name}`}>
-                    <span className="text-muted-foreground">
-                      {formatDate(e.at)} {formatTime(e.at)}　{EVENT_LABEL[e.kind]}
-                    </span>
-                    {'　'}
-                    {e.name}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <ul className="mt-2 mb-0 list-none p-0 text-sm">
+            {events.slice(0, 10).map((e) => (
+              <li key={`${e.at}:${e.name}`}>
+                <span className="text-muted-foreground">
+                  {formatDate(e.at)} {formatTime(e.at)}　{EVENT_LABEL[e.kind]}
+                </span>
+                {'　'}
+                {e.name}
+              </li>
+            ))}
+          </ul>
         </details>
       )}
     </div>
-  );
-};
-
-const LimitForm = ({ bytes, action }: { bytes: number; action: StorageAction }) => {
-  const update = useUpdateStorageLimit();
-  const [gb, setGb] = useState(String(bytes / GB));
-  const [selected, setSelected] = useState(action);
-  useEffect(() => {
-    setGb(String(bytes / GB));
-    setSelected(action);
-  }, [bytes, action]);
-  const value = Number(gb);
-  const invalid = gb.trim() === '' || !Number.isFinite(value) || value < 0;
-
-  return (
-    <form
-      className="inline-fields"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!invalid) update.mutate({ bytes: Math.round(value * GB), action: selected });
-      }}
-    >
-      <label>
-        上限（GB、0 で上限なし）
-        <input
-          type="number"
-          min={0}
-          step="any"
-          value={gb}
-          onChange={(e) => setGb(e.target.value)}
-          className="w-28"
-        />
-      </label>
-      <label>
-        超えたとき
-        <select value={selected} onChange={(e) => setSelected(e.target.value as StorageAction)}>
-          {Object.entries(ACTION_LABEL).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="submit" className="primary" disabled={invalid || update.isPending}>
-        保存
-      </button>
-      {invalid && <span className="error">0 以上の数を入れてください</span>}
-      {update.error && <span className="error">{update.error.message}</span>}
-    </form>
   );
 };

@@ -48,7 +48,6 @@ const AppShell = () => {
           <NavLink to="/reserves">{t('nav.reserves')}</NavLink>
           {isAdmin && <NavLink to="/rules">{t('nav.rules')}</NavLink>}
           <NavLink to="/recorded">{t('nav.recorded')}</NavLink>
-          {isAdmin && <NavLink to="/users">{t('nav.users')}</NavLink>}
         </nav>
         <UserMenu />
       </header>
