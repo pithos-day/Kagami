@@ -1,11 +1,12 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { useCurrentUser } from '../features/auth/currentUser.ts';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
-import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
+import { concealHeader, useHeaderRevealed } from '../lib/headerReveal.ts';
+import { useHideOnScroll, useNarrow } from '../lib/useHideOnScroll.ts';
 import { AppFooter } from './AppFooter.tsx';
 import { BrandIcon } from './BrandIcon.tsx';
 import { UserMenu } from './UserMenu.tsx';
@@ -25,10 +26,19 @@ const AppShell = () => {
   const watching = pathname.startsWith('/live/');
   const branding = useBranding();
   const mainRef = useRef<HTMLElement>(null);
-  // スマホでは下にスクロールしたらヘッダーを隠し、上に戻したら出す
-  const headerHidden = useHideOnScroll(mainRef);
   // 番組表は画面の高さいっぱいに使い、中でスクロールするのでフッターを付けない
   const footer = pathname !== '/guide';
+  // スマホでは下にスクロールしたらヘッダーを隠し、上に戻したら出す。
+  // 番組表は中身の高さが画面に合わせて決まっていて、隠すと上に空きができるので隠さない
+  const hiddenByScroll = useHideOnScroll(mainRef) && footer;
+  // 視聴画面では、プレイヤーを下にスワイプしたときだけ出す（スマホの幅のときだけ効く。CSS で切り替える）
+  const revealed = useHeaderRevealed();
+  const narrow = useNarrow();
+  const headerHidden = watching && narrow ? !revealed : hiddenByScroll;
+  // 視聴画面を離れたら、次に開いたときはまた隠しておく
+  useEffect(() => {
+    if (!watching) concealHeader();
+  }, [watching]);
 
   return (
     <div className="app">
@@ -50,7 +60,7 @@ const AppShell = () => {
         </nav>
         <UserMenu />
       </header>
-      <main className="app-main" ref={mainRef}>
+      <main className="app-main" ref={mainRef} data-watching={watching || undefined}>
         <div className="app-content">
           <Outlet />
         </div>

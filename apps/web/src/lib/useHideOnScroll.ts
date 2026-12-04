@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from 'react';
+import { type RefObject, useEffect, useState, useSyncExternalStore } from 'react';
 
 /** これより狭い画面（スマホ）だけヘッダーを隠す */
 const NARROW_QUERY = '(max-width: 40rem)';
@@ -58,3 +58,15 @@ export const useHideOnScroll = (scroller: RefObject<HTMLElement | null>) => {
 
   return hidden;
 };
+
+/** スマホの幅のとき true */
+export const useNarrow = () =>
+  useSyncExternalStore(
+    (l) => {
+      const q = matchMedia(NARROW_QUERY);
+      q.addEventListener('change', l);
+      return () => q.removeEventListener('change', l);
+    },
+    () => matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
