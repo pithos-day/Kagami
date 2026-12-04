@@ -189,9 +189,23 @@
     }
 
     /*
-     * 視聴画面はヘッダーを隠さず、プレイヤーをヘッダーのすぐ下に固定する。
-     * sticky の位置は .app-main の padding（ヘッダーの高さ）の内側から数える
+     * 視聴画面は、ヘッダーも中身と一緒にスクロールして画面の外へ流し、プレイヤーだけを画面の上に固定する。
+     * ヘッダーを流すため、.app-main ではなく .app 全体をスクロールさせる
      */
+    .app[data-watching] {
+      overflow-y: auto;
+    }
+
+    .app[data-watching] .app-header {
+      position: relative;
+    }
+
+    .app[data-watching] .app-main {
+      flex: 1 0 auto;
+      overflow: visible;
+      padding-top: 0;
+    }
+
     .live-player {
       position: sticky;
       top: 0;

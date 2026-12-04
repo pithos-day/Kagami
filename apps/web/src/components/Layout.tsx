@@ -29,11 +29,11 @@ const AppShell = () => {
   const footer = pathname !== '/guide';
   // スマホでは下にスクロールしたらヘッダーを隠し、上に戻したら出す。
   // 番組表は中身の高さが画面に合わせて決まっていて、隠すと上に空きができるので隠さない。
-  // 視聴画面はヘッダーを固定し、その下にプレイヤーを固定する
+  // 視聴画面はヘッダーを中身と一緒に流し、プレイヤーだけを固定する（CSS で切り替える）
   const headerHidden = useHideOnScroll(mainRef) && footer && !watching;
 
   return (
-    <div className="app">
+    <div className="app" data-watching={watching || undefined}>
       <header className="app-header" data-hidden={headerHidden || undefined}>
         <span className="app-title flex min-w-0 shrink-0 items-center gap-2">
           <BrandIcon className="size-6 shrink-0" />
