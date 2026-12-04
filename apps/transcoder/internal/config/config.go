@@ -30,6 +30,8 @@ type Config struct {
 	TuneTimeout time.Duration
 	// ライブの見た区間を残す合計の上限（バイト）
 	TimeshiftMaxBytes int64
+	// ライブの見た区間を残す長さ
+	TimeshiftKeep time.Duration
 	// 録画を保存用の mp4 にエンコードする作業場所。数 GB 使うので、永続化したディスクに置く
 	ArchiveDir string
 	FFprobe    string
@@ -51,11 +53,16 @@ func Load() (Config, error) {
 		SessionTimeout:    30 * time.Second,
 		TuneTimeout:       15 * time.Second,
 	}
-	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "20"), 64)
+	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "40"), 64)
 	if err != nil || gb < 0 {
 		return c, fmt.Errorf("TIMESHIFT_MAX_GB は 0 以上の数: %q", os.Getenv("TIMESHIFT_MAX_GB"))
 	}
 	c.TimeshiftMaxBytes = int64(gb * 1e9)
+	hours, err := strconv.ParseFloat(env("TIMESHIFT_KEEP_HOURS", "3"), 64)
+	if err != nil || hours <= 0 {
+		return c, fmt.Errorf("TIMESHIFT_KEEP_HOURS は 0 より大きい数: %q", os.Getenv("TIMESHIFT_KEEP_HOURS"))
+	}
+	c.TimeshiftKeep = time.Duration(hours * float64(time.Hour))
 	if c.HWAccel != "vaapi" && c.HWAccel != "software" {
 		return c, fmt.Errorf("TRANSCODER_HWACCEL は vaapi か software: %q", c.HWAccel)
 	}

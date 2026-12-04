@@ -178,7 +178,7 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.ready)
 	if src.Kind == Live && rt.Timeshift != nil {
 		key, _ := src.ShareKey(q.Name)
-		go rt.Timeshift.Ingest(ctx, key, src.ChannelID, p.dir)
+		go rt.Timeshift.Ingest(ctx, key, p.dir)
 	}
 
 	err = cmd.Wait()
@@ -349,63 +349,4 @@ func (rt Runtime) TunersBusy(logger *slog.Logger) bool {
 		return true
 	}
 	return t.Free == 0
-}
-
-type broadcastCache struct {
-	mu     sync.Mutex
-	at     time.Time
-	starts map[int64]time.Time
-}
-
-var programs broadcastCache
-
-// ProgramStart は EPGStation に聞いた、チャンネルで放送中の番組の開始時刻。1 分間は使い回す
-func (rt Runtime) ProgramStart(ctx context.Context, channelID int64) (time.Time, bool) {
-	programs.mu.Lock()
-	defer programs.mu.Unlock()
-	if time.Since(programs.at) > time.Minute {
-		starts, err := rt.broadcasting(ctx)
-		if err != nil {
-			rt.Logger.Warn("放送中の番組を取得できません", "err", err)
-		} else {
-			programs.at, programs.starts = time.Now(), starts
-		}
-	}
-	start, ok := programs.starts[channelID]
-	return start, ok
-}
-
-func (rt Runtime) broadcasting(ctx context.Context) (map[int64]time.Time, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.EPGStationURL+"/api/schedules/broadcasting?isHalfWidth=true", nil)
-	if err != nil {
-		return nil, err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("EPGStation: %s", res.Status)
-	}
-	var schedules []struct {
-		Channel struct {
-			ID int64 `json:"id"`
-		} `json:"channel"`
-		Programs []struct {
-			StartAt int64 `json:"startAt"`
-		} `json:"programs"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&schedules); err != nil {
-		return nil, err
-	}
-	starts := map[int64]time.Time{}
-	for _, s := range schedules {
-		if len(s.Programs) > 0 {
-			starts[s.Channel.ID] = time.UnixMilli(s.Programs[0].StartAt)
-		}
-	}
-	return starts, nil
 }

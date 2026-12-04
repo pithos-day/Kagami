@@ -40,11 +40,9 @@ func (f *fakeFFmpeg) write(count int) {
 	}
 }
 
-func newStore(t *testing.T, programStart time.Time) *Store {
+func newStore(t *testing.T) *Store {
 	t.Helper()
-	st, err := New(filepath.Join(t.TempDir(), "ts"), 0, func(context.Context, int64) (time.Time, bool) {
-		return programStart, !programStart.IsZero()
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	st, err := New(filepath.Join(t.TempDir(), "ts"), 0, 3*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +55,7 @@ func ingest(t *testing.T, st *Store, dir string, want int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		st.Ingest(ctx, "live:1:720p:main", 1, dir)
+		st.Ingest(ctx, "live:1:720p:main", dir)
 		close(done)
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -82,7 +80,7 @@ func ingest(t *testing.T, st *Store, dir string, want int) {
 
 func TestPlaylistKeepsWatchedRangesWithGaps(t *testing.T) {
 	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.FixedZone("JST", 9*3600))
-	st := newStore(t, time.Time{})
+	st := newStore(t)
 	st.now = func() time.Time { return base.Add(10 * time.Minute) }
 
 	// 1 回目の視聴で 3 本、間を空けて 2 回目の視聴で 2 本
@@ -93,7 +91,7 @@ func TestPlaylistKeepsWatchedRangesWithGaps(t *testing.T) {
 	second.write(2)
 	ingest(t, st, second.dir, 5)
 
-	b, ok := st.Playlist("live:1:720p:main")
+	b, ok := st.Playlist("live:1:720p:main", false)
 	if !ok {
 		t.Fatal("プレイリストがない")
 	}
@@ -122,45 +120,74 @@ func TestPlaylistKeepsWatchedRangesWithGaps(t *testing.T) {
 	}
 }
 
-func TestPruneKeepsCurrentProgram(t *testing.T) {
+func TestPruneKeepsRecentHours(t *testing.T) {
 	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
-	// 番組は 8:00 開始。今は 9:00 なので、8:00 より前だけ消す
-	st := newStore(t, base)
-	st.now = func() time.Time { return base.Add(time.Hour) }
+	// 今は 11:00 なので、3 時間前の 8:00 より前だけ消す
+	st := newStore(t)
+	st.now = func() time.Time { return base.Add(3 * time.Hour) }
 
 	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base.Add(-4 * time.Second)}
 	f.write(4) // 7:59:56, 7:59:58, 8:00:00, 8:00:02
 	ingest(t, st, f.dir, 4)
 	st.Prune(context.Background())
 
-	b, _ := st.Playlist("live:1:720p:main")
+	b, _ := st.Playlist("live:1:720p:main", false)
 	got := string(b)
 	if !strings.Contains(got, "#EXT-X-MEDIA-SEQUENCE:2\n") || strings.Contains(got, "\n1.ts") {
-		t.Fatalf("番組の開始より前を消す:\n%s", got)
+		t.Fatalf("3 時間より前を消す:\n%s", got)
 	}
 	if _, ok := st.SegmentPath("live:1:720p:main", "1.ts"); ok {
 		t.Fatal("消したセグメントは返さない")
 	}
 
-	// 番組が分からなくても直近 30 分は残す。それより古ければ全部消え、アーカイブも消える
-	st.programStart = func(context.Context, int64) (time.Time, bool) { return time.Time{}, false }
-	st.now = func() time.Time { return base.Add(31 * time.Minute) }
+	// 全部古くなれば、アーカイブも消える
+	st.now = func() time.Time { return base.Add(4 * time.Hour) }
 	st.Prune(context.Background())
-	if _, ok := st.Playlist("live:1:720p:main"); ok {
+	if _, ok := st.Playlist("live:1:720p:main", false); ok {
 		t.Fatal("古いものは消える")
 	}
 }
 
 func TestPruneByTotalSize(t *testing.T) {
 	base := time.Now()
-	st := newStore(t, time.Time{})
+	st := newStore(t)
 	st.maxBytes = 250 // セグメントは 100 バイト
 	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base}
 	f.write(4)
 	ingest(t, st, f.dir, 4)
 	st.Prune(context.Background())
-	b, _ := st.Playlist("live:1:720p:main")
+	b, _ := st.Playlist("live:1:720p:main", false)
 	if !strings.Contains(string(b), "#EXT-X-MEDIA-SEQUENCE:2\n") {
 		t.Fatalf("合計の上限に収まるまで古いものから消す:\n%s", b)
+	}
+}
+
+func TestPlaylistDeltaSkipsOldSegments(t *testing.T) {
+	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
+	st := newStore(t)
+	st.now = func() time.Time { return base.Add(5 * time.Minute) }
+	// 2 秒のセグメントを 60 本（2 分）。8:01:00 より前に終わる 29 本を省く
+	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base}
+	f.write(60)
+	ingest(t, st, f.dir, 60)
+
+	full, _ := st.Playlist("live:1:720p:main", false)
+	if !strings.Contains(string(full), "#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=60.0\n") || strings.Contains(string(full), "EXT-X-SKIP:") {
+		t.Fatalf("全体のプレイリストは省けることを知らせるだけ:\n%s", full)
+	}
+	b, _ := st.Playlist("live:1:720p:main", true)
+	got := string(b)
+	for _, want := range []string{
+		"#EXT-X-VERSION:9\n",
+		"#EXT-X-MEDIA-SEQUENCE:0\n",
+		"#EXT-X-SKIP:SKIPPED-SEGMENTS=29\n#EXT-X-PROGRAM-DATE-TIME:2026-12-04T08:00:58.000Z\n#EXTINF:2.000,\n29.ts\n",
+		"\n59.ts\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q が含まれない:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\n28.ts\n") {
+		t.Fatalf("省いたセグメントは書かない:\n%s", got)
 	}
 }

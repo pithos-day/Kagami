@@ -1,8 +1,8 @@
 // Package timeshift はライブの変換で作った HLS セグメントを残し、見た区間を巻き戻せるようにする。
 //
-// 変換（ffmpeg）が書いたセグメントをチャンネル・画質・音声ごとのアーカイブに移し、
-// 放送中の番組の開始時刻より古いもの（少なくとも直近 minKeep は残す）を消す。
-// 変換が途切れた区間はプレイリストに EXT-X-DISCONTINUITY を入れ、各セグメントに放送時刻（PROGRAM-DATE-TIME）を付ける
+// 変換（ffmpeg）が書いたセグメントをチャンネル・画質・音声ごとのアーカイブに移し、直近 keep（3 時間など）より古いものを消す。
+// 変換が途切れた区間はプレイリストに EXT-X-DISCONTINUITY を入れ、各セグメントに放送時刻（PROGRAM-DATE-TIME）を付ける。
+// 3 時間分のプレイリストは数千行になるので、ライブで読み直すときは古い部分を省いた差分（EXT-X-SKIP）を返せるようにする
 package timeshift
 
 import (
@@ -21,9 +21,9 @@ import (
 )
 
 const (
-	// 番組の開始時刻が分からなくても、直近これだけは残す
-	minKeep      = 30 * time.Minute
 	pollInterval = 500 * time.Millisecond
+	// 差分のプレイリストで省いてよい範囲（最後からこれより前のセグメント）。HLS の決まりでセグメント長の 6 倍以上にする
+	canSkipUntil = 60 * time.Second
 )
 
 type segment struct {
@@ -40,9 +40,8 @@ func (s segment) end() time.Time {
 }
 
 type archive struct {
-	key       string
-	channelID int64
-	dir       string
+	key string
+	dir string
 
 	mu      sync.Mutex
 	segs    []segment
@@ -54,32 +53,29 @@ type archive struct {
 	pendingGap bool
 }
 
-// ProgramStart はチャンネルで放送中の番組の開始時刻。分からなければ false
-type ProgramStart func(ctx context.Context, channelID int64) (time.Time, bool)
-
 type Store struct {
-	root         string
-	maxBytes     int64
-	programStart ProgramStart
-	logger       *slog.Logger
-	now          func() time.Time
+	root     string
+	maxBytes int64
+	keep     time.Duration
+	logger   *slog.Logger
+	now      func() time.Time
 
 	mu       sync.Mutex
 	archives map[string]*archive
 }
 
-// New は root の下にアーカイブを置く。前回の起動で残ったものは消す
-func New(root string, maxBytes int64, programStart ProgramStart, logger *slog.Logger) (*Store, error) {
+// New は root の下にアーカイブを置き、直近 keep を残す。前回の起動で残ったものは消す
+func New(root string, maxBytes int64, keep time.Duration, logger *slog.Logger) (*Store, error) {
 	if err := os.RemoveAll(root); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
-	return &Store{root: root, maxBytes: maxBytes, programStart: programStart, logger: logger, now: time.Now, archives: map[string]*archive{}}, nil
+	return &Store{root: root, maxBytes: maxBytes, keep: keep, logger: logger, now: time.Now, archives: map[string]*archive{}}, nil
 }
 
-func (st *Store) archive(key string, channelID int64) (*archive, error) {
+func (st *Store) archive(key string) (*archive, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if a, ok := st.archives[key]; ok {
@@ -89,7 +85,7 @@ func (st *Store) archive(key string, channelID int64) (*archive, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	a := &archive{key: key, channelID: channelID, dir: dir}
+	a := &archive{key: key, dir: dir}
 	st.archives[key] = a
 	return a, nil
 }
@@ -102,8 +98,8 @@ func (st *Store) find(key string) *archive {
 
 // Ingest は ctx が終わるまで、dir に ffmpeg が書いたセグメントをアーカイブに移し続ける。
 // ffmpeg は -hls_list_size 0（セグメントを消さない）と program_date_time で動かす
-func (st *Store) Ingest(ctx context.Context, key string, channelID int64, dir string) {
-	a, err := st.archive(key, channelID)
+func (st *Store) Ingest(ctx context.Context, key string, dir string) {
+	a, err := st.archive(key)
 	if err != nil {
 		st.logger.Warn("タイムシフトの保存先を作れません", "err", err)
 		return
@@ -165,8 +161,9 @@ func (a *archive) add(src string, e entry) error {
 
 func segmentName(seq int64) string { return strconv.FormatInt(seq, 10) + ".ts" }
 
-// Playlist は key のアーカイブ全体のプレイリスト。ライブなので ENDLIST は付けない
-func (st *Store) Playlist(key string) ([]byte, bool) {
+// Playlist は key のアーカイブ全体のプレイリスト。ライブなので ENDLIST は付けない。
+// skip なら、最後から canSkipUntil より前のセグメントを EXT-X-SKIP で省いた差分にする（hls.js が _HLS_skip で求める）
+func (st *Store) Playlist(key string, skip bool) ([]byte, bool) {
 	a := st.find(key)
 	if a == nil {
 		return nil, false
@@ -180,10 +177,22 @@ func (st *Store) Playlist(key string) ([]byte, bool) {
 	for _, s := range a.segs {
 		target = math.Max(target, s.duration)
 	}
+	skipped := 0
+	if skip {
+		boundary := a.segs[len(a.segs)-1].end().Add(-canSkipUntil)
+		for skipped < len(a.segs) && a.segs[skipped].end().Before(boundary) {
+			skipped++
+		}
+	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n", int(math.Ceil(target)))
+	// EXT-X-SKIP はバージョン 9 から
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:%d\n", int(math.Ceil(target)))
+	fmt.Fprintf(&b, "#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=%.1f\n", canSkipUntil.Seconds())
 	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-DISCONTINUITY-SEQUENCE:%d\n#EXT-X-INDEPENDENT-SEGMENTS\n", a.segs[0].seq, a.discSeq)
-	for i, s := range a.segs {
+	if skipped > 0 {
+		fmt.Fprintf(&b, "#EXT-X-SKIP:SKIPPED-SEGMENTS=%d\n", skipped)
+	}
+	for i, s := range a.segs[skipped:] {
 		if s.discontinuity {
 			b.WriteString("#EXT-X-DISCONTINUITY\n")
 		}
@@ -228,7 +237,7 @@ func (st *Store) Run(ctx context.Context) {
 	}
 }
 
-// Prune は放送中の番組より前のセグメントを消し、合計が上限を超えたら古いものから消す
+// Prune は直近 keep より前のセグメントを消し、合計が上限を超えたら古いものから消す
 func (st *Store) Prune(ctx context.Context) {
 	st.mu.Lock()
 	archives := make([]*archive, 0, len(st.archives))
@@ -237,12 +246,8 @@ func (st *Store) Prune(ctx context.Context) {
 	}
 	st.mu.Unlock()
 
-	now := st.now()
+	cutoff := st.now().Add(-st.keep)
 	for _, a := range archives {
-		cutoff := now.Add(-minKeep)
-		if start, ok := st.programStart(ctx, a.channelID); ok && start.Before(cutoff) {
-			cutoff = start
-		}
 		a.mu.Lock()
 		for len(a.segs) > 0 && !a.segs[0].end().After(cutoff) {
 			a.dropFirstLocked()

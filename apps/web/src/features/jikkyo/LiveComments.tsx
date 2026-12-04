@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Media } from '../player/HlsVideo.tsx';
-import { wallTimeAt } from '../player/timeline.ts';
+import { TIMESHIFT_SPAN_MS, wallTimeAt } from '../player/timeline.ts';
 import { useFragments } from '../player/useFragments.ts';
 import { CommentLayer } from './CommentLayer.tsx';
 import { usePastComments } from './pastComments.ts';
@@ -8,18 +8,16 @@ import { commentAdder, connectJikkyo, type JikkyoComment } from './socket.ts';
 
 /**
  * ライブの実況コメント。NX-Jikkyo から受信しながら、映像の放送時刻に合わせて流す。
- * 見始める前のコメントも from（番組の開始時刻）から取って、巻き戻したところで流す。
+ * 見始める前のコメントも巻き戻せる範囲（TIMESHIFT_SPAN_MS）の分を取って、巻き戻したところで流す。
  * 録画から再生しているときは、映像の放送時刻を wallTime で渡す
  */
 export const LiveComments = ({
   media,
   jikkyoId,
-  from,
   wallTime: videoWallTime,
 }: {
   media: Media;
   jikkyoId: string;
-  from?: number;
   wallTime?: () => number;
 }) => {
   const { video, hls } = media;
@@ -29,6 +27,11 @@ export const LiveComments = ({
   // 受信したコメントはこの配列に足していく（描画のループが毎回読む）
   const [comments] = useState<JikkyoComment[]>(() => []);
   const [add] = useState(() => commentAdder(comments));
+  // 巻き戻すたびに作り直されるので、取る範囲の始まりは 10 分単位にそろえてキャッシュを効かせる
+  const [from] = useState(() => {
+    const step = 10 * 60 * 1000;
+    return Math.ceil((Date.now() - TIMESHIFT_SPAN_MS) / step) * step;
+  });
   const past = usePastComments(jikkyoId, from);
 
   useEffect(() => connectJikkyo(jikkyoId, add), [jikkyoId, add]);

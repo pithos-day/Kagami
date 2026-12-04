@@ -403,3 +403,34 @@ export const useRecordingFileStart = (videoFileId: number | undefined) =>
       return Date.now() - duration * 1000;
     },
   });
+
+/** 番組表の取り直しをまとめる単位（この間は同じ範囲を取るので、キャッシュが効く） */
+const RECENT_PROGRAMS_STEP = 10 * 60 * 1000;
+
+/**
+ * チャンネルの since からいままで（と少し先）の番組。ライブの再生バーに番組の切れ目を出すのに使う
+ */
+export const useRecentPrograms = (channelId: number | undefined, since: number) => {
+  const config = useConfig();
+  const broadcast = config.data?.broadcast;
+  const startAt = Math.floor(since / RECENT_PROGRAMS_STEP) * RECENT_PROGRAMS_STEP;
+  // since から 3 時間ぶんと、いま放送中の番組の終わりまで入るように少し先まで取る
+  const endAt = startAt + 5 * 60 * 60 * 1000;
+  return useQuery({
+    queryKey: ['recentPrograms', startAt],
+    enabled: broadcast !== undefined,
+    staleTime: RECENT_PROGRAMS_STEP,
+    queryFn: async () => {
+      if (!broadcast) throw new Error('config が未取得です');
+      return unwrap(
+        await epg.GET('/schedules', {
+          params: { query: { startAt, endAt, isHalfWidth: true, ...broadcast } },
+        }),
+      );
+    },
+    select: (schedules) =>
+      schedules
+        .find((s) => s.channel.id === channelId)
+        ?.programs.map((p) => ({ startAt: p.startAt, endAt: p.endAt, name: p.name })),
+  });
+};

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
+import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
@@ -12,7 +12,7 @@ import { PlayerControls } from '../player/PlayerControls.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import type { AudioTrack, PlaybackSource, Signal } from '../player/session.ts';
-import { chaseWallTime } from '../player/timeline.ts';
+import { chaseWallTime, TIMESHIFT_SPAN_MS } from '../player/timeline.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import { useLiveRecording } from './liveRecording.ts';
 import { TunerStatus } from './TunerStatus.tsx';
@@ -57,6 +57,7 @@ export const LivePage = () => {
   );
   const jikkyoId = jikkyo.available ? jikkyo.channel.id : undefined;
   const recording = useLiveRecording(channelId);
+  const recent = useRecentPrograms(channelId, Date.now() - TIMESHIFT_SPAN_MS);
   // チャンネルを変えたら録画からの再生をやめる（戻ってきたときもライブから見る）
   const [chaseChannel, setChaseChannel] = useState(channelId);
   if (chaseChannel !== channelId) {
@@ -109,7 +110,6 @@ export const LivePage = () => {
                       key={jikkyoId}
                       media={media}
                       jikkyoId={jikkyoId}
-                      from={program?.startAt}
                       wallTime={
                         chasing
                           ? () =>
@@ -125,8 +125,7 @@ export const LivePage = () => {
                     media={media}
                     timeline={{
                       kind: 'live',
-                      programStart: program?.startAt,
-                      programEnd: program?.endAt,
+                      programs: recent.data,
                       recording: rewind && {
                         from: rewind.from,
                         offset: chasing ? startPosition : undefined,

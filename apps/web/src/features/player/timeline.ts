@@ -122,3 +122,18 @@ export const resolveLiveSeek = ({
   const time = mediaTimeAt(fragments, wall);
   return time === undefined ? undefined : { kind: 'media', time: Math.min(time, seekableEnd) };
 };
+
+/** ライブで巻き戻せる長さ。transcoder が残す長さ（TIMESHIFT_KEEP_HOURS）に合わせる */
+export const TIMESHIFT_SPAN_MS = 3 * 60 * 60 * 1000;
+
+export type LiveProgram = { startAt: number; endAt: number; name: string };
+
+/** 放送時刻 wall に放送していた番組 */
+export const programAt = (programs: readonly LiveProgram[], wall: number) =>
+  programs.find((p) => p.startAt <= wall && wall < p.endAt);
+
+/** from〜to の間にある番組の切れ目（番組の開始時刻） */
+export const programBoundaries = (programs: readonly LiveProgram[], from: number, to: number) =>
+  [...new Set(programs.map((p) => p.startAt))]
+    .filter((at) => from < at && at < to)
+    .sort((a, b) => a - b);

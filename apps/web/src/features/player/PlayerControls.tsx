@@ -38,10 +38,14 @@ import {
   availableRanges,
   chaseWallTime,
   LIVE_EDGE_MS,
+  type LiveProgram,
   type LiveRecording,
   type LiveSeek,
+  programAt,
+  programBoundaries,
   type Range,
   resolveLiveSeek,
+  TIMESHIFT_SPAN_MS,
   type Timed,
   wallTimeAt,
 } from './timeline.ts';
@@ -49,7 +53,7 @@ import { useFragments } from './useFragments.ts';
 
 /**
  * 再生バーの時間軸。
- * - live: 放送中の番組の開始〜終了（放送時刻）。見た区間だけ巻き戻せる。
+ * - live: いまから TIMESHIFT_SPAN_MS 前まで（放送時刻）。見た区間だけ巻き戻せ、番組の切れ目に印を付ける。
  *   録画中なら recording を渡し、見ていない区間も録画から再生できる（録画から再生しているときは recording.offset がある）
  * - recorded: 録画の先頭からの秒。変換は offset 秒から始まっているので、変換済みより先は onSeek で変換し直す
  * - file: video の長さそのまま（エンコード済みの mp4）
@@ -57,8 +61,8 @@ import { useFragments } from './useFragments.ts';
 export type Timeline =
   | {
       kind: 'live';
-      programStart?: number;
-      programEnd?: number;
+      /** 巻き戻せる範囲の番組（切れ目の印と、時刻の横に出す番組名に使う） */
+      programs?: readonly LiveProgram[];
       recording?: LiveRecording & {
         /** 録画の position 秒から再生する */
         onSeek: (position: number) => void;
@@ -541,6 +545,8 @@ type Bar = {
   ranges: { from: number; to: number }[];
   /** これより右は未来（ライブ） */
   limit: number;
+  /** 番組の切れ目（0〜1） */
+  marks?: number[];
   /** 0〜1 の位置へ動く */
   seek: (ratio: number) => void;
   /** 0〜1 の位置の時刻の表示 */
@@ -548,6 +554,7 @@ type Bar = {
 };
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+const truncate = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 const useBar = (
   video: HTMLVideoElement,
@@ -558,10 +565,12 @@ const useBar = (
   const fragments = useFragments(hls);
 
   if (timeline.kind === 'live') {
-    const { programStart, programEnd } = timeline;
-    if (!hls || programStart === undefined || programEnd === undefined) return undefined;
-    const span = programEnd - programStart;
-    const ratio = (wall: number) => clamp01((wall - programStart) / span);
+    if (!hls) return undefined;
+    const end = Date.now();
+    const start = end - TIMESHIFT_SPAN_MS;
+    const span = TIMESHIFT_SPAN_MS;
+    const ratio = (wall: number) => clamp01((wall - start) / span);
+    const programs = timeline.programs ?? [];
     const now = liveWallTime(video, fragments, timeline);
     const { recording } = timeline;
     // 録画から再生しているときは、受信した区間ではなく録画の全体から選ぶ
@@ -575,9 +584,14 @@ const useBar = (
       position,
       played: position,
       ranges,
-      limit: ratio(Date.now()),
-      seek: (r) => seekLive(video, fragments, timeline, programStart + r * span),
-      label: (r) => formatClock(programStart + r * span),
+      limit: 1,
+      marks: programBoundaries(programs, start, end).map(ratio),
+      seek: (r) => seekLive(video, fragments, timeline, start + r * span),
+      label: (r) => {
+        const wall = start + r * span;
+        const name = programAt(programs, wall)?.name;
+        return name ? `${formatClock(wall)} ${truncate(name, 24)}` : formatClock(wall);
+      },
     };
   }
 
@@ -689,6 +703,14 @@ const SeekBar = ({
             key={`${r.from}`}
             className="absolute inset-y-0 bg-white/50"
             style={{ left: `${r.from * 100}%`, width: `${Math.max(0, r.to - r.from) * 100}%` }}
+          />
+        ))}
+        {/* 番組の切れ目 */}
+        {bar.marks?.map((m) => (
+          <div
+            key={`mark:${m}`}
+            className="absolute -inset-y-0.5 z-[1] w-0.5 -translate-x-1/2 bg-white/80"
+            style={{ left: `${m * 100}%` }}
           />
         ))}
         {/* 再生済み。再生できる区間の中だけテーマの色にする */}

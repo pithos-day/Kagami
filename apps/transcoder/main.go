@@ -49,7 +49,7 @@ func run(logger *slog.Logger) error {
 		TuneTimeout:       cfg.TuneTimeout,
 		Logger:            logger,
 	}
-	ts, err := timeshift.New(filepath.Join(cfg.WorkDir, "timeshift"), cfg.TimeshiftMaxBytes, rt.ProgramStart, logger)
+	ts, err := timeshift.New(filepath.Join(cfg.WorkDir, "timeshift"), cfg.TimeshiftMaxBytes, cfg.TimeshiftKeep, logger)
 	if err != nil {
 		return err
 	}

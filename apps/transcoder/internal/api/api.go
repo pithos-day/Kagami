@@ -27,7 +27,8 @@ type Sessions interface {
 
 // Timeshift はライブの、見た区間を残したプレイリストとセグメント
 type Timeshift interface {
-	Playlist(key string) ([]byte, bool)
+	// skip なら古い部分を省いた差分（EXT-X-SKIP）にする
+	Playlist(key string, skip bool) ([]byte, bool)
 	SegmentPath(key, name string) (string, bool)
 }
 
@@ -165,7 +166,8 @@ func serveTimeshift(w http.ResponseWriter, r *http.Request, ts Timeshift, key, f
 	if file == media.PlaylistName {
 		deadline := time.Now().Add(playlistWait)
 		for {
-			if b, ok := ts.Playlist(key); ok {
+			// hls.js は前のプレイリストが新しいうちは _HLS_skip=YES（日付範囲も省くなら v2）で差分を求める
+			if b, ok := ts.Playlist(key, r.URL.Query().Get("_HLS_skip") != ""); ok {
 				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 				w.Header().Set("Cache-Control", "no-cache")
 				_, _ = w.Write(b)

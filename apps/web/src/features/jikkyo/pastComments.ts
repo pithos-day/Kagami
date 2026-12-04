@@ -20,11 +20,10 @@ const toJikkyoComments = (data: Response): JikkyoComment[] =>
  * 見始める前に投稿された実況コメント（from からいままで）。巻き戻したところでも流せるようにする。
  * 新しいものは WebSocket で受け取るので、取るのは開いたときの 1 度だけ
  */
-export const usePastComments = (jikkyoId: string, from: number | undefined) =>
+export const usePastComments = (jikkyoId: string, from: number) =>
   useQuery({
     queryKey: ['jikkyoPastComments', jikkyoId, from],
-    enabled: from !== undefined,
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60 * 1000,
     queryFn: () =>
       request<Response>(
         `/api/kagami/jikkyo/${encodeURIComponent(jikkyoId)}/comments?from=${from}&to=${Date.now()}`,

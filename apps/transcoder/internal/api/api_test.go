@@ -167,7 +167,7 @@ func TestQualities(t *testing.T) {
 
 type fakeTimeshift struct{ dir string }
 
-func (f fakeTimeshift) Playlist(key string) ([]byte, bool) {
+func (f fakeTimeshift) Playlist(key string, _ bool) ([]byte, bool) {
 	return []byte("#EXTM3U\n# " + key + "\n"), true
 }
 

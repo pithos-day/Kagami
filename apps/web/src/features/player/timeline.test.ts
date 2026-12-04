@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   availableRanges,
   mediaTimeAt,
+  programAt,
+  programBoundaries,
   resolveLiveSeek,
   timedFragments,
   wallTimeAt,
@@ -93,5 +95,24 @@ describe('resolveLiveSeek', () => {
     expect(resolveLiveSeek({ ...base, wall: now - 5000, recording: { from, offset: 0 } })).toEqual({
       kind: 'live',
     });
+  });
+});
+
+describe('programAt / programBoundaries', () => {
+  const programs = [
+    { startAt: T, endAt: T + 1_800_000, name: 'A' },
+    { startAt: T + 1_800_000, endAt: T + 3_600_000, name: 'B' },
+    { startAt: T - 1_800_000, endAt: T, name: '前' },
+  ];
+
+  it('その時刻の番組', () => {
+    expect(programAt(programs, T + 1_799_999)?.name).toBe('A');
+    expect(programAt(programs, T + 1_800_000)?.name).toBe('B');
+    expect(programAt(programs, T + 3_600_000)).toBeUndefined();
+  });
+
+  it('範囲の中の切れ目だけを時刻順に返す', () => {
+    expect(programBoundaries(programs, T - 60_000, T + 3_600_000)).toEqual([T, T + 1_800_000]);
+    expect(programBoundaries(programs, T, T + 3_600_000)).toEqual([T + 1_800_000]);
   });
 });
