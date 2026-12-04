@@ -496,6 +496,28 @@
     line-height: 1.35;
   }
 
+  /* 一部のジャンルだけ背景を薄く色付けする（GuidePage の GENRE_COLORED） */
+  .guide-program[data-genre] {
+    background: color-mix(in srgb, var(--genre) 13%, var(--background));
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--genre) 70%, transparent);
+  }
+
+  .guide-program[data-genre='1'] {
+    --genre: #8b5cf6; /* スポーツ: 紫 */
+  }
+
+  .guide-program[data-genre='3'] {
+    --genre: #a0522d; /* ドラマ: ブラウン */
+  }
+
+  .guide-program[data-genre='4'] {
+    --genre: #16a34a; /* 音楽: 緑 */
+  }
+
+  .guide-program[data-genre='7'] {
+    --genre: #2563eb; /* アニメ・特撮: 青 */
+  }
+
   .guide-program:hover {
     filter: brightness(0.96);
   }

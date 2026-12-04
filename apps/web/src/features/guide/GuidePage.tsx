@@ -28,6 +28,9 @@ const FETCH_MARGIN_MS = 6 * HOUR_MS;
 /** ジャンプしたとき、目的の時刻の上に空けておく高さ */
 const JUMP_OFFSET_PX = 60;
 
+/** 色を付けるジャンル（ARIB の大分類）。スポーツ・ドラマ・音楽・アニメだけ */
+const GENRE_COLORED = new Set([1, 3, 4, 7]);
+
 type Channel = { id: number; name: string; hasLogoData: boolean };
 
 /** 8 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
@@ -225,6 +228,9 @@ export const GuidePage = () => {
                     type="button"
                     className="guide-program"
                     data-reserve={mark?.state}
+                    data-genre={
+                      GENRE_COLORED.has(program.genre1 ?? -1) ? program.genre1 : undefined
+                    }
                     data-past={program.endAt <= now || undefined}
                     data-highlight={program.id === highlight || undefined}
                     style={{ top: block.top, height: block.height }}
