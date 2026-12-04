@@ -45,6 +45,8 @@ export const queryKeys = {
   rules: ['rules'] as const,
   search: ['search'] as const,
   recorded: ['recorded'] as const,
+  /** ゴミ箱の録画（Kagami の API） */
+  trash: ['trash'] as const,
   storages: ['storages'] as const,
 };
 
@@ -336,7 +338,7 @@ export const useSetRecordedProtected = () => {
   });
 };
 
-/** 録画を削除する。録画ファイルも消える */
+/** 録画を削除する。Kagami の server がゴミ箱に入れ、期限が過ぎたら録画ファイルごと消す */
 export const useDeleteRecorded = () => {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateRecorded();
@@ -353,6 +355,7 @@ export const useDeleteRecorded = () => {
     // 一覧の取り直しは待たない。待つと削除後の画面遷移が遅れる
     onSettled: () => {
       void invalidate();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
     },
   });
 };

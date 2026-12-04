@@ -31,6 +31,7 @@ export const ja = {
   'userMenu.account': 'アカウント設定',
   'userMenu.appearance': '外観設定',
   'userMenu.appSettings': 'アプリの設定',
+  'userMenu.trash': 'ゴミ箱',
   'userMenu.logout': 'ログアウト',
   'role.admin': '管理者',
   'role.user': '一般ユーザー',

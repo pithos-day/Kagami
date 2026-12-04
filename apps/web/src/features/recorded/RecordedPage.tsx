@@ -36,7 +36,7 @@ export const RecordedPage = () => {
 
       {recorded.error && <p className="error">{recorded.error.message}</p>}
       {recorded.isPending && <p className="muted">読み込み中…</p>}
-      {recorded.data?.records.length === 0 && (
+      {recorded.data?.records.length === 0 && recorded.data.total === 0 && (
         <p className="muted">
           {keyword === '' ? '録画はありません。' : '一致する録画はありません。'}
         </p>

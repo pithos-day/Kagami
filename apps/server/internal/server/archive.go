@@ -314,7 +314,8 @@ func (srv *Server) startArchive(ctx context.Context) error {
 	slices.SortFunc(recs, func(a, b archiveRecorded) int { return cmp.Compare(b.StartAt, a.StartAt) })
 	for _, rec := range recs {
 		ts, ok := rec.ts()
-		if !ok || rec.IsRecording || rec.IsEncoding {
+		// ゴミ箱の録画は消す予定なのでエンコードしない
+		if !ok || rec.IsRecording || rec.IsEncoding || srv.store.IsTrashed(rec.ID) {
 			continue
 		}
 		if a, seen := archives[strconv.FormatInt(rec.ID, 10)]; seen && !retryable(a) {

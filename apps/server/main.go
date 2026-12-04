@@ -117,6 +117,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepRecordingComments(ctx, cfg, s)
 	go server.KeepRecordedOwners(ctx, cfg, s)
 	go server.KeepArchive(ctx, cfg, s)
+	go server.KeepTrash(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()

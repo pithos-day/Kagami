@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -88,11 +87,8 @@ func TestRecordingComments(t *testing.T) {
 		t.Fatalf("録画の時間のコメントだけ、4 時をまたいで保存する: %v %s", got["status"], b)
 	}
 
-	// 録画を消したら（proxy の DELETE が成功したら）コメントも消す
-	req := httptest.NewRequest("DELETE", "/api/recorded/7", nil)
-	if err := srv.recordOwner(&http.Response{Request: req, StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}); err != nil {
-		t.Fatal(err)
-	}
+	// 録画を消したら（ゴミ箱から消したら）コメントも消す
+	srv.forgetRecorded(7)
 	if got := get()["status"]; got != "none" {
 		t.Fatalf("録画を消したらコメントも消す: %v", got)
 	}

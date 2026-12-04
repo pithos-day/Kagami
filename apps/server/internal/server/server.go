@@ -20,7 +20,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -86,8 +85,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 			// 確認済みのパスで送る（/api/epg/* → /api/*）
 			r.Out.URL.Path = epgPath(r.In.URL.Path)
 			r.Out.URL.RawPath = ""
-			// 作成した予約・ルールの ID を読むので、圧縮させない
-			if r.In.Method == http.MethodPost {
+			// 作成した予約・ルールの ID を読み、録画一覧からゴミ箱の録画を除くので、圧縮させない
+			if r.In.Method == http.MethodPost || (r.In.Method == http.MethodGet && r.Out.URL.Path == "/api/recorded") {
 				r.Out.Header.Del("Accept-Encoding")
 			}
 		},
@@ -135,6 +134,10 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireUser(http.HandlerFunc(srv.putProgress)))
 	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
 	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
+
+	mux.Handle("GET /api/kagami/trash", srv.requireAdmin(http.HandlerFunc(srv.listTrash)))
+	mux.Handle("POST /api/kagami/trash/{id}/restore", srv.requireAdmin(http.HandlerFunc(srv.restoreTrash)))
+	mux.Handle("DELETE /api/kagami/trash/{id}", srv.requireAdmin(http.HandlerFunc(srv.purgeTrashHandler)))
 
 	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
@@ -187,9 +190,22 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 	case !allowed:
 		writeError(w, http.StatusForbidden, "この操作は管理者だけができます")
 	default:
-		if r.Method == http.MethodPost && epgPath(r.URL.Path) == "/api/reserves" {
+		p := epgPath(r.URL.Path)
+		if r.Method == http.MethodPost && p == "/api/reserves" {
 			if reason := srv.reserveBlocked(r.Context()); reason != "" {
 				writeError(w, http.StatusConflict, reason)
+				return
+			}
+		}
+		if id, ok := recordedPathID(p); ok {
+			switch {
+			// 録画の削除はゴミ箱に入れる
+			case r.Method == http.MethodDelete:
+				srv.trashRecorded(w, r, id)
+				return
+			// ゴミ箱の録画は消えたものとして扱う（マイ録画・お気に入りからも消える）
+			case r.Method == http.MethodGet && srv.store.IsTrashed(id):
+				writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
 				return
 			}
 		}
@@ -197,17 +213,11 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// recordOwner は予約とルールを作ったユーザーを記録する
+// recordOwner は予約とルールを作ったユーザーを記録し、録画一覧からゴミ箱の録画を除く
 func (srv *Server) recordOwner(res *http.Response) error {
 	req := res.Request
-	// 録画を消したら、保存した実況コメントや視聴位置なども消す
-	if req.Method == http.MethodDelete && res.StatusCode/100 == 2 {
-		if rest, ok := strings.CutPrefix(req.URL.Path, "/api/recorded/"); ok {
-			if id, err := strconv.ParseInt(rest, 10, 64); err == nil {
-				srv.forgetRecorded(id)
-			}
-		}
-		return nil
+	if req.Method == http.MethodGet && req.URL.Path == "/api/recorded" && res.StatusCode == http.StatusOK {
+		return srv.hideTrashedList(res)
 	}
 	if req.Method != http.MethodPost || res.StatusCode/100 != 2 {
 		return nil

@@ -78,6 +78,8 @@ type data struct {
 	Progress map[string]map[string]float64 `json:"progress,omitempty"`
 	// 録画 ID → 保存用の mp4 にエンコードした記録
 	Archives map[string]Archive `json:"archives,omitempty"`
+	// 録画 ID → ゴミ箱に入れた記録
+	Trash map[string]Trashed `json:"trash,omitempty"`
 }
 
 var (
@@ -132,6 +134,9 @@ func Open(path string) (*Store, error) {
 	}
 	if s.d.Archives == nil {
 		s.d.Archives = map[string]Archive{}
+	}
+	if s.d.Trash == nil {
+		s.d.Trash = map[string]Trashed{}
 	}
 	return s, nil
 }

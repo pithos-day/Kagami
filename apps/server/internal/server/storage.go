@@ -211,17 +211,40 @@ func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// removeOldest は保護されていない録画を古い順に、上限に収まるまで消す
+// removeOldest は上限に収まるまで録画を消す。ゴミ箱の録画を入れた古い順に先に消し、
+// 足りなければ保護されていない録画を古い順に消す
 func (srv *Server) removeOldest(ctx context.Context, usage storageUsage, limit int64, now time.Time) error {
 	files := append([]recordedFile{}, usage.Files...)
 	sort.Slice(files, func(i, j int) bool { return files[i].StartAt < files[j].StartAt })
 	used := usage.Used
 	var errs []error
+
+	trash := srv.store.Trash()
+	trashed := make([]recordedFile, 0, len(trash))
+	for _, f := range files {
+		if _, ok := trash[f.ID]; ok {
+			trashed = append(trashed, f)
+		}
+	}
+	sort.SliceStable(trashed, func(i, j int) bool { return trash[trashed[i].ID].TrashedAt < trash[trashed[j].ID].TrashedAt })
+	for _, f := range trashed {
+		if used <= limit {
+			break
+		}
+		if err := srv.purgeTrashed(ctx, f.ID, trash[f.ID]); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		used -= f.Size
+		srv.cfg.Logger.Info("録画の容量が上限を超えているのでゴミ箱の録画を消しました", "recordedId", f.ID, "name", f.Name)
+		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: "removed", Name: f.Name}))
+	}
+
 	for _, f := range files {
 		if used <= limit {
 			break
 		}
-		if f.IsProtected || f.IsRecording {
+		if _, ok := trash[f.ID]; ok || f.IsProtected || f.IsRecording {
 			continue
 		}
 		if err := srv.deleteEPG(ctx, "/api/recorded/"+strconv.FormatInt(f.ID, 10)); err != nil {
