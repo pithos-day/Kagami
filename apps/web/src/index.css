@@ -636,6 +636,12 @@
     padding: 0.75rem 1rem;
   }
 
+  /* 行の右のボタンは折り返さない（狭い画面で「取り消す」が 2 行にならないように） */
+  .list-row > button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .list-row-button {
     display: block;
     width: 100%;
@@ -671,6 +677,7 @@
     align-items: center;
     gap: 0.5rem;
     flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .badge {
