@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
   useChannels,
@@ -6,6 +6,7 @@ import {
   useRules,
   useSetRuleEnabled,
 } from '../../api/epgstation/queries.ts';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
 import { ALL_WEEK, weekLabel } from './ruleForm.ts';
 
@@ -14,6 +15,8 @@ export const RulesPage = () => {
   const channels = useChannels();
   const setEnabled = useSetRuleEnabled();
   const deleteRule = useDeleteRule();
+  // 削除を確かめているルール
+  const [deleting, setDeleting] = useState<{ id: number; label: string }>();
   const channelNames = useMemo(
     () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
     [channels.data],
@@ -34,6 +37,20 @@ export const RulesPage = () => {
         </Link>
       </div>
       {error && <p className="error">{error.message}</p>}
+      {deleting && (
+        <ConfirmDialog
+          title={`「${deleting.label}」のルールを削除しますか？`}
+          confirmLabel="削除"
+          danger
+          onConfirm={() => {
+            deleteRule.mutate(deleting.id);
+            setDeleting(undefined);
+          }}
+          onCancel={() => setDeleting(undefined)}
+        >
+          <p className="program-dialog-meta">このルールで入った予約も削除されます。</p>
+        </ConfirmDialog>
+      )}
       {rules.data.rules.length === 0 ? (
         <p className="muted">
           ルールはありません。キーワードや放送局を指定すると、一致する番組が自動で予約されます。
@@ -88,15 +105,9 @@ export const RulesPage = () => {
                     type="button"
                     className="danger"
                     disabled={deleteRule.isPending}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `「${s.keyword || 'キーワードなし'}」のルールと、その予約を削除しますか？`,
-                        )
-                      ) {
-                        deleteRule.mutate(rule.id);
-                      }
-                    }}
+                    onClick={() =>
+                      setDeleting({ id: rule.id, label: s.keyword || 'キーワードなし' })
+                    }
                   >
                     削除
                   </button>

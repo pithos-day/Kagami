@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useChannels } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
-import { usePurgeTrash, useRestoreTrash, useTrash } from '../../api/kagami/trash.ts';
+import {
+  type TrashItem,
+  usePurgeTrash,
+  useRestoreTrash,
+  useTrash,
+} from '../../api/kagami/trash.ts';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { formatBytes } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { formatPurgeRemaining } from '../../lib/trash.ts';
@@ -15,8 +21,8 @@ export const TrashPage = () => {
   const purge = usePurgeTrash();
   const channels = useChannels();
   const now = useNow();
-  // 完全に削除する前に、行の中で確かめている録画
-  const [confirming, setConfirming] = useState<number>();
+  // 完全に削除するかを確かめている録画
+  const [purging, setPurging] = useState<TrashItem>();
   const channelNames = useMemo(
     () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
     [channels.data],
@@ -37,6 +43,20 @@ export const TrashPage = () => {
       </p>
 
       {error && <p className="error">{error.message}</p>}
+      {purging && (
+        <ConfirmDialog
+          title={`「${purging.name}」を完全に削除しますか？`}
+          confirmLabel="完全に削除"
+          danger
+          onConfirm={() => {
+            purge.mutate(purging.id);
+            setPurging(undefined);
+          }}
+          onCancel={() => setPurging(undefined)}
+        >
+          <p className="program-dialog-meta">録画ファイルも削除され、元に戻せません。</p>
+        </ConfirmDialog>
+      )}
       {trash.isPending && <p className="muted">読み込み中…</p>}
       {trash.data?.items.length === 0 && <p className="muted">ゴミ箱は空です。</p>}
 
@@ -67,43 +87,24 @@ export const TrashPage = () => {
                 </p>
               </div>
             </div>
-            {confirming === item.id ? (
-              <div className="list-actions">
-                <span className="error">録画ファイルも削除され、元に戻せません</span>
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={busy}
-                  onClick={() =>
-                    purge.mutate(item.id, { onSettled: () => setConfirming(undefined) })
-                  }
-                >
-                  完全に削除する
-                </button>
-                <button type="button" disabled={busy} onClick={() => setConfirming(undefined)}>
-                  やめる
-                </button>
-              </div>
-            ) : (
-              <div className="list-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => restore.mutate(item.id)}
-                >
-                  元に戻す
-                </button>
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={busy}
-                  onClick={() => setConfirming(item.id)}
-                >
-                  完全に削除
-                </button>
-              </div>
-            )}
+            <div className="list-actions">
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => restore.mutate(item.id)}
+              >
+                元に戻す
+              </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={busy}
+                onClick={() => setPurging(item)}
+              >
+                完全に削除
+              </button>
+            </div>
           </li>
         ))}
       </ul>

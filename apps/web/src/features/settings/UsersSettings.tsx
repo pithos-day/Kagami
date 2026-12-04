@@ -7,6 +7,7 @@ import {
   useUpdateUser,
   useUsers,
 } from '../../api/kagami/auth.ts';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { UserAvatar } from '../../components/UserAvatar.tsx';
 import { Button } from '../../components/ui/button.tsx';
@@ -23,6 +24,8 @@ export const UsersSettings = () => {
   const deleteUser = useDeleteUser();
   const error = users.error ?? updateUser.error ?? deleteUser.error;
   const pending = updateUser.isPending || deleteUser.isPending;
+  // 削除を確かめているユーザー
+  const [deleting, setDeleting] = useState<User>();
 
   return (
     <SettingsPanel
@@ -35,6 +38,20 @@ export const UsersSettings = () => {
     >
       {users.isPending && <p className="muted m-0">読み込み中…</p>}
       {error && <p className="error m-0">{error.message}</p>}
+      {deleting && (
+        <ConfirmDialog
+          title={`「${deleting.displayName}」を削除しますか？`}
+          confirmLabel="削除"
+          danger
+          onConfirm={() => {
+            deleteUser.mutate(deleting.id);
+            setDeleting(undefined);
+          }}
+          onCancel={() => setDeleting(undefined)}
+        >
+          <p className="program-dialog-meta">このユーザーはログインできなくなります。</p>
+        </ConfirmDialog>
+      )}
       {users.data && (
         <ul className="list">
           {users.data.map((user) => (
@@ -45,10 +62,7 @@ export const UsersSettings = () => {
               pending={pending}
               onRole={(role) => updateUser.mutate({ id: user.id, role })}
               onPassword={(password) => updateUser.mutate({ id: user.id, password })}
-              onDelete={() => {
-                if (window.confirm(`「${user.displayName}」を削除しますか？`))
-                  deleteUser.mutate(user.id);
-              }}
+              onDelete={() => setDeleting(user)}
             />
           ))}
         </ul>
@@ -69,6 +83,7 @@ type RowProps = {
 
 const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: RowProps) => {
   const me = useCurrentUser();
+  const [resetting, setResetting] = useState(false);
   return (
     <li className="list-row flex-wrap">
       <div>
@@ -92,24 +107,61 @@ const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: Row
           <option value="user">{t('role.user')}</option>
           <option value="admin">{t('role.admin')}</option>
         </select>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            const password = window.prompt(`「${user.name}」の新しいパスワード（8 文字以上）`);
-            if (!password) return;
-            const error = passwordError(password);
-            if (error) window.alert(error);
-            else onPassword(password);
-          }}
-        >
+        <button type="button" disabled={pending} onClick={() => setResetting(true)}>
           パスワードを再設定
         </button>
+        {resetting && (
+          <PasswordDialog
+            user={user}
+            onConfirm={(password) => {
+              onPassword(password);
+              setResetting(false);
+            }}
+            onCancel={() => setResetting(false)}
+          />
+        )}
         <button type="button" className="danger" disabled={pending || lastAdmin} onClick={onDelete}>
           削除
         </button>
       </div>
     </li>
+  );
+};
+
+/** パスワードの再設定。短すぎるパスワードは確定できなくする */
+const PasswordDialog = ({
+  user,
+  onConfirm,
+  onCancel,
+}: {
+  user: User;
+  onConfirm: (password: string) => void;
+  onCancel: () => void;
+}) => {
+  const [password, setPassword] = useState('');
+  const error = password === '' ? undefined : passwordError(password);
+  return (
+    <ConfirmDialog
+      title={`「${user.displayName}」のパスワードを再設定`}
+      confirmLabel="再設定"
+      confirmDisabled={password === '' || error !== undefined}
+      onConfirm={() => onConfirm(password)}
+      onCancel={onCancel}
+    >
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="reset-password">新しいパスワード（8 文字以上）</Label>
+        <Input
+          id="reset-password"
+          type="password"
+          autoComplete="new-password"
+          data-autofocus
+          value={password}
+          aria-invalid={error ? true : undefined}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {error && <p className="error m-0 text-sm">{error}</p>}
+      </div>
+    </ConfirmDialog>
   );
 };
 

@@ -647,6 +647,12 @@
     gap: 0.5rem;
   }
 
+  /* 確認ダイアログ（ConfirmDialog） */
+
+  .confirm-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+  }
+
   /* ページ共通 */
 
   .page {
