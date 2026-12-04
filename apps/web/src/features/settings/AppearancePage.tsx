@@ -91,7 +91,13 @@ const CommentSettings = () => {
         <Button
           variant="outline"
           className="w-fit"
-          onClick={() => setCommentAppearance(DEFAULT_COMMENT_APPEARANCE)}
+          onClick={() =>
+            // ずらす秒数はプレイヤーで合わせるものなので、ここでは戻さない
+            setCommentAppearance({
+              opacity: DEFAULT_COMMENT_APPEARANCE.opacity,
+              scale: DEFAULT_COMMENT_APPEARANCE.scale,
+            })
+          }
         >
           {t('appearance.reset')}
         </Button>

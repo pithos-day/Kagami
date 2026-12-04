@@ -153,8 +153,10 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       }
       if (!playing) return;
 
-      const wall = wallTimeRef.current();
-      if (wall === undefined) return;
+      const shownWall = wallTimeRef.current();
+      if (shownWall === undefined) return;
+      // ずらす設定の分だけ、前（遅らせるとき）や後（早めるとき）のコメントを出す
+      const wall = shownWall - getCommentAppearance().delay * 1000;
       if (lastWall === undefined || wall < lastWall || wall - lastWall > JUMP_MS) {
         // 最初とシークしたあとは、そこから先のコメントだけ出す
         if (lastWall !== undefined) clear();

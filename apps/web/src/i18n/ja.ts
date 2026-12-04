@@ -49,6 +49,13 @@ export const ja = {
   'appearance.comments.preview': 'コメントの表示の例',
   'appearance.reset': '既定に戻す',
 
+  // プレイヤーの設定
+  'player.commentDelay': 'コメントのずれ',
+  'player.commentDelay.seconds': 'コメントをずらす秒数',
+  'player.commentDelay.unit': '秒',
+  'player.commentDelay.hint': 'プラスで遅く、マイナスで早く',
+  'player.commentDelay.reset': '0 に戻す',
+
   // 実況コメント
   'comments.show': 'コメントを流す',
   'comments.hide': 'コメントを消す',
