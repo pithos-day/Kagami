@@ -37,7 +37,7 @@ export const ProgramList = ({ programs }: { programs: Program[] }) => {
             <li key={program.id}>
               <button
                 type="button"
-                className="list-item list-item-button"
+                className="list-row list-row-button"
                 onClick={() => setSelectedId(program.id)}
               >
                 <p className="list-meta">

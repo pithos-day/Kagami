@@ -41,7 +41,7 @@ export const ReservesPage = () => {
       ) : (
         <ul className="list">
           {items.map((reserve) => (
-            <li key={reserve.id} className="list-item" data-disabled={reserve.isSkip || undefined}>
+            <li key={reserve.id} className="list-row" data-disabled={reserve.isSkip || undefined}>
               <div>
                 <p className="list-meta">
                   {formatRange(reserve.startAt, reserve.endAt)}

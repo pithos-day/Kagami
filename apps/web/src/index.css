@@ -637,7 +637,7 @@
     overflow: hidden;
   }
 
-  .list-item {
+  .list-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -645,7 +645,7 @@
     padding: 0.75rem 1rem;
   }
 
-  .list-item-button {
+  .list-row-button {
     display: block;
     width: 100%;
     border: 0;
@@ -653,12 +653,12 @@
     text-align: left;
   }
 
-  .list-item-button:hover {
+  .list-row-button:hover {
     filter: brightness(0.97);
   }
 
   .list > li + li,
-  .list-item + .list-item {
+  .list-row + .list-row {
     border-top: 1px solid var(--border);
   }
 
@@ -671,7 +671,7 @@
     font-weight: 600;
   }
 
-  .list-item[data-disabled] .list-title {
+  .list-row[data-disabled] .list-title {
     color: var(--muted-foreground);
   }
 

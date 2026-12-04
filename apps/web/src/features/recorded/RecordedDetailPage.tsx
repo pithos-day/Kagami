@@ -96,7 +96,7 @@ export const RecordedDetailPage = () => {
         <h2>ファイル</h2>
         <ul className="list">
           {item.videoFiles?.map((file) => (
-            <li key={file.id} className="list-item">
+            <li key={file.id} className="list-row">
               <div>
                 <p className="list-title">{file.name}</p>
                 <p className="list-meta">

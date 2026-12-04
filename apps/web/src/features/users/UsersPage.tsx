@@ -59,7 +59,7 @@ type RowProps = {
 const UserRow = ({ user, pending, onRole, onPassword, onDelete }: RowProps) => {
   const me = useCurrentUser();
   return (
-    <li className="list-item">
+    <li className="list-row">
       <div>
         <p className="list-title flex items-center gap-2">
           <UserAvatar person={user} size={24} />

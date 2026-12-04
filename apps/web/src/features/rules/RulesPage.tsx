@@ -53,7 +53,7 @@ export const RulesPage = () => {
             return (
               <li
                 key={rule.id}
-                className="list-item"
+                className="list-row"
                 data-disabled={!rule.reserveOption.enable || undefined}
               >
                 <div>
