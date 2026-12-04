@@ -9,12 +9,16 @@ import {
   useSetRecordedProtected,
 } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl, videoDownloadUrl } from '../../api/epgstation/urls.ts';
-import { useRecordedMeta, useSetFavorite } from '../../api/kagami/recorded.ts';
+import {
+  type RecordedArchive,
+  useRecordedMeta,
+  useSetFavorite,
+} from '../../api/kagami/recorded.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { t } from '../../i18n/index.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
-import { formatRange } from '../../lib/time.ts';
+import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 
@@ -28,6 +32,7 @@ export const RecordedDetailPage = () => {
   const isAdmin = useIsAdmin();
   const meta = useRecordedMeta();
   const owner = meta.data?.owners[recordedId];
+  const archive = meta.data?.archives[recordedId];
   const [playingFileId, setPlayingFileId] = useState<number>();
   const channelName = useMemo(
     () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
@@ -59,6 +64,12 @@ export const RecordedDetailPage = () => {
           {item.isRecording && <span className="badge badge-danger">録画中</span>}
           {item.isEncoding && <span className="badge">エンコード中</span>}
           {item.isProtected && <span className="badge">保護</span>}
+          {archive?.state === 'encoding' && <span className="badge">保存用にエンコード中</span>}
+          {archive?.state === 'failed' && (archive.permanent || archive.attempts >= 3) && (
+            <span className="badge badge-danger" title={archive.error}>
+              保存用のエンコードに失敗
+            </span>
+          )}
         </p>
         <h1>{item.name}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -119,6 +130,19 @@ export const RecordedDetailPage = () => {
                 <p className="list-title">{file.name}</p>
                 <p className="list-meta">
                   {file.type === 'ts' ? '元の TS' : 'エンコード済み'}　{formatBytes(file.size)}
+                  {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
+                    <>　{archiveExtras(archive)}</>
+                  )}
+                  {archive?.state === 'done' &&
+                    file.id === archive.tsVideoFileId &&
+                    archive.doneAt !== undefined &&
+                    meta.data?.archiveTsRetentionMs !== undefined &&
+                    !item.isProtected && (
+                      <>
+                        　{formatDateTimeShort(archive.doneAt + meta.data.archiveTsRetentionMs)}{' '}
+                        ごろ削除
+                      </>
+                    )}
                 </p>
               </div>
               <div className="list-actions">
@@ -148,6 +172,12 @@ export const RecordedDetailPage = () => {
 };
 
 /** お気に入りの☆。押すと切り替わり、お気に入りにした人の数を出す */
+/** Kagami が保存用にエンコードした mp4 に、別に残したもの */
+const archiveExtras = (archive: RecordedArchive) =>
+  [archive.captions && '字幕', archive.subAudio && '副音声'].filter(Boolean).join('・') || '';
+
+const formatDateTimeShort = (ms: number) => `${formatDate(ms)} ${formatTime(ms)}`;
+
 const FavoriteButton = ({ recordedId }: { recordedId: number }) => {
   const meta = useRecordedMeta();
   const setFavorite = useSetFavorite();

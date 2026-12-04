@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { type RecordedMeta, toggleFavorite } from './recorded.ts';
 
-const meta: RecordedMeta = { owners: {}, favorites: { '1': 2 }, myFavorites: [], progress: {} };
+const meta: RecordedMeta = {
+  owners: {},
+  favorites: { '1': 2 },
+  myFavorites: [],
+  progress: {},
+  archives: {},
+};
 
 describe('toggleFavorite', () => {
   it('お気に入りにすると数が増え、自分の一覧に入る', () => {

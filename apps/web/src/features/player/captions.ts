@@ -1,26 +1,33 @@
-/** ARIB 字幕と文字スーパーの表示。transcoder が HLS に載せた ID3 timed metadata を aribb24.js で canvas に描く */
+/**
+ * ARIB 字幕と文字スーパーの表示。transcoder が HLS に載せた ID3 timed metadata、
+ * または保存用の mp4 と別に残した同じデータを、aribb24.js で canvas に描く
+ */
 export type Captions = {
   setVisible: (visible: boolean) => void;
   destroy: () => void;
 };
 
-/**
- * video 要素の親要素に字幕の canvas を重ねる（親は position: relative にしておく）。
- * hls.js でも iOS のネイティブ再生でも、ID3 は video の textTracks（metadata）に届くので同じ方法で拾える。
- */
-export const attachCaptions = async (video: HTMLVideoElement): Promise<Captions> => {
-  // aribb24.js は大きいので、字幕を出すときだけ読み込む
-  const { CanvasMainThreadRenderer, Controller, HLSFeeder } = await import('aribb24.js');
+type Feeder = import('aribb24.js').HLSFeeder | import('aribb24.js').MPEGTSFeeder;
 
-  // 1 つの feeder は字幕か文字スーパーのどちらかしか受け取らないので、それぞれ用意して重ねる
+/**
+ * video 要素の親要素に字幕と文字スーパーの canvas を重ねる（親は position: relative にしておく）。
+ * 1 つの feeder は字幕か文字スーパーのどちらかしか受け取らないので、それぞれ用意して重ねる
+ */
+const attachLayers = async (
+  video: HTMLVideoElement,
+  makeFeeder: (aribb24: typeof import('aribb24.js'), type: 'Caption' | 'Superimpose') => Feeder,
+): Promise<Captions> => {
+  // aribb24.js は大きいので、字幕を出すときだけ読み込む
+  const aribb24 = await import('aribb24.js');
   const layers = (['Caption', 'Superimpose'] as const).map((type) => {
-    const controller = new Controller();
-    const feeder = new HLSFeeder({ receive: { type } });
-    const renderer = new CanvasMainThreadRenderer();
+    const controller = new aribb24.Controller();
+    const feeder = makeFeeder(aribb24, type);
+    const renderer = new aribb24.CanvasMainThreadRenderer();
     controller.attachFeeder(feeder);
     controller.attachRenderer(renderer);
     controller.attachMedia(video);
-    feeder.attachMedia(video);
+    // HLS の feeder は video の textTracks から自分で拾う（元の順番どおり、controller の後に付ける）
+    if (feeder instanceof aribb24.HLSFeeder) feeder.attachMedia(video);
     return { controller, feeder, renderer };
   });
 
@@ -41,4 +48,35 @@ export const attachCaptions = async (video: HTMLVideoElement): Promise<Captions>
       }
     },
   };
+};
+
+/**
+ * HLS に載った字幕を出す。
+ * hls.js でも iOS のネイティブ再生でも、ID3 は video の textTracks（metadata）に届くので同じ方法で拾える
+ */
+export const attachCaptions = (video: HTMLVideoElement) =>
+  attachLayers(video, ({ HLSFeeder }, type) => new HLSFeeder({ receive: { type } }));
+
+/** 保存した字幕のデータ（server の captions.json）。t は再生位置（秒）、d は ID3 タグ（base64） */
+type StoredCaption = { t: number; d: string };
+
+/**
+ * エンコード済みの mp4 に、別に保存した字幕を出す。
+ * 全部を最初に渡しておく（aribb24.js はシークしても渡したデータを残し、その位置の字幕から描き直す）
+ */
+export const attachStoredCaptions = async (
+  video: HTMLVideoElement,
+  url: string,
+): Promise<Captions> => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`字幕を読めません（${res.status}）`);
+  const stored = ((await res.json()) as StoredCaption[]).map(({ t, d }) => ({
+    t,
+    data: Uint8Array.from(atob(d), (c) => c.charCodeAt(0)),
+  }));
+  return attachLayers(video, ({ MPEGTSFeeder }, type) => {
+    const feeder = new MPEGTSFeeder({ receive: { type } });
+    for (const { t, data } of stored) feeder.feedID3(data, t);
+    return feeder;
+  });
 };

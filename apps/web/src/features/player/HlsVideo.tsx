@@ -15,7 +15,12 @@ type Props = {
   onMedia?: (media: Media | undefined) => void;
 };
 
-export type Media = { video: HTMLVideoElement; hls: Hls | undefined };
+export type Media = {
+  video: HTMLVideoElement;
+  hls: Hls | undefined;
+  /** 音を出している要素。副音声を別のファイルで鳴らしているときだけ video と別になる */
+  sound?: HTMLMediaElement;
+};
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
 export const HlsVideo = ({

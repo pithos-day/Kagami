@@ -86,7 +86,9 @@ export const PlayerControls = ({
   heatmap,
 }: Props) => {
   const { video, hls } = media;
-  const playback = usePlayback(video);
+  // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
+  const sound = media.sound ?? video;
+  const playback = usePlayback(video, sound);
   // コメントを流しているときだけ、設定にずらす秒数を出す
   const commentsOn = comments?.value === true && comments.disabledReason === undefined;
   const [visible, setVisible] = useState(true);
@@ -161,8 +163,8 @@ export const PlayerControls = ({
     else video.pause();
   };
   const toggleMute = () => {
-    video.muted = !video.muted;
-    if (!video.muted && video.volume === 0) video.volume = 0.5;
+    sound.muted = !sound.muted;
+    if (!sound.muted && sound.volume === 0) sound.volume = 0.5;
   };
   const goFullscreen = () => {
     if (fullscreenTarget.current) toggleFullscreen(fullscreenTarget.current);
@@ -288,7 +290,7 @@ export const PlayerControls = ({
             {playback.paused ? <Play className="size-5" /> : <Pause className="size-5" />}
           </IconButton>
           <Volume
-            video={video}
+            sound={sound}
             muted={playback.muted}
             volume={playback.volume}
             onMute={toggleMute}
@@ -394,20 +396,22 @@ const IconButton = ({
   </button>
 );
 
-/** video の状態のうち、操作部の表示に使うもの */
-const usePlayback = (video: HTMLVideoElement) => {
-  const read = () => ({ paused: video.paused, muted: video.muted, volume: video.volume });
+/** video の状態のうち、操作部の表示に使うもの。音量とミュートは音を出している要素（sound）から読む */
+const usePlayback = (video: HTMLVideoElement, sound: HTMLMediaElement) => {
+  const read = () => ({ paused: video.paused, muted: sound.muted, volume: sound.volume });
   const [state, setState] = useState(read);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: video が変わったときだけ付け直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: video と sound が変わったときだけ付け直す
   useEffect(() => {
     const update = () => setState(read());
     const events = ['play', 'pause', 'volumechange', 'loadedmetadata'];
     for (const name of events) video.addEventListener(name, update);
+    sound.addEventListener('volumechange', update);
     update();
     return () => {
       for (const name of events) video.removeEventListener(name, update);
+      sound.removeEventListener('volumechange', update);
     };
-  }, [video]);
+  }, [video, sound]);
   return state;
 };
 
@@ -636,12 +640,12 @@ const SeekBar = ({
 };
 
 const Volume = ({
-  video,
+  sound,
   muted,
   volume,
   onMute,
 }: {
-  video: HTMLVideoElement;
+  sound: HTMLMediaElement;
   muted: boolean;
   volume: number;
   onMute: () => void;
@@ -667,8 +671,8 @@ const Volume = ({
         aria-label="音量"
         className="w-0 accent-white opacity-0 transition-all group-hover/volume:w-20 group-hover/volume:opacity-100 focus-visible:w-20 focus-visible:opacity-100"
         onChange={(e) => {
-          video.volume = Number(e.target.value);
-          video.muted = video.volume === 0;
+          sound.volume = Number(e.target.value);
+          sound.muted = sound.volume === 0;
         }}
       />
     </div>

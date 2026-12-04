@@ -11,6 +11,26 @@ export type RecordedMeta = {
   myFavorites: string[];
   /** 自分がどこまで見たか（録画の先頭からの秒） */
   progress: Record<string, number>;
+  /** 保存用の mp4 にエンコードした記録 */
+  archives: Record<string, RecordedArchive>;
+  /** エンコードが終わってから元の TS を消すまでの時間（ミリ秒） */
+  archiveTsRetentionMs?: number;
+};
+
+/** 保存用の mp4 へのエンコードの記録（server の store.Archive） */
+export type RecordedArchive = {
+  state: 'encoding' | 'done' | 'failed';
+  tsVideoFileId: number;
+  /** EPGStation に登録した mp4 のビデオファイル ID */
+  encodedVideoFileId?: number;
+  attempts: number;
+  error?: string;
+  permanent?: boolean;
+  /** 字幕のデータと副音声を別に残したか */
+  captions?: boolean;
+  subAudio?: boolean;
+  doneAt?: number;
+  tsDeletedAt?: number;
 };
 
 const metaKey = ['recordedMeta'] as const;

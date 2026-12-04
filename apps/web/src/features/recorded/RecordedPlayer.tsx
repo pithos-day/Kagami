@@ -76,8 +76,22 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
     return <div className="player player-placeholder muted">読み込み中…</div>;
   }
   const start = resumePosition(meta.data?.progress[recorded.id], duration.data);
+  // Kagami がエンコードした mp4 なら、別に残した字幕と副音声も使う
+  const archive = meta.data?.archives[recorded.id];
+  const archived = archive?.state === 'done' && archive.encodedVideoFileId === file.id;
   return file.type === 'encoded' ? (
-    <EncodedPlayer fileId={file.id} start={start} comments={comments} onTimeUpdate={report} />
+    <EncodedPlayer
+      fileId={file.id}
+      start={start}
+      comments={comments}
+      onTimeUpdate={report}
+      captionsUrl={
+        archived && archive.captions ? `/api/kagami/recorded/${recorded.id}/captions` : undefined
+      }
+      subAudioUrl={
+        archived && archive.subAudio ? `/api/kagami/recorded/${recorded.id}/sub-audio` : undefined
+      }
+    />
   ) : (
     <TsPlayer
       videoFileId={file.id}
@@ -94,15 +108,21 @@ const EncodedPlayer = ({
   start,
   comments,
   onTimeUpdate,
+  captionsUrl,
+  subAudioUrl,
 }: {
   fileId: number;
   start: number;
   comments: ReturnType<typeof useComments>;
   onTimeUpdate: (position: number) => void;
+  captionsUrl?: string;
+  subAudioUrl?: string;
 }) => {
   return (
     <VideoFilePlayer
       src={`/api/epg/videos/${fileId}`}
+      captionsUrl={captionsUrl}
+      subAudioUrl={subAudioUrl}
       start={start}
       onTimeUpdate={onTimeUpdate}
       heatmap={comments.heatmap}
