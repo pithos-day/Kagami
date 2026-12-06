@@ -129,7 +129,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	if ctx.Err() != nil {
 		return result{}, ctx.Err()
 	}
-	if stats.mostlyScrambled() {
+	if stats.scrambledOverOnePercent() {
 		return result{}, permanentError{fmt.Sprintf("スクランブルが解除されていない録画です（%d / %d パケット）", stats.scrambled, stats.packets)}
 	}
 	// ffmpeg が先に止まったときは、その理由のほうが役に立つので先に見る

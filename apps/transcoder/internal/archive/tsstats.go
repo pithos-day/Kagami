@@ -134,8 +134,8 @@ func countAudio(s []byte) int {
 	return audio
 }
 
-// mostlyScrambled は、スクランブルが解除されていないパケットが 1% を超えるとき true。
+// scrambledOverOnePercent は、スクランブルが解除されていないパケットが 1% を超えるとき true。
 // B-CAS カードが読めないまま録画すると、ほとんどのパケットが暗号のまま残る
-func (s *tsStats) mostlyScrambled() bool {
+func (s *tsStats) scrambledOverOnePercent() bool {
 	return s.packets > 0 && s.scrambled*100 > s.packets
 }

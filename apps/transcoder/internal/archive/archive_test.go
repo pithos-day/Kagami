@@ -61,12 +61,12 @@ func TestTSStats(t *testing.T) {
 	// 半端な長さで分けて書いても数えられる
 	_, _ = s.Write(ts[:300])
 	_, _ = s.Write(ts[300:])
-	if s.packets != 100 || s.maxAudio != 2 || s.mostlyScrambled() {
+	if s.packets != 100 || s.maxAudio != 2 || s.scrambledOverOnePercent() {
 		t.Fatalf("packets=%d maxAudio=%d scrambled=%d", s.packets, s.maxAudio, s.scrambled)
 	}
 	_, _ = s.Write(tsPacket(0x100, false, true, nil))
 	_, _ = s.Write(tsPacket(0x100, false, true, nil))
-	if !s.mostlyScrambled() {
+	if !s.scrambledOverOnePercent() {
 		t.Fatalf("2/102 のスクランブルは 1%% を超える")
 	}
 }
