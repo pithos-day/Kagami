@@ -12,10 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tsreadex"
 )
 
@@ -133,10 +134,10 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	}
 	// ffmpeg が先に止まったときは、その理由のほうが役に立つので先に見る
 	if mainErr != nil {
-		return result{}, fmt.Errorf("ffmpeg（映像）が失敗しました: %w: %s", mainErr, mainStderr.last())
+		return result{}, fmt.Errorf("ffmpeg（映像）が失敗しました: %w: %s", mainErr, mainStderr.LastLine())
 	}
 	if subErr != nil {
-		return result{}, fmt.Errorf("ffmpeg（副音声）が失敗しました: %w: %s", subErr, subStderr.last())
+		return result{}, fmt.Errorf("ffmpeg（副音声）が失敗しました: %w: %s", subErr, subStderr.LastLine())
 	}
 	if filterErr != nil {
 		return result{}, fmt.Errorf("tsreadex が失敗しました: %w", filterErr)
@@ -150,7 +151,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		if !m.follower.RecordingFinished(ctx, req.VideoFileID) {
 			return result{}, errors.New("録画が終わる前に入力が途切れました")
 		}
-		if tsDuration, err = fetchDuration(ctx, videoURL); err != nil {
+		if tsDuration, err = epgstation.VideoDuration(ctx, videoURL); err != nil {
 			return result{}, err
 		}
 	}
@@ -207,7 +208,7 @@ func (m *Manager) openInput(ctx context.Context, req Request, videoURL string) (
 		body, err := m.follower.FollowRecording(ctx, req.VideoFileID)
 		return body, -1, 0, err
 	}
-	duration, err := fetchDuration(ctx, videoURL)
+	duration, err := epgstation.VideoDuration(ctx, videoURL)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -226,10 +227,10 @@ func (m *Manager) openInput(ctx context.Context, req Request, videoURL string) (
 	return res.Body, res.ContentLength, duration, nil
 }
 
-func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailBuffer) {
+func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailbuf.Buffer) {
 	// ライブの変換や録画を邪魔しないよう、優先度を下げて動かす
 	cmd := exec.CommandContext(ctx, "nice", append([]string{"-n", "19", m.tools.FFmpeg}, args...)...)
-	stderr := &tailBuffer{}
+	stderr := tailbuf.New(4096)
 	cmd.Stderr = stderr
 	return cmd, stderr
 }
@@ -339,51 +340,6 @@ func parseProbe(b []byte) (probeResult, error) {
 	return r, nil
 }
 
-func fetchDuration(ctx context.Context, videoURL string) (float64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, videoURL+"/duration", nil)
-	if err != nil {
-		return 0, err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("EPGStation に接続できません: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("録画の長さを取得できません（%d）", res.StatusCode)
-	}
-	var body struct {
-		Duration float64 `json:"duration"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		return 0, fmt.Errorf("録画の長さを読めません: %w", err)
-	}
-	return body.Duration, nil
-}
-
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
-
-// tailBuffer は ffmpeg のエラー出力の最後だけを残す
-type tailBuffer struct {
-	mu  sync.Mutex
-	buf []byte
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.buf = append(b.buf, p...)
-	if len(b.buf) > 4096 {
-		b.buf = b.buf[len(b.buf)-4096:]
-	}
-	return len(p), nil
-}
-
-func (b *tailBuffer) last() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	lines := strings.Split(strings.TrimSpace(string(b.buf)), "\n")
-	return lines[len(lines)-1]
-}

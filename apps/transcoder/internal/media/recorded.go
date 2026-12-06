@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
@@ -126,7 +127,7 @@ func (rt Runtime) Recordings(ctx context.Context) ([]Recording, error) {
 }
 
 func (rt Runtime) seekRecorded(ctx context.Context, url string, position float64) (int64, float64, error) {
-	duration, err := videoDuration(ctx, url)
+	duration, err := epgstation.VideoDuration(ctx, url)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -164,28 +165,6 @@ func (rt Runtime) seekRecorded(ctx context.Context, url string, position float64
 func clampOffset(offset, size int64) int64 {
 	offset = min(max(offset, 0), size-probeBytes)
 	return offset / mpegts.PacketSize * mpegts.PacketSize
-}
-
-func videoDuration(ctx context.Context, url string) (float64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/duration", nil)
-	if err != nil {
-		return 0, err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("EPGStation に接続できません: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("録画の長さを取得できません（%d）", res.StatusCode)
-	}
-	var body struct {
-		Duration float64 `json:"duration"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		return 0, fmt.Errorf("録画の長さを読めません: %w", err)
-	}
-	return body.Duration, nil
 }
 
 func readChunk(ctx context.Context, url string, offset int64) ([]byte, int64, error) {

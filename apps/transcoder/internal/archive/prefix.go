@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 )
@@ -51,7 +52,7 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 		return prefix{}
 	}
 	log := m.logger.With("recordedId", req.RecordedID)
-	duration, err := fetchDuration(ctx, videoURL)
+	duration, err := epgstation.VideoDuration(ctx, videoURL)
 	if err != nil {
 		log.Info("録画の長さが分からないので、前の部分は足しません", "err", err)
 		return prefix{}

@@ -16,7 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tsreadex"
 )
@@ -153,7 +155,7 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	defer stdin.Close()
 	defer rt.waitFilter(ctx, filter, body, filterStderr)
 
-	stderr := &tailBuffer{max: 4096}
+	stderr := tailbuf.New(4096)
 	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q)...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
@@ -185,7 +187,7 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 		if src.Kind == Live {
 			return ErrLiveInterrupted
 		}
-		return fmt.Errorf("変換に失敗しました: %s", lastLine(stderr.String()))
+		return fmt.Errorf("変換に失敗しました: %s", stderr.LastLine())
 	}
 	if src.Kind == Live {
 		// ライブは入力が途切れない限り終わらない
@@ -229,12 +231,12 @@ func (rt Runtime) openInput(ctx context.Context, p *Pipeline, src Source) (body 
 
 // startFilter は body を tsreadex に通し始め、その出力を読むパイプを返す。
 // 返したパイプは呼び出し側が閉じ、tsreadex は waitFilter で待つ
-func (rt Runtime) startFilter(ctx context.Context, p *Pipeline, body io.Reader) (*exec.Cmd, *os.File, *tailBuffer, error) {
+func (rt Runtime) startFilter(ctx context.Context, p *Pipeline, body io.Reader) (*exec.Cmd, *os.File, *tailbuf.Buffer, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	filterStderr := &tailBuffer{max: 2048}
+	filterStderr := tailbuf.New(2048)
 	filter := exec.CommandContext(ctx, rt.TSReadEx, tsreadex.Args...)
 	filter.Stdin = body
 	if p.signal != nil {
@@ -254,7 +256,7 @@ func (rt Runtime) startFilter(ctx context.Context, p *Pipeline, body io.Reader) 
 }
 
 // waitFilter は tsreadex の終了を待つ。ffmpeg が先に終わったときは、Mirakurun の接続を閉じて tsreadex の入力を止める
-func (rt Runtime) waitFilter(ctx context.Context, filter *exec.Cmd, body io.Closer, filterStderr *tailBuffer) {
+func (rt Runtime) waitFilter(ctx context.Context, filter *exec.Cmd, body io.Closer, filterStderr *tailbuf.Buffer) {
 	body.Close()
 	if err := filter.Wait(); err != nil && ctx.Err() == nil {
 		rt.Logger.Debug("tsreadex が終了しました", "err", err, "stderr", filterStderr.String())
@@ -265,7 +267,7 @@ func (rt Runtime) waitFilter(ctx context.Context, filter *exec.Cmd, body io.Clos
 // ファイルの先頭の放送時刻は、いまの長さから見積もる（ffprobe の長さなので 1〜2 秒ずれることがある）
 func (rt Runtime) openFeed(ctx context.Context, feed Feed) (io.ReadCloser, time.Time, error) {
 	url := rt.EPGStationURL + "/api/videos/" + strconv.FormatInt(feed.VideoFileID, 10)
-	duration, err := videoDuration(ctx, url)
+	duration, err := epgstation.VideoDuration(ctx, url)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -349,32 +351,4 @@ func watchReady(ctx context.Context, playlist string, ready chan<- struct{}) {
 			}
 		}
 	}
-}
-
-// tailBuffer は ffmpeg の stderr の末尾だけを残す
-type tailBuffer struct {
-	mu  sync.Mutex
-	buf []byte
-	max int
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.buf = append(b.buf, p...)
-	if len(b.buf) > b.max {
-		b.buf = b.buf[len(b.buf)-b.max:]
-	}
-	return len(p), nil
-}
-
-func (b *tailBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return string(b.buf)
-}
-
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return lines[len(lines)-1]
 }
