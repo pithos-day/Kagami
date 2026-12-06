@@ -119,9 +119,11 @@ func run(logger *slog.Logger) error {
 	mux := http.NewServeMux()
 	mux.Handle("/archive/", archives.Handler())
 	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする
+	// 画面は裏のタブでも 1 秒ごとに聞きに来るが、Chrome は裏のタブが続くとタイマーを 1 分に 1 回まで間引くので、
+	// それより長く待ってからやめる（ページを閉じたときは画面が止めるよう知らせる）
 	probe := antenna.New(func(ctx context.Context, id int64) (io.ReadCloser, error) {
 		return rt.OpenService(ctx, id, false)
-	}, sessions.YieldTuner, 10*time.Second, logger)
+	}, sessions.YieldTuner, 90*time.Second, logger)
 	probe.SetUsage(rt.ServiceUsage)
 	// チューナーの C/N（任意）。tuner-signal を起動して TUNER_SIGNAL_URL を設定したときだけ
 	if cfg.TunerSignalURL != "" {

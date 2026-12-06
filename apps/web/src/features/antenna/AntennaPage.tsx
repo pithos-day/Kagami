@@ -90,6 +90,8 @@ export const AntennaPage = () => {
     enabled: measuring,
     queryFn: () => fetchAntenna(selected ?? 0),
     refetchInterval: POLL_MS,
+    // 別のタブに移っても測り続ける（止めると transcoder が測定をやめてチューナーを返してしまう）
+    refetchIntervalInBackground: true,
     gcTime: 0,
     retry: false,
   });
