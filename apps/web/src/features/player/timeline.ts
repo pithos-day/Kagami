@@ -4,6 +4,7 @@
  */
 
 import { pad2 } from '../../lib/format.ts';
+import { formatTime } from '../../lib/time.ts';
 
 export type Fragment = { start: number; duration: number; programDateTime: number | null };
 
@@ -256,4 +257,10 @@ export const liveTimeLabel = ({
   if (wall >= programStart || !withName) return time;
   const name = programAt(programs, wall)?.name;
   return name ? `${time} ${truncate(name, 24)}` : time;
+};
+
+/** 放送時刻（時:分:秒） */
+export const formatClock = (ms: number) => {
+  const d = new Date(ms);
+  return `${formatTime(ms)}:${pad2(d.getSeconds())}`;
 };

@@ -1,0 +1,242 @@
+import { type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
+import type { Media } from './HlsVideo.tsx';
+import type { Timeline } from './PlayerControls.tsx';
+import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
+import {
+  availableRanges,
+  formatClock,
+  formatProgramTime,
+  isPlayingRecording,
+  liveBarRange,
+  liveTimeLabel,
+  programBoundaries,
+  type Range,
+} from './timeline.ts';
+import { useFragments } from './useFragments.ts';
+import { useTick } from './useTick.ts';
+
+type Bar = {
+  /** 再生位置（0〜1）。ここまでを再生済みの色にする */
+  position: number;
+  /** 再生できる範囲（白） */
+  ranges: { from: number; to: number }[];
+  /** ここより右は未来（ライブ）で、ここまでしか動かせない（0〜1） */
+  maxSeekable: number;
+  /** 番組の切れ目（0〜1） */
+  marks?: number[];
+  /** 0〜1 の位置へ動く */
+  seek: (ratio: number) => void;
+  /** 0〜1 の位置の時刻の表示 */
+  label: (ratio: number) => string;
+};
+
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+
+const useBar = (
+  video: HTMLVideoElement,
+  hls: Media['hls'],
+  timeline: Timeline,
+): Bar | undefined => {
+  useTick(video);
+  const fragments = useFragments(hls);
+
+  if (timeline.kind === 'live') {
+    if (!hls) return undefined;
+    const { programStart, programEnd, recording } = timeline;
+    const programs = timeline.programs ?? [];
+    const now = liveWallTime(video, fragments, timeline);
+    // 録画から再生しているときは、受信した区間ではなく録画の全体から選ぶ
+    const received: Range[] = isPlayingRecording(recording) ? [] : availableRanges(fragments);
+    const available = recording
+      ? [...received, { from: recording.from, to: Date.now() }]
+      : received;
+    const range = liveBarRange({
+      programStart,
+      programEnd,
+      earliest: available.length > 0 ? Math.min(...available.map((r) => r.from)) : undefined,
+      now: Date.now(),
+    });
+    const start = range.from;
+    const span = range.to - range.from;
+    const ratio = (wall: number) => clamp01((wall - start) / span);
+    const ranges = available.map((r) => ({ from: ratio(r.from), to: ratio(r.to) }));
+    const position = now !== undefined ? ratio(now) : 1;
+    return {
+      position,
+      ranges,
+      maxSeekable: ratio(Date.now()),
+      // 伸ばした部分の番組の切れ目と、放送中の番組の開始
+      marks: programBoundaries(programs, start, range.to)
+        .filter((at) => programStart === undefined || at <= programStart)
+        .map(ratio),
+      seek: (r) => seekLive(video, fragments, timeline, start + r * span),
+      // 放送中の番組の開始からの時間。それより前はマイナスの時間と、そのときの番組名
+      label: (r) => {
+        const wall = start + r * span;
+        return liveTimeLabel({ wall, programStart, programs }) ?? formatClock(wall);
+      },
+    };
+  }
+
+  if (timeline.kind === 'recorded') {
+    const { duration, offset } = timeline;
+    if (!duration) return undefined;
+    const position = clamp01((offset + video.currentTime) / duration);
+    return {
+      position,
+      // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、全体を再生できる範囲にする
+      ranges: [{ from: 0, to: 1 }],
+      maxSeekable: 1,
+      seek: (r) => seekRecorded(video, timeline, r * duration),
+      label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
+    };
+  }
+
+  const duration = video.duration;
+  if (!Number.isFinite(duration) || duration <= 0) return undefined;
+  return {
+    position: video.currentTime / duration,
+    // ファイルは Range で読めるのでどこへでも動ける。読み込み済みの範囲だけにすると、
+    // シークした先より左が再生済みの色にならない
+    ranges: [{ from: 0, to: 1 }],
+    maxSeekable: 1,
+    seek: (r) => {
+      video.currentTime = r * duration;
+    },
+    label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
+  };
+};
+
+export const SeekBar = ({
+  video,
+  hls,
+  timeline,
+  heatmap,
+  onActivity,
+}: {
+  video: HTMLVideoElement;
+  hls: Media['hls'];
+  timeline: Timeline;
+  heatmap?: readonly number[];
+  onActivity: () => void;
+}) => {
+  const bar = useBar(video, hls, timeline);
+  const ref = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<number>();
+  const [drag, setDrag] = useState<number>();
+  // pointerup はドラッグの開始と同じ描画の間に来ることがあるので、state ではなく ref で見る
+  const dragging = useRef(false);
+
+  if (!bar) return <div className="h-4" />;
+
+  const ratioOf = (e: ReactPointerEvent) => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect) return 0;
+    return Math.min(bar.maxSeekable, clamp01((e.clientX - rect.left) / rect.width));
+  };
+  const position = drag ?? bar.position;
+  const shown = drag ?? hover;
+
+  return (
+    <div
+      ref={ref}
+      role="slider"
+      tabIndex={-1}
+      aria-label="再生位置"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(position * 100)}
+      aria-valuetext={bar.label(position)}
+      className="group relative flex h-4 cursor-pointer touch-none items-center"
+      onPointerDown={(e) => {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // 取れなくてもバーの上なら動かせる
+        }
+        dragging.current = true;
+        setDrag(ratioOf(e));
+        onActivity();
+      }}
+      onPointerMove={(e) => {
+        const r = ratioOf(e);
+        setHover(r);
+        if (dragging.current) setDrag(r);
+        onActivity();
+      }}
+      onPointerUp={(e) => {
+        if (dragging.current) bar.seek(ratioOf(e));
+        dragging.current = false;
+        setDrag(undefined);
+      }}
+      onPointerLeave={() => setHover(undefined)}
+    >
+      {heatmap && <Heatmap values={heatmap} />}
+      <div className="relative h-1 w-full rounded-full bg-white/20 transition-[height] group-hover:h-1.5">
+        {/* まだ放送していない部分 */}
+        <div
+          className="absolute inset-y-0 right-0 rounded-r-full bg-black/40"
+          style={{ left: `${bar.maxSeekable * 100}%` }}
+        />
+        {/* 再生できる区間（ライブでは見た区間） */}
+        {bar.ranges.map((r) => (
+          <div
+            key={`${r.from}`}
+            className="absolute inset-y-0 bg-white/50"
+            style={{ left: `${r.from * 100}%`, width: `${Math.max(0, r.to - r.from) * 100}%` }}
+          />
+        ))}
+        {/* 番組の切れ目 */}
+        {bar.marks?.map((m) => (
+          <div
+            key={`mark:${m}`}
+            className="absolute -inset-y-0.5 z-[1] w-0.5 -translate-x-1/2 bg-white/80"
+            style={{ left: `${m * 100}%` }}
+          />
+        ))}
+        {/* 再生済み。再生できる区間の中だけテーマの色にする */}
+        {bar.ranges.map((r) => {
+          const to = Math.min(r.to, bar.position);
+          if (to <= r.from) return null;
+          return (
+            <div
+              key={`played:${r.from}`}
+              className="absolute inset-y-0 bg-primary"
+              style={{ left: `${r.from * 100}%`, width: `${(to - r.from) * 100}%` }}
+            />
+          );
+        })}
+      </div>
+      <div
+        className="absolute size-3 -translate-x-1/2 rounded-full bg-primary transition-transform group-hover:scale-125"
+        style={{ left: `${position * 100}%` }}
+      />
+      {shown !== undefined && (
+        <div
+          className="pointer-events-none absolute bottom-5 -translate-x-1/2 rounded bg-black/80 px-1.5 py-0.5 text-xs whitespace-nowrap"
+          style={{ left: `${shown * 100}%` }}
+        >
+          {bar.label(shown)}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** YouTube の「よく再生されている部分」のような山のグラフ。再生バーのすぐ上に重ねる */
+const Heatmap = ({ values }: { values: readonly number[] }) => {
+  const n = values.length;
+  // 0〜1000 × 0〜100 の座標で、区間の真ん中を通る折れ線の下を塗る
+  const points = values.map((v, i) => `${((i + 0.5) / n) * 1000},${100 - v * 90}`);
+  const d = `M0,100 L0,${100 - values[0] * 90} L${points.join(' L')} L1000,${100 - values[n - 1] * 90} L1000,100 Z`;
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 1000 100"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-x-0 bottom-2.5 h-8 w-full"
+    >
+      <path d={d} className="fill-white/25" />
+    </svg>
+  );
+};
