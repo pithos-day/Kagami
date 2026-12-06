@@ -218,3 +218,19 @@ export const weekLabel = (week: number): string => {
 };
 
 export const toggleWeekday = (week: number, index: number): number => week ^ (1 << index);
+
+/** 一覧に出すルールの条件。放送局は指定がなければ「全局」、曜日・時間帯・除外キーワードは指定したときだけ出す */
+export const ruleConditionLabels = (
+  search: SearchOption,
+  channelNames: ReadonlyMap<number, string>,
+): string[] => {
+  const time = search.times?.[0];
+  return [
+    search.channelIds?.map((id) => channelNames.get(id) ?? id).join('・') || '全局',
+    time && time.week !== ALL_WEEK ? weekLabel(time.week) : undefined,
+    time?.start !== undefined && time.range !== undefined
+      ? `${time.start}時から${time.range}時間`
+      : undefined,
+    search.ignoreKeyword ? `除外: ${search.ignoreKeyword}` : undefined,
+  ].filter((label) => label !== undefined);
+};

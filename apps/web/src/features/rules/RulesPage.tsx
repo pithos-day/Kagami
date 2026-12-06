@@ -8,7 +8,7 @@ import {
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
-import { ALL_WEEK, weekLabel } from './ruleForm.ts';
+import { ruleConditionLabels } from './ruleForm.ts';
 
 export const RulesPage = () => {
   const rules = useRules();
@@ -59,15 +59,7 @@ export const RulesPage = () => {
         <ul className="list">
           {rules.data.rules.map((rule) => {
             const s = rule.searchOption;
-            const time = s.times?.[0];
-            const conditions = [
-              s.channelIds?.map((id) => channelNames.get(id) ?? id).join('・') || '全局',
-              time && time.week !== ALL_WEEK ? weekLabel(time.week) : undefined,
-              time?.start !== undefined && time.range !== undefined
-                ? `${time.start}時から${time.range}時間`
-                : undefined,
-              s.ignoreKeyword ? `除外: ${s.ignoreKeyword}` : undefined,
-            ].filter(Boolean);
+            const conditions = ruleConditionLabels(s, channelNames);
 
             return (
               <li

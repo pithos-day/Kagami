@@ -6,6 +6,7 @@ import {
   isEmptyCondition,
   type RuleForm,
   type RuleOption,
+  ruleConditionLabels,
   ruleToForm,
   toggleWeekday,
   weekLabel,
@@ -131,5 +132,30 @@ describe('weekLabel / toggleWeekday', () => {
     expect(weekLabel(ALL_WEEK)).toBe('毎日');
     expect(weekLabel(0b1000001)).toBe('日・土');
     expect(weekLabel(toggleWeekday(0, 1))).toBe('月');
+  });
+});
+
+describe('ruleConditionLabels', () => {
+  const channelNames = new Map([[1, 'NHK']]);
+
+  it('放送局の指定がなければ「全局」だけを出す', () => {
+    expect(ruleConditionLabels({}, channelNames)).toEqual(['全局']);
+  });
+
+  it('放送局・曜日・時間帯・除外キーワードを並べる。名前の分からない放送局は ID を出す', () => {
+    expect(
+      ruleConditionLabels(
+        {
+          channelIds: [1, 2],
+          times: [{ week: 0b1000001, start: 20, range: 3 }],
+          ignoreKeyword: '再放送',
+        },
+        channelNames,
+      ),
+    ).toEqual(['NHK・2', '日・土', '20時から3時間', '除外: 再放送']);
+  });
+
+  it('毎日なら曜日は出さない', () => {
+    expect(ruleConditionLabels({ times: [{ week: ALL_WEEK }] }, channelNames)).toEqual(['全局']);
   });
 });
