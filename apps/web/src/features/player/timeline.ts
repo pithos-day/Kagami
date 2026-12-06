@@ -162,3 +162,37 @@ export const liveBarRange = ({
     earliest !== undefined && earliest < programStart ? Math.max(earliest, limit) : programStart;
   return { from: Math.min(from, programStart), to: programEnd };
 };
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** 時間（時:分:秒）。番組の開始より前はマイナスにする */
+export const formatProgramTime = (seconds: number) => {
+  const negative = seconds < 0 && Math.floor(Math.abs(seconds)) > 0;
+  const s = Math.floor(Math.abs(seconds));
+  return `${negative ? '-' : ''}${Math.floor(s / 3600)}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
+};
+
+/** 長さが分かっている文字列を max 文字までにする */
+const truncate = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+
+/**
+ * ライブの再生バーで、放送時刻 wall に出す時間。放送中の番組の開始からの時間にし、それより前はマイナスにして、
+ * そのときの番組名を添える。番組が分からなければ undefined（呼ぶ側で時刻を出す）
+ */
+export const liveTimeLabel = ({
+  wall,
+  programStart,
+  programs = [],
+  withName = true,
+}: {
+  wall: number;
+  programStart?: number;
+  programs?: readonly LiveProgram[];
+  withName?: boolean;
+}) => {
+  if (programStart === undefined) return undefined;
+  const time = formatProgramTime((wall - programStart) / 1000);
+  if (wall >= programStart || !withName) return time;
+  const name = programAt(programs, wall)?.name;
+  return name ? `${time} ${truncate(name, 24)}` : time;
+};

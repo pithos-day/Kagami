@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   availableRanges,
+  formatProgramTime,
   liveBarRange,
+  liveTimeLabel,
   mediaTimeAt,
   programAt,
   programBoundaries,
@@ -142,5 +144,43 @@ describe('liveBarRange', () => {
 
   it('番組が分からなければ、いまから 3 時間前まで', () => {
     expect(liveBarRange({ now: T })).toEqual({ from: T - 3 * 3_600_000, to: T });
+  });
+});
+
+describe('formatProgramTime', () => {
+  it('番組の開始からの時間を時:分:秒で出す', () => {
+    expect(formatProgramTime(0)).toBe('0:00:00');
+    expect(formatProgramTime(754.9)).toBe('0:12:34');
+    expect(formatProgramTime(3600 * 2 + 5)).toBe('2:00:05');
+  });
+
+  it('開始より前はマイナスにする（1 秒に満たなければ付けない）', () => {
+    expect(formatProgramTime(-300)).toBe('-0:05:00');
+    expect(formatProgramTime(-0.4)).toBe('0:00:00');
+  });
+});
+
+describe('liveTimeLabel', () => {
+  const programStart = Date.parse('2026-12-06T21:00:00+09:00');
+  const programs = [
+    { startAt: programStart - 3600_000, endAt: programStart, name: 'ひとつ前の番組' },
+    { startAt: programStart, endAt: programStart + 3600_000, name: '放送中の番組' },
+  ];
+
+  it('放送中の番組の中は、開始からの時間にする', () => {
+    expect(liveTimeLabel({ wall: programStart + 90_000, programStart, programs })).toBe('0:01:30');
+  });
+
+  it('前の番組はマイナスの時間と番組名にする', () => {
+    expect(liveTimeLabel({ wall: programStart - 600_000, programStart, programs })).toBe(
+      '-0:10:00 ひとつ前の番組',
+    );
+    expect(
+      liveTimeLabel({ wall: programStart - 600_000, programStart, programs, withName: false }),
+    ).toBe('-0:10:00');
+  });
+
+  it('番組が分からなければ undefined', () => {
+    expect(liveTimeLabel({ wall: programStart, programs })).toBeUndefined();
   });
 });

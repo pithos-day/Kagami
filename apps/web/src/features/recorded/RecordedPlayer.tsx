@@ -7,7 +7,7 @@ import { commentHeatmap } from '../jikkyo/heatmap.ts';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useQualities } from '../player/backend.ts';
-import { PlayerControls } from '../player/PlayerControls.tsx';
+import { PlayerControls, type ProgramSpan } from '../player/PlayerControls.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
@@ -63,6 +63,13 @@ const useComments = (recorded: Recorded, durationSec: number | undefined) => {
   return { controls, layer, heatmap };
 };
 
+/** ファイルの中の番組の位置。ファイルの先頭の放送時刻はコメントと同じく長さから見積もる */
+const programSpan = (recorded: Recorded, durationSec: number | undefined): ProgramSpan => ({
+  start:
+    (recorded.startAt - recordingStartAt(recorded.startAt, recorded.endAt, durationSec)) / 1000,
+  duration: (recorded.endAt - recorded.startAt) / 1000,
+});
+
 /**
  * エンコード済みの mp4 はそのまま再生し、TS は HLS に変換して再生する。
  * 前回どこまで見たかを覚えていて、続きから再生する
@@ -85,6 +92,7 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
       start={start}
       comments={comments}
       onTimeUpdate={report}
+      program={programSpan(recorded, duration.data)}
       captionsUrl={
         archived && archive.captions ? `/api/kagami/recorded/${recorded.id}/captions` : undefined
       }
@@ -99,6 +107,7 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
       duration={duration.data}
       comments={comments}
       onTimeUpdate={report}
+      program={programSpan(recorded, duration.data)}
     />
   );
 };
@@ -110,8 +119,10 @@ const EncodedPlayer = ({
   onTimeUpdate,
   captionsUrl,
   subAudioUrl,
+  program,
 }: {
   fileId: number;
+  program: ProgramSpan;
   start: number;
   comments: ReturnType<typeof useComments>;
   onTimeUpdate: (position: number) => void;
@@ -123,6 +134,7 @@ const EncodedPlayer = ({
       src={`/api/epg/videos/${fileId}`}
       captionsUrl={captionsUrl}
       subAudioUrl={subAudioUrl}
+      program={program}
       start={start}
       onTimeUpdate={onTimeUpdate}
       heatmap={comments.heatmap}
@@ -149,8 +161,10 @@ const TsPlayer = ({
   duration,
   comments,
   onTimeUpdate,
+  program,
 }: {
   videoFileId: number;
+  program: ProgramSpan;
   start: number;
   duration: number | undefined;
   comments: ReturnType<typeof useComments>;
@@ -193,6 +207,7 @@ const TsPlayer = ({
               duration: duration ?? 0,
               offset: startPosition,
               onSeek: setPosition,
+              program,
             }}
             fullscreenTarget={playerRef}
             captions={{ value: captions, onChange: setCaptions }}

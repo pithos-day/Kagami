@@ -31,12 +31,13 @@ import type { AudioTrack } from './session.ts';
 import {
   availableRanges,
   chaseWallTime,
+  formatProgramTime,
   LIVE_EDGE_MS,
   type LiveProgram,
   type LiveRecording,
   type LiveSeek,
   liveBarRange,
-  programAt,
+  liveTimeLabel,
   programBoundaries,
   type Range,
   resolveLiveSeek,
@@ -52,6 +53,9 @@ import { useFragments } from './useFragments.ts';
  *   録画中なら recording を渡し、見ていない区間も録画から再生できる（録画から再生しているときは recording.offset がある）
  * - recorded: 録画の先頭からの秒。変換は offset 秒から始まっているので、変換済みより先は onSeek で変換し直す
  * - file: video の長さそのまま（エンコード済みの mp4）
+ *
+ * 時間の表示は番組の開始からの時間にする。録画では program に、ファイルのどこ（秒）から番組が始まるかと番組の長さを渡す。
+ * 番組の開始より前（前の番組の終わりなど）はマイナスで出す
  */
 export type Timeline =
   | {
@@ -67,8 +71,17 @@ export type Timeline =
         onLive: () => void;
       };
     }
-  | { kind: 'recorded'; duration: number; offset: number; onSeek: (position: number) => void }
-  | { kind: 'file' };
+  | {
+      kind: 'recorded';
+      duration: number;
+      offset: number;
+      onSeek: (position: number) => void;
+      program?: ProgramSpan;
+    }
+  | { kind: 'file'; program?: ProgramSpan };
+
+/** 録画の中の番組。start はファイルの先頭から番組の開始までの秒（途中から録画したときはマイナス）、duration は番組の長さ（秒） */
+export type ProgramSpan = { start: number; duration: number };
 
 type Props = {
   media: Media;
@@ -548,7 +561,6 @@ type Bar = {
 };
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
-const truncate = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 const useBar = (
   video: HTMLVideoElement,
@@ -589,13 +601,10 @@ const useBar = (
         .filter((at) => programStart === undefined || at <= programStart)
         .map(ratio),
       seek: (r) => seekLive(video, fragments, timeline, start + r * span),
+      // 放送中の番組の開始からの時間。それより前はマイナスの時間と、そのときの番組名
       label: (r) => {
         const wall = start + r * span;
-        // 放送中の番組の中はいままで通りの時刻。それより前は番組の開始からさかのぼった時間と、そのときの番組名
-        if (programStart === undefined || wall >= programStart) return formatClock(wall);
-        const before = `-${formatDuration((programStart - wall) / 1000)}`;
-        const name = programAt(programs, wall)?.name;
-        return name ? `${before} ${truncate(name, 24)}` : before;
+        return liveTimeLabel({ wall, programStart, programs }) ?? formatClock(wall);
       },
     };
   }
@@ -611,7 +620,7 @@ const useBar = (
       ranges: [{ from: 0, to: 1 }],
       limit: 1,
       seek: (r) => seekRecorded(video, timeline, r * duration),
-      label: (r) => formatDuration(r * duration),
+      label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
     };
   }
 
@@ -627,7 +636,7 @@ const useBar = (
     seek: (r) => {
       video.currentTime = r * duration;
     },
-    label: (r) => formatDuration(r * duration),
+    label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
   };
 };
 
@@ -825,16 +834,27 @@ const TimeLabel = ({
           <span className={cn('size-2 rounded-full', atEdge ? 'bg-red-600' : 'bg-white/50')} />
           {atEdge ? 'ライブ' : 'ライブに戻る'}
         </button>
-        {at !== undefined && !atEdge && <span className="tabular-nums">{formatClock(at)}</span>}
+        {at !== undefined && !atEdge && (
+          <span className="tabular-nums">
+            {liveTimeLabel({
+              wall: at,
+              programStart: timeline.programStart,
+              withName: false,
+            }) ?? formatClock(at)}
+          </span>
+        )}
       </div>
     );
   }
 
   const offset = timeline.kind === 'recorded' ? timeline.offset : 0;
-  const duration = timeline.kind === 'recorded' ? timeline.duration : video.duration;
+  // 番組の長さが分かればそれを、分からなければファイルの長さを出す
+  const duration =
+    timeline.program?.duration ??
+    (timeline.kind === 'recorded' ? timeline.duration : video.duration);
   return (
     <span className="ml-2 text-sm tabular-nums">
-      {formatDuration(offset + video.currentTime)}
+      {formatProgramTime(offset + video.currentTime - (timeline.program?.start ?? 0))}
       {Number.isFinite(duration) && duration > 0 && ` / ${formatDuration(duration)}`}
     </span>
   );

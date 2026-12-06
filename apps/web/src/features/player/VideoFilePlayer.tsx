@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { attachStoredCaptions, type Captions } from './captions.ts';
 import type { Media } from './HlsVideo.tsx';
-import { PlayerControls } from './PlayerControls.tsx';
+import { PlayerControls, type ProgramSpan } from './PlayerControls.tsx';
 import type { AudioTrack } from './session.ts';
 import { useCaptionsSetting } from './useCaptionsSetting.ts';
 
@@ -19,6 +19,8 @@ type Props = {
   captionsUrl?: string;
   /** 別に保存した副音声（二か国語・副音声のある番組のとき） */
   subAudioUrl?: string;
+  /** ファイルの中の番組の位置。時間を番組の開始から数える */
+  program?: ProgramSpan;
 };
 
 /** 副音声と映像の再生位置がこれ以上ずれたら合わせ直す（秒） */
@@ -34,6 +36,7 @@ export const VideoFilePlayer = ({
   onTimeUpdate,
   captionsUrl,
   subAudioUrl,
+  program,
 }: Props) => {
   const playerRef = useRef<HTMLDivElement>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -73,7 +76,7 @@ export const VideoFilePlayer = ({
       {media && (
         <PlayerControls
           media={media}
-          timeline={{ kind: 'file' }}
+          timeline={{ kind: 'file', program }}
           fullscreenTarget={playerRef}
           captions={captionsUrl ? { value: captions, onChange: setCaptions } : undefined}
           comments={comments}
