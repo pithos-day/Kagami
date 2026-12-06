@@ -155,6 +155,27 @@ func (srv *Server) recordedExists(ctx context.Context, id int64) (bool, error) {
 	return res.StatusCode != http.StatusNotFound, nil
 }
 
+// listAllRecorded は EPGStation の録画を 100 件ずつ全部読む。T は 1 件の録画の JSON を読む型
+func listAllRecorded[T any](ctx context.Context, srv *Server) ([]T, error) {
+	const pageSize = 100
+	var all []T
+	for offset := 0; ; offset += pageSize {
+		var page struct {
+			Records []T `json:"records"`
+			Total   int `json:"total"`
+		}
+		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
+		u.RawQuery = fmt.Sprintf("isHalfWidth=true&limit=%d&offset=%d", pageSize, offset)
+		if err := srv.getJSON(ctx, u, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Records...)
+		if len(page.Records) < pageSize || len(all) >= page.Total {
+			return all, nil
+		}
+	}
+}
+
 // recordedMeta は録画ごとの予約した人・お気に入りの数と、自分のお気に入り・視聴位置
 // エンコードが終わった録画の TS をいつ消すかを画面に出せるよう、残す時間も返す
 func (srv *Server) recordedMeta(w http.ResponseWriter, r *http.Request) {

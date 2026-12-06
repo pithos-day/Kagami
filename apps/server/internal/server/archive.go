@@ -312,9 +312,9 @@ func (srv *Server) downloadArchiveFile(ctx context.Context, recordedID int64, na
 
 // startArchive はまだエンコードしていない録画のうち一番新しいものを、transcoder でエンコードし始める
 func (srv *Server) startArchive(ctx context.Context) error {
-	recs, err := srv.archiveRecordedList(ctx)
+	recs, err := listAllRecorded[archiveRecorded](ctx, srv)
 	if err != nil {
-		return err
+		return fmt.Errorf("録画の一覧: %w", err)
 	}
 	archives := srv.store.Archives()
 	slices.SortFunc(recs, func(a, b archiveRecorded) int { return cmp.Compare(b.StartAt, a.StartAt) })
@@ -396,26 +396,6 @@ func (srv *Server) archiveRecordedByID(ctx context.Context, id int64) (archiveRe
 		return rec, errRecordedNotFound
 	}
 	return rec, err
-}
-
-func (srv *Server) archiveRecordedList(ctx context.Context) ([]archiveRecorded, error) {
-	const page = 100
-	var all []archiveRecorded
-	for offset := 0; ; offset += page {
-		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
-		u.RawQuery = fmt.Sprintf("isHalfWidth=true&limit=%d&offset=%d", page, offset)
-		var body struct {
-			Records []archiveRecorded `json:"records"`
-			Total   int               `json:"total"`
-		}
-		if err := srv.getJSON(ctx, u, &body); err != nil {
-			return nil, fmt.Errorf("録画の一覧: %w", err)
-		}
-		all = append(all, body.Records...)
-		if len(body.Records) < page || len(all) >= body.Total {
-			return all, nil
-		}
-	}
 }
 
 // archiveJobs は transcoder のジョブの一覧

@@ -42,6 +42,18 @@ type usageCache struct {
 	usage storageUsage
 }
 
+// usageRecorded は容量を数えるときに EPGStation から読む録画の情報
+type usageRecorded struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	StartAt     int64  `json:"startAt"`
+	IsRecording bool   `json:"isRecording"`
+	IsProtected bool   `json:"isProtected"`
+	VideoFiles  []struct {
+		Size int64 `json:"size"`
+	} `json:"videoFiles"`
+}
+
 // recordedUsage は録画ファイルの合計の大きさ。maxAge より新しく数えたものがあれば使い回す
 func (srv *Server) recordedUsage(ctx context.Context, maxAge time.Duration) (storageUsage, error) {
 	c := &srv.usage
@@ -50,38 +62,18 @@ func (srv *Server) recordedUsage(ctx context.Context, maxAge time.Duration) (sto
 	if !c.at.IsZero() && time.Since(c.at) < maxAge {
 		return c.usage, nil
 	}
+	recs, err := listAllRecorded[usageRecorded](ctx, srv)
+	if err != nil {
+		return storageUsage{}, err
+	}
 	var usage storageUsage
-	const pageSize = 100
-	for offset := 0; ; offset += pageSize {
-		var page struct {
-			Records []struct {
-				ID          int64  `json:"id"`
-				Name        string `json:"name"`
-				StartAt     int64  `json:"startAt"`
-				IsRecording bool   `json:"isRecording"`
-				IsProtected bool   `json:"isProtected"`
-				VideoFiles  []struct {
-					Size int64 `json:"size"`
-				} `json:"videoFiles"`
-			} `json:"records"`
-			Total int `json:"total"`
+	for _, r := range recs {
+		f := recordedFile{ID: r.ID, Name: r.Name, StartAt: r.StartAt, IsRecording: r.IsRecording, IsProtected: r.IsProtected}
+		for _, v := range r.VideoFiles {
+			f.Size += v.Size
 		}
-		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
-		u.RawQuery = "isHalfWidth=true&limit=" + strconv.Itoa(pageSize) + "&offset=" + strconv.Itoa(offset)
-		if err := srv.getJSON(ctx, u, &page); err != nil {
-			return storageUsage{}, err
-		}
-		for _, r := range page.Records {
-			f := recordedFile{ID: r.ID, Name: r.Name, StartAt: r.StartAt, IsRecording: r.IsRecording, IsProtected: r.IsProtected}
-			for _, v := range r.VideoFiles {
-				f.Size += v.Size
-			}
-			usage.Used += f.Size
-			usage.Files = append(usage.Files, f)
-		}
-		if len(page.Records) < pageSize || offset+pageSize >= page.Total {
-			break
-		}
+		usage.Used += f.Size
+		usage.Files = append(usage.Files, f)
 	}
 	c.at, c.usage = time.Now(), usage
 	return usage, nil
