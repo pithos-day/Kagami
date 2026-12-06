@@ -3,11 +3,13 @@ package media
 import (
 	"testing"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 // pcrPacket は PCR を持つ TS パケットを作る
 func pcrPacket(pid int, pcr int64) []byte {
-	p := make([]byte, packetSize)
+	p := make([]byte, mpegts.PacketSize)
 	p[0] = 0x47
 	p[1] = byte(pid >> 8 & 0x1f)
 	p[2] = byte(pid)
@@ -23,7 +25,7 @@ func pcrPacket(pid int, pcr int64) []byte {
 }
 
 func nullPacket() []byte {
-	p := make([]byte, packetSize)
+	p := make([]byte, mpegts.PacketSize)
 	p[0], p[1], p[2], p[3] = 0x47, 0x1f, 0xff, 0x10
 	return p
 }

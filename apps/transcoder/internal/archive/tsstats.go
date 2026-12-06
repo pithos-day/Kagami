@@ -1,11 +1,8 @@
 package archive
 
-const (
-	packetSize = 188
-	syncByte   = 0x47
-	nullPID    = 0x1fff
-	patPID     = 0
-)
+import "github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
+
+const patPID = 0
 
 // tsStats は通り過ぎる TS を数える。スクランブルが解除されていないパケットの数と、
 // PMT に載った音声の数（二か国語や副音声があるか）を調べる
@@ -24,7 +21,7 @@ func newTSStats() *tsStats { return &tsStats{pmtPID: -1} }
 func (s *tsStats) Write(b []byte) (int, error) {
 	n := len(b)
 	if len(s.rest) > 0 {
-		need := packetSize - len(s.rest)
+		need := mpegts.PacketSize - len(s.rest)
 		if len(b) < need {
 			s.rest = append(s.rest, b...)
 			return n, nil
@@ -33,29 +30,29 @@ func (s *tsStats) Write(b []byte) (int, error) {
 		s.rest = s.rest[:0]
 		b = b[need:]
 	}
-	for len(b) >= packetSize {
-		if b[0] != syncByte {
+	for len(b) >= mpegts.PacketSize {
+		if b[0] != mpegts.SyncByte {
 			// 同期がずれたら次の同期バイトまで読み飛ばす
 			b = b[1:]
 			continue
 		}
-		s.packet(b[:packetSize])
-		b = b[packetSize:]
+		s.packet(b[:mpegts.PacketSize])
+		b = b[mpegts.PacketSize:]
 	}
 	s.rest = append(s.rest[:0], b...)
 	return n, nil
 }
 
 func (s *tsStats) packet(p []byte) {
-	if p[0] != syncByte {
+	if p[0] != mpegts.SyncByte {
 		return
 	}
-	pid := int(p[1]&0x1f)<<8 | int(p[2])
-	if pid == nullPID {
+	pid := mpegts.PID(p)
+	if pid == mpegts.NullPID {
 		return
 	}
 	s.packets++
-	if p[3]&0xc0 != 0 {
+	if mpegts.Scrambled(p) {
 		s.scrambled++
 		return
 	}

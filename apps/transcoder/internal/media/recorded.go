@@ -11,13 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 // 録画の TS は字幕を tsreadex に通すため、ffmpeg の -ss ではなく HTTP の Range でバイト位置から読む。
 // バイト位置は平均ビットレートからの概算なので、読んだ先の PCR で実際の時刻を確かめて位置を補正する。
 
 const (
-	packetSize = 188
 	// PCR を探すために読む量。PCR は 0.1 秒以内の間隔で入っているので十分
 	probeBytes = 512 * 1024
 	// この秒数以内に収まれば補正をやめる
@@ -162,7 +163,7 @@ func (rt Runtime) seekRecorded(ctx context.Context, url string, position float64
 
 func clampOffset(offset, size int64) int64 {
 	offset = min(max(offset, 0), size-probeBytes)
-	return offset / packetSize * packetSize
+	return offset / mpegts.PacketSize * mpegts.PacketSize
 }
 
 func videoDuration(ctx context.Context, url string) (float64, error) {
@@ -239,12 +240,12 @@ func firstPCR(b []byte, pid int) (int, int64, bool) {
 	if start < 0 {
 		return 0, 0, false
 	}
-	for i := start; i+packetSize <= len(b); i += packetSize {
-		p := b[i : i+packetSize]
-		if p[0] != 0x47 {
+	for i := start; i+mpegts.PacketSize <= len(b); i += mpegts.PacketSize {
+		p := b[i : i+mpegts.PacketSize]
+		if p[0] != mpegts.SyncByte {
 			continue
 		}
-		packetPID := int(p[1]&0x1f)<<8 | int(p[2])
+		packetPID := mpegts.PID(p)
 		hasAdaptation := p[3]&0x20 != 0
 		if !hasAdaptation || p[4] < 7 || p[5]&0x10 == 0 || (pid >= 0 && packetPID != pid) {
 			continue
@@ -257,8 +258,8 @@ func firstPCR(b []byte, pid int) (int, int64, bool) {
 
 // syncOffset は 188 バイトおきに同期バイトが並ぶ位置を探す（Range の途中から読んだときのため）
 func syncOffset(b []byte) int {
-	for i := 0; i < packetSize && i+packetSize*2 < len(b); i++ {
-		if b[i] == 0x47 && b[i+packetSize] == 0x47 && b[i+packetSize*2] == 0x47 {
+	for i := 0; i < mpegts.PacketSize && i+mpegts.PacketSize*2 < len(b); i++ {
+		if b[i] == mpegts.SyncByte && b[i+mpegts.PacketSize] == mpegts.SyncByte && b[i+mpegts.PacketSize*2] == mpegts.SyncByte {
 			return i
 		}
 	}

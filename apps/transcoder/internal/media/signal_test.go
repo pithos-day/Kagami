@@ -5,11 +5,13 @@ import (
 	"io"
 	"testing"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 func tsPacket(pid int, cc byte) []byte {
-	p := make([]byte, packetSize)
-	p[0] = syncByte
+	p := make([]byte, mpegts.PacketSize)
+	p[0] = mpegts.SyncByte
 	p[1] = byte(pid >> 8 & 0x1f)
 	p[2] = byte(pid)
 	p[3] = 0x10 | cc&0x0f // ペイロードだけ
@@ -25,7 +27,7 @@ func TestSignalMeterCountsContinuityErrors(t *testing.T) {
 	for _, cc := range []byte{0, 1, 2, 2, 3, 5, 6} { // 2 の重複は正常、3→5 が欠け
 		stream = append(stream, tsPacket(0x100, cc)...)
 	}
-	stream = append(stream, tsPacket(nullPID, 9)...)
+	stream = append(stream, tsPacket(mpegts.NullPID, 9)...)
 	bad := tsPacket(0x101, 0)
 	bad[1] |= 0x80 // transport_error_indicator
 	stream = append(stream, bad...)

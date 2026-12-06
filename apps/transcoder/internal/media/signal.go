@@ -4,11 +4,11 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 const (
-	syncByte = 0x47
-	nullPID  = 0x1fff
 	// signalWindow 秒ぶんの受信状況をまとめて返す
 	signalWindow = 10
 	// minPacketsToJudge はスクランブルの判定に要るパケット数（地デジで 1 秒弱）
@@ -55,8 +55,8 @@ type SignalMeter struct {
 	now func() time.Time
 
 	mu      sync.Mutex
-	cc      [nullPID]int8 // PID ごとの直前の連続性カウンタ。-1 は未受信
-	rest    []byte        // 前回の読み込みで余ったパケットの途中
+	cc      [mpegts.NullPID]int8 // PID ごとの直前の連続性カウンタ。-1 は未受信
+	rest    []byte               // 前回の読み込みで余ったパケットの途中
 	buckets [signalWindow]signalBucket
 	last    time.Time
 	total   SignalTotal
@@ -97,13 +97,13 @@ func (m *SignalMeter) observe(b []byte) {
 		data = append(m.rest, b...)
 		m.rest = nil
 	}
-	for len(data) >= packetSize {
-		if data[0] != syncByte {
+	for len(data) >= mpegts.PacketSize {
+		if data[0] != mpegts.SyncByte {
 			// 同期がずれた。次の同期バイトまで飛ばす
 			bucket.errors++
 			m.total.Errors++
 			i := 1
-			for i < len(data) && data[i] != syncByte {
+			for i < len(data) && data[i] != mpegts.SyncByte {
 				i++
 			}
 			data = data[i:]
@@ -111,19 +111,19 @@ func (m *SignalMeter) observe(b []byte) {
 		}
 		bucket.packets++
 		m.total.Packets++
-		if data[1]&0x80 != 0 {
+		if mpegts.HasTEI(data) {
 			bucket.tei++
 			m.total.TEI++
 		}
 		// transport_scrambling_control が 0 でなければ暗号のまま
-		if data[3]>>6 != 0 {
+		if mpegts.Scrambled(data) {
 			bucket.scrambled++
 		}
-		if m.packetErrorLocked(data[:packetSize]) {
+		if m.packetErrorLocked(data[:mpegts.PacketSize]) {
 			bucket.errors++
 			m.total.Errors++
 		}
-		data = data[packetSize:]
+		data = data[mpegts.PacketSize:]
 	}
 	if len(data) > 0 {
 		m.rest = append([]byte(nil), data...)
@@ -131,11 +131,11 @@ func (m *SignalMeter) observe(b []byte) {
 }
 
 func (m *SignalMeter) packetErrorLocked(p []byte) bool {
-	if p[1]&0x80 != 0 {
+	if mpegts.HasTEI(p) {
 		return true // transport_error_indicator
 	}
-	pid := int(p[1]&0x1f)<<8 | int(p[2])
-	if pid == nullPID {
+	pid := mpegts.PID(p)
+	if pid == mpegts.NullPID {
 		return false
 	}
 	afc := p[3] >> 4 & 0x3

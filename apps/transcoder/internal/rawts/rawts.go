@@ -17,11 +17,11 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 const (
-	packetSize = 188
-	syncByte   = 0x47
 	// chunkLength ごとに新しいファイルにする（切り出す位置の細かさ）
 	chunkLength = 5 * time.Second
 )
@@ -121,7 +121,7 @@ func (t *tee) Write(p []byte) (int, error) {
 		if now := t.st.now(); !now.Before(t.nextTry) {
 			if w, ok := t.st.Writer(t.id); ok {
 				t.w = w
-				t.skip = (packetSize - t.total%packetSize) % packetSize
+				t.skip = (mpegts.PacketSize - t.total%mpegts.PacketSize) % mpegts.PacketSize
 			} else {
 				t.nextTry = now.Add(time.Second)
 			}
@@ -169,7 +169,7 @@ func (w *writer) Write(p []byte) (int, error) {
 	}
 	// 最初の同期バイトから書く（run の先頭をパケットの境目にする）
 	if !w.synced {
-		i := bytes.IndexByte(p, syncByte)
+		i := bytes.IndexByte(p, mpegts.SyncByte)
 		if i < 0 {
 			return n, nil
 		}
@@ -187,7 +187,7 @@ func (w *writer) Write(p []byte) (int, error) {
 		// 区切りの時刻を過ぎたら、パケットの境目まで書いて次のチャンクにする
 		take := len(p)
 		if now.Sub(w.cur.start) >= chunkLength {
-			rest := int((packetSize - w.written%packetSize) % packetSize)
+			rest := int((mpegts.PacketSize - w.written%mpegts.PacketSize) % mpegts.PacketSize)
 			if rest == 0 {
 				w.rotate(now)
 				continue
@@ -407,8 +407,6 @@ type position struct {
 	offset int64
 }
 
-func pidOf(p []byte) int { return int(p[1]&0x1f)<<8 | int(p[2]) }
-
 // matchLength は録画の先頭と比べるパケットの数
 const matchLength = 200
 
@@ -419,7 +417,7 @@ func headSequence(head [][]byte) (int, [][]byte) {
 	count := map[int]int{}
 	best := -1
 	for _, p := range head {
-		id := pidOf(p)
+		id := mpegts.PID(p)
 		count[id]++
 		if best < 0 || count[id] > count[best] {
 			best = id
@@ -427,7 +425,7 @@ func headSequence(head [][]byte) (int, [][]byte) {
 	}
 	var seq [][]byte
 	for _, p := range head {
-		if pidOf(p) == best {
+		if mpegts.PID(p) == best {
 			seq = append(seq, p)
 			if len(seq) == matchLength {
 				break
@@ -460,7 +458,7 @@ func findHead(c *channel, chunks []chunk, from int, head [][]byte) (position, bo
 		}
 		return true
 	}
-	buf := make([]byte, packetSize)
+	buf := make([]byte, mpegts.PacketSize)
 	for ci := from; ci < len(chunks); ci++ {
 		f, err := os.Open(c.path(chunks[ci].seq))
 		if err != nil {
@@ -472,7 +470,7 @@ func findHead(c *channel, chunks []chunk, from int, head [][]byte) (position, bo
 			if _, err := io.ReadFull(r, buf); err != nil {
 				break
 			}
-			if buf[0] == syncByte && pidOf(buf) == pid {
+			if buf[0] == mpegts.SyncByte && mpegts.PID(buf) == pid {
 				window = append(window, packet{pos: position{ci, off}, data: append([]byte(nil), buf...)})
 				if len(window) > len(seq) {
 					window = window[1:]
@@ -482,7 +480,7 @@ func findHead(c *channel, chunks []chunk, from int, head [][]byte) (position, bo
 					return window[0].pos, true, nil
 				}
 			}
-			off += packetSize
+			off += mpegts.PacketSize
 		}
 		f.Close()
 	}
@@ -520,18 +518,18 @@ func HeadPackets(r io.Reader, n int) ([][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if b == syncByte {
+		if b == mpegts.SyncByte {
 			_ = br.UnreadByte()
 			break
 		}
 	}
 	out := make([][]byte, 0, n)
 	for len(out) < n {
-		buf := make([]byte, packetSize)
+		buf := make([]byte, mpegts.PacketSize)
 		if _, err := io.ReadFull(br, buf); err != nil {
 			return out, err
 		}
-		if buf[0] == syncByte {
+		if buf[0] == mpegts.SyncByte {
 			out = append(out, buf)
 		}
 	}

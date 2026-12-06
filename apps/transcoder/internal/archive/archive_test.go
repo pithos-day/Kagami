@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 // tsPacket は PID とペイロードから TS パケットを作る（足りない分は 0xff で埋める）
 func tsPacket(pid int, start bool, scrambled bool, data []byte) []byte {
-	p := make([]byte, packetSize)
-	p[0] = syncByte
+	p := make([]byte, mpegts.PacketSize)
+	p[0] = mpegts.SyncByte
 	p[1] = byte(pid >> 8 & 0x1f)
 	if start {
 		p[1] |= 0x40
@@ -24,7 +26,7 @@ func tsPacket(pid int, start bool, scrambled bool, data []byte) []byte {
 		p[3] |= 0x80
 	}
 	copy(p[4:], data)
-	for i := 4 + len(data); i < packetSize; i++ {
+	for i := 4 + len(data); i < mpegts.PacketSize; i++ {
 		p[i] = 0xff
 	}
 	return p

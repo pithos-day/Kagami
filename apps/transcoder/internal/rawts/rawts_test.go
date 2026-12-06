@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 // packet は pid と番号を持つ TS パケットを作る（中身で区別できるようにする）
 func packet(pid int, n int) []byte {
-	p := make([]byte, packetSize)
-	p[0] = syncByte
+	p := make([]byte, mpegts.PacketSize)
+	p[0] = mpegts.SyncByte
 	p[1] = byte(pid >> 8 & 0x1f)
 	p[2] = byte(pid)
 	p[3] = byte(n)
@@ -56,7 +58,7 @@ func feed(t *testing.T, w io.Writer, c *clock, packets [][]byte, perSecond int) 
 	for _, p := range packets {
 		all = append(all, p...)
 	}
-	step := packetSize*perSecond/10 + 7 // 0.1 秒ぶんより少し多く
+	step := mpegts.PacketSize*perSecond/10 + 7 // 0.1 秒ぶんより少し多く
 	for len(all) > 0 {
 		n := min(step, len(all))
 		if _, err := w.Write(all[:n]); err != nil {
@@ -117,10 +119,10 @@ func TestWritePrefixStartsFromProgramStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := buf.Bytes()
-	if len(got)%packetSize != 0 || !bytes.Equal(got[len(got)-packetSize:], packet(0x110, 2999)) {
+	if len(got)%mpegts.PacketSize != 0 || !bytes.Equal(got[len(got)-mpegts.PacketSize:], packet(0x110, 2999)) {
 		t.Fatalf("録画の先頭の直前で切れていません")
 	}
-	first := got[:packetSize]
+	first := got[:mpegts.PacketSize]
 	if n := int(first[3]) | int(first[4])<<8; n < 900 || n > 1100 {
 		t.Errorf("先頭のパケットが %d 番目（10 秒ごろのはず）", n)
 	}
@@ -177,7 +179,7 @@ func TestPrune(t *testing.T) {
 	}
 
 	// 合計の上限
-	st.maxBytes = 1000 * packetSize
+	st.maxBytes = 1000 * mpegts.PacketSize
 	st.Prune()
 	var total int64
 	for _, k := range ch.chunks {
@@ -202,7 +204,7 @@ func TestWritePrefixFindsHeadAfterChunkIsClosed(t *testing.T) {
 	if _, err := st.WritePrefix(1, start, c.t, head, &buf); err != nil {
 		t.Fatal(err)
 	}
-	if buf.Len() != 1100*packetSize {
+	if buf.Len() != 1100*mpegts.PacketSize {
 		t.Fatalf("%d バイト", buf.Len())
 	}
 	w.Close()
@@ -219,8 +221,8 @@ func TestTeeTakesOverAtPacketBoundary(t *testing.T) {
 		data = append(data, p...)
 	}
 	// 2 つの変換が同じ TS を受け取る。先の変換は 10 秒で終わる
-	cut := 1000*packetSize + 50
-	step := packetSize*10 + 7
+	cut := 1000*mpegts.PacketSize + 50
+	step := mpegts.PacketSize*10 + 7
 	for off := 0; off < len(data); off += step {
 		b := data[off:min(off+step, len(data))]
 		if off < cut {
@@ -241,7 +243,7 @@ func TestTeeTakesOverAtPacketBoundary(t *testing.T) {
 	if _, err := st.WritePrefix(1, start.Add(15*time.Second), start.Add(25*time.Second), stream(2500, 300), &buf); err != nil {
 		t.Fatal(err)
 	}
-	if buf.Len()%packetSize != 0 || buf.Bytes()[0] != syncByte {
+	if buf.Len()%mpegts.PacketSize != 0 || buf.Bytes()[0] != mpegts.SyncByte {
 		t.Fatalf("パケットの境目で始まっていません")
 	}
 }

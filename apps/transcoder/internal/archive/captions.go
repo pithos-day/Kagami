@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 // Caption は字幕・文字スーパーのデータ 1 つ。T は mp4 の再生位置（秒）、D は aribb24.js の ID3 タグ（base64）。
@@ -30,7 +32,7 @@ func readCaptions(r io.Reader) ([]Caption, error) {
 		}
 		pes = pes[:0]
 	}
-	buf := make([]byte, packetSize)
+	buf := make([]byte, mpegts.PacketSize)
 	for {
 		if _, err := io.ReadFull(r, buf); err != nil {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
@@ -38,10 +40,10 @@ func readCaptions(r io.Reader) ([]Caption, error) {
 			}
 			return nil, err
 		}
-		if buf[0] != syncByte {
+		if buf[0] != mpegts.SyncByte {
 			continue
 		}
-		pid := int(buf[1]&0x1f)<<8 | int(buf[2])
+		pid := mpegts.PID(buf)
 		// PAT と PMT（ffmpeg は 0x1000 に置く）などは飛ばし、PES が始まった PID だけを集める
 		data := payload(buf)
 		if data == nil {

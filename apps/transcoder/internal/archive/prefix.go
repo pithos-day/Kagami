@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 )
 
@@ -123,7 +124,7 @@ func readHead(ctx context.Context, videoURL string) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", (headPackets+1)*188))
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", (headPackets+1)*mpegts.PacketSize))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -132,7 +133,7 @@ func readHead(ctx context.Context, videoURL string) ([][]byte, error) {
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		return nil, fmt.Errorf("録画を読めません（%d）", res.StatusCode)
 	}
-	return rawts.HeadPackets(io.LimitReader(res.Body, (headPackets+1)*188), headPackets)
+	return rawts.HeadPackets(io.LimitReader(res.Body, (headPackets+1)*mpegts.PacketSize), headPackets)
 }
 
 // withPrefix は録画の入力の前に、足す TS をつなげる。2 つで 1 本の TS になる
