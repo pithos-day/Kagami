@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
-import { useTunerStatus } from '../../api/kagami/tuner.ts';
+import { useTunerUsage } from '../../api/kagami/tuner.ts';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
 import { mainChannelIds } from '../../lib/channels.ts';
@@ -68,7 +68,7 @@ export const AntennaPage = () => {
   const [results, setResults] = useState(() => new Map<number, AntennaState>());
 
   const tuners = useTuners(5000);
-  const use = useTunerStatus();
+  const tunerUsage = useTunerUsage();
   const list = useMemo(() => {
     const main = mainChannelIds(channels.data ?? []);
     return (channels.data ?? []).filter((c) => main.has(c.id));
@@ -80,7 +80,7 @@ export const AntennaPage = () => {
       ? undefined
       : antennaBlockedReason({
           tuners: tuners.data,
-          use: use.data,
+          usage: tunerUsage.data,
           channelId: selected,
           channelName,
         });

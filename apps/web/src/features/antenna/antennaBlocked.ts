@@ -1,13 +1,12 @@
+import type { TunerUsage } from '../../api/kagami/tuner.ts';
+
 /**
  * アンテナの受信状況を測れないときの理由。チューナーが全部ほかの録画や視聴に使われていれば、
  * Mirakurun は選局を待たせたまま失敗するので、測り始める前に断る
  */
 
+/** チューナーの台数と空き（useTuners） */
 type Tuners = { total: number; free: number; channels?: number[] };
-type TunerUse = {
-  viewers: { userId: string; channelId: number }[];
-  recordings: { name: string; channelId: number }[];
-};
 
 /**
  * 判定に要るデータがまだなければ undefined（API に任せる）。
@@ -17,22 +16,22 @@ type TunerUse = {
  */
 export const antennaBlockedReason = ({
   tuners,
-  use,
+  usage,
   channelId,
   channelName,
 }: {
   tuners: Tuners | undefined;
-  use: TunerUse | undefined;
+  usage: TunerUsage | undefined;
   channelId: number;
   channelName: (id: number) => string;
 }): string | undefined => {
-  if (!tuners || !use || tuners.free > 0) return undefined;
+  if (!tuners || !usage || tuners.free > 0) return undefined;
   if (tuners.channels?.includes(channelId)) return undefined;
-  const recording = use.recordings.find((r) => r.channelId !== channelId);
+  const recording = usage.recordings.find((r) => r.channelId !== channelId);
   if (recording) {
     return `${channelName(recording.channelId)}で「${recording.name}」を録画中なので、チューナーが空いていません。録画が終わってから測ってください。`;
   }
-  const viewer = use.viewers.find((v) => v.channelId !== channelId);
+  const viewer = usage.viewers.find((v) => v.channelId !== channelId);
   if (viewer) {
     return `${channelName(viewer.channelId)}を視聴中の人がいるので、チューナーが空いていません。視聴が終わってから測ってください。`;
   }

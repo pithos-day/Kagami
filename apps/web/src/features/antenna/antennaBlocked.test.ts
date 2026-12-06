@@ -9,7 +9,7 @@ describe('antennaBlockedReason', () => {
     expect(
       antennaBlockedReason({
         tuners: { total: 1, free: 1, channels: [] },
-        use: idle,
+        usage: idle,
         channelId: 1,
         channelName,
       }),
@@ -20,7 +20,7 @@ describe('antennaBlockedReason', () => {
     expect(
       antennaBlockedReason({
         tuners: { total: 1, free: 0, channels: [2] },
-        use: { viewers: [], recordings: [{ name: 'ニュース', channelId: 2 }] },
+        usage: { viewers: [], recordings: [{ name: 'ニュース', channelId: 2, endAt: 0 }] },
         channelId: 1,
         channelName,
       }),
@@ -31,7 +31,7 @@ describe('antennaBlockedReason', () => {
     expect(
       antennaBlockedReason({
         tuners: { total: 1, free: 0, channels: [2] },
-        use: { viewers: [{ userId: 'a', channelId: 2 }], recordings: [] },
+        usage: { viewers: [{ userId: 'a', channelId: 2 }], recordings: [] },
         channelId: 1,
         channelName,
       }),
@@ -42,7 +42,7 @@ describe('antennaBlockedReason', () => {
     expect(
       antennaBlockedReason({
         tuners: { total: 1, free: 0, channels: [1] },
-        use: { viewers: [], recordings: [{ name: 'ニュース', channelId: 1 }] },
+        usage: { viewers: [], recordings: [{ name: 'ニュース', channelId: 1, endAt: 0 }] },
         channelId: 1,
         channelName,
       }),
@@ -53,7 +53,7 @@ describe('antennaBlockedReason', () => {
     expect(
       antennaBlockedReason({
         tuners: { total: 1, free: 0, channels: [2] },
-        use: idle,
+        usage: idle,
         channelId: 1,
         channelName,
       }),
@@ -62,7 +62,7 @@ describe('antennaBlockedReason', () => {
 
   it('チューナーの状態がまだ分からなければ止めない', () => {
     expect(
-      antennaBlockedReason({ tuners: undefined, use: idle, channelId: 1, channelName }),
+      antennaBlockedReason({ tuners: undefined, usage: idle, channelId: 1, channelName }),
     ).toBeUndefined();
   });
 });
