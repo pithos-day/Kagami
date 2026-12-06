@@ -48,10 +48,13 @@ const stopAntenna = (channelId: number) => {
   );
 };
 
-/** エラーの割合。桁が変わっても横にずれないよう、数字の幅をそろえる */
-const percent = (errors: number, packets: number) => (
+/**
+ * エラーの割合。fixed なら、桁が変わっても横にずれないよう数字の幅をそろえて右に寄せる（一覧の行）。
+ * 左に寄せて大きく出すとき（後ろに何もない）は、幅をそろえると数字と % の間が空くのでそろえない
+ */
+const percent = (errors: number, packets: number, fixed = false) => (
   <>
-    <span className="inline-block w-[5ch]">
+    <span className={fixed ? 'inline-block w-[5ch] text-right' : undefined}>
       {packets > 0 ? ((errors / packets) * 100).toFixed(2) : '—'}
     </span>
     %
@@ -239,7 +242,7 @@ const RowValue = ({ state }: { state: AntennaState }) => (
     >
       <ErrorIcon signal={state.signal} />
       <span>
-        {t('antenna.errors')} {percent(state.signal.errors, state.signal.packets)}
+        {t('antenna.errors')} {percent(state.signal.errors, state.signal.packets, true)}
       </span>
     </span>
   </span>
