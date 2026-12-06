@@ -25,8 +25,8 @@ type AntennaState = {
   total: { packets: number; errors: number; tei: number };
   /** チューナーの C/N（dB）。cnStatus が ok のときだけ */
   cn?: number;
-  /** off: C/N を読む先（tuner-signal）が設定されていない / unavailable: このチューナーの値が読めない */
-  cnStatus: 'off' | 'ok' | 'unavailable';
+  /** off: C/N を読む先（tuner-signal）が設定されていない / pending: まだ読みに行っていない / unavailable: このチューナーの値が読めない */
+  cnStatus: 'off' | 'ok' | 'pending' | 'unavailable';
 };
 
 /** signal: 受信強度（C/N） / errors: エラー（パケットの欠けと TEI） */
@@ -205,9 +205,16 @@ const cnText = (state: AntennaState) =>
 const cnUnavailableText = (state: AntennaState) =>
   state.cnStatus === 'off' ? t('antenna.cn.off') : t('antenna.cn.unavailable');
 
+/**
+ * 実際に出す指標。C/N を読む先（tuner-signal）がない環境では、受信強度もパケットのエラーで表す
+ * （C/N がなくても、これまでどおりアンテナの調整に使えるように）
+ */
+const shownMetric = (metric: Metric, state: AntennaState): Metric =>
+  state.cnStatus === 'off' ? 'errors' : metric;
+
 /** 一覧に出す、選んだ指標の値 */
 const MetricValue = ({ metric, state }: { metric: Metric; state: AntennaState }) =>
-  metric === 'signal' ? (
+  shownMetric(metric, state) === 'signal' ? (
     state.cn !== undefined ? (
       <span className="inline-flex items-center gap-2">
         <LevelBars level={cnLevel(state.cn)} />
@@ -254,7 +261,7 @@ const Detail = ({
       ) : (
         <>
           <div className="flex items-end gap-4">
-            {metric === 'signal' ? (
+            {shownMetric(metric, receiving) === 'signal' ? (
               receiving.cn !== undefined ? (
                 <>
                   <span className="inline-flex scale-150 origin-bottom-left">
@@ -265,6 +272,8 @@ const Detail = ({
                     {cnLevel(receiving.cn).label}
                   </span>
                 </>
+              ) : receiving.cnStatus === 'pending' ? (
+                <p className="muted m-0">{t('antenna.measuring')}</p>
               ) : (
                 <p className="muted m-0">{cnUnavailableText(receiving)}</p>
               )
@@ -295,6 +304,9 @@ const Detail = ({
             </Stat>
             <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
           </dl>
+          {metric === 'signal' && receiving.cnStatus === 'off' && (
+            <p className="m-0 text-xs text-muted-foreground">{t('antenna.cn.off')}</p>
+          )}
           <p className="m-0 text-xs text-muted-foreground">
             {t('antenna.elapsed', { seconds: Math.floor(receiving.seconds) })}
           </p>

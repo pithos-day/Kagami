@@ -164,8 +164,12 @@ func TestStateCN(t *testing.T) {
 		t.Fatalf("設定していなければ off: %+v", s)
 	}
 	h.p.SetCN(func(context.Context, string) (float64, bool) { return 0, false })
+	if s := h.p.stateOf(pr); s.CNStatus != CNPending {
+		t.Fatalf("まだ読みに行っていない: %+v", s)
+	}
+	pr.cnTried = true
 	if s := h.p.stateOf(pr); s.CNStatus != CNUnavailable {
-		t.Fatalf("まだ読めていない: %+v", s)
+		t.Fatalf("読みに行ったが読めない: %+v", s)
 	}
 	pr.cn, pr.cnAt = 19.4, h.now.Add(-time.Second)
 	if s := h.p.stateOf(pr); s.CNStatus != CNOK || s.CN == nil || *s.CN != 19.4 {

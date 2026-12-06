@@ -33,6 +33,8 @@ const (
 	// CNOff は C/N を読む先（tuner-signal）が設定されていない
 	CNOff CNStatus = "off"
 	CNOK  CNStatus = "ok"
+	// CNPending は受信を始めたばかりで、まだ読みに行っていない
+	CNPending CNStatus = "pending"
 	// CNUnavailable は設定されているが、このチューナーの値が読めない
 	CNUnavailable CNStatus = "unavailable"
 )
@@ -89,6 +91,8 @@ type probe struct {
 	samples []dropSample
 	cn      float64
 	cnAt    time.Time
+	// cnTried は C/N を一度でも読みに行ったか
+	cnTried bool
 }
 
 type Prober struct {
@@ -231,6 +235,7 @@ func (p *Prober) sample(ctx context.Context, pr *probe) {
 		}
 		now := p.now()
 		pr.mu.Lock()
+		pr.cnTried = true
 		if cnOK {
 			pr.cn, pr.cnAt = cn, now
 		}
@@ -269,11 +274,14 @@ func (p *Prober) stateOf(pr *probe) State {
 	pr.mu.Lock()
 	receivingAt, err := pr.receivingAt, pr.err
 	samples := append([]dropSample(nil), pr.samples...)
-	cn, cnAt := pr.cn, pr.cnAt
+	cn, cnAt, cnTried := pr.cn, pr.cnAt, pr.cnTried
 	pr.mu.Unlock()
 	s := State{ChannelID: pr.channelID, Status: Tuning, CNStatus: CNOff}
 	if p.cn != nil {
 		s.CNStatus = CNUnavailable
+		if !cnTried {
+			s.CNStatus = CNPending
+		}
 		if !cnAt.IsZero() && p.now().Sub(cnAt) < cnStale {
 			s.CNStatus, s.CN = CNOK, &cn
 		}
