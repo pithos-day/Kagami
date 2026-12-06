@@ -72,29 +72,30 @@ export const ReservesPage = () => {
                   />
                 </p>
               </div>
-              {!isAdmin ? null : reserve.isSkip ? (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => unskipReserve.mutate(reserve.id)}
-                >
-                  除外を解除
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={pending}
-                  title={
-                    reserve.ruleId !== undefined
-                      ? 'ルールが同じ番組を予約し直さないように除外します'
-                      : undefined
-                  }
-                  onClick={() => deleteReserve.mutate(reserve.id)}
-                >
-                  {reserve.ruleId !== undefined ? '除外する' : '取り消す'}
-                </button>
-              )}
+              {isAdmin &&
+                (reserve.isSkip ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => unskipReserve.mutate(reserve.id)}
+                  >
+                    除外を解除
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={pending}
+                    title={
+                      reserve.ruleId !== undefined
+                        ? 'ルールが同じ番組を予約し直さないように除外します'
+                        : undefined
+                    }
+                    onClick={() => deleteReserve.mutate(reserve.id)}
+                  >
+                    {reserve.ruleId !== undefined ? '除外する' : '取り消す'}
+                  </button>
+                ))}
             </li>
           ))}
         </ul>
