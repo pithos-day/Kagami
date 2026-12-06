@@ -7,7 +7,8 @@ export type Level = {
   label: string;
 };
 
-const LOADING: Level = { bars: 0, tone: 'loading', label: '受信を始めています' };
+/** 受信を始めているところ（灰色のまま点滅させる） */
+export const LOADING: Level = { bars: 0, tone: 'loading', label: '受信を始めています' };
 
 /** 直近 10 秒のパケットの欠けの割合から、アンテナの本数と色を決める */
 export const signalLevel = (signal: Signal | undefined): Level => {

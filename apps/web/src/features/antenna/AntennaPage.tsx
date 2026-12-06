@@ -8,7 +8,7 @@ import { t } from '../../i18n/index.ts';
 import { mainChannelIds } from '../../lib/channels.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useTuners } from '../player/backend.ts';
-import { LevelBars, SignalBars } from '../player/SignalBars.tsx';
+import { LevelBars, LOADING, SignalBars } from '../player/SignalBars.tsx';
 import type { Signal } from '../player/session.ts';
 import { antennaBlockedReason } from './antennaBlocked.ts';
 import { cnLevel } from './cnLevel.ts';
@@ -151,7 +151,10 @@ export const AntennaPage = () => {
                       {result?.status === 'receiving' ? (
                         <RowValue state={result} />
                       ) : active ? (
-                        <span className="text-muted-foreground">{t('antenna.measuring')}</span>
+                        <span className="inline-flex items-center gap-2 text-muted-foreground">
+                          <LevelBars level={LOADING} />
+                          {t('antenna.measuring')}
+                        </span>
                       ) : (
                         <span className="text-muted-foreground">{t('antenna.notMeasured')}</span>
                       )}
@@ -173,12 +176,20 @@ const cnText = (state: AntennaState) =>
 /** C/N を出す欄を作るか（C/N を読む先がない環境では、エラーだけを出す） */
 const hasCN = (state: AntennaState) => state.cnStatus !== 'off';
 
+/** C/N から決めたアンテナ。まだ読んでいなければプレイヤーの接続中と同じく灰色で点滅させ、読めなければ出さない */
+const cnBars = (state: AntennaState) =>
+  state.cn !== undefined ? (
+    <LevelBars level={cnLevel(state.cn)} />
+  ) : state.cnStatus === 'pending' ? (
+    <LevelBars level={LOADING} />
+  ) : undefined;
+
 /** 一覧の行に出す値。C/N（とそれから決めたアンテナ）とエラーの割合を並べる */
 const RowValue = ({ state }: { state: AntennaState }) => (
   <span className="inline-flex items-center gap-3">
     {hasCN(state) ? (
       <span className="inline-flex items-center gap-2">
-        {state.cn !== undefined && <LevelBars level={cnLevel(state.cn)} />}
+        {cnBars(state)}
         C/N {cnText(state)}
       </span>
     ) : (
@@ -190,16 +201,17 @@ const RowValue = ({ state }: { state: AntennaState }) => (
   </span>
 );
 
-/** C/N の欄。読めていればアンテナと値、まだなら測定中、読めなければその理由 */
+/** C/N の欄。読めていればアンテナと値、まだなら接続中のアンテナ、読めなければその理由 */
 const CNBlock = ({ state }: { state: AntennaState }) =>
-  state.cn !== undefined ? (
-    <Big label={cnLevel(state.cn).label} bars={<LevelBars level={cnLevel(state.cn)} />}>
+  state.cn !== undefined || state.cnStatus === 'pending' ? (
+    <Big
+      label={state.cn !== undefined ? cnLevel(state.cn).label : t('antenna.measuring')}
+      bars={cnBars(state)}
+    >
       {cnText(state)}
     </Big>
   ) : (
-    <p className="muted m-0 self-center">
-      {state.cnStatus === 'pending' ? t('antenna.measuring') : t('antenna.cn.unavailable')}
-    </p>
+    <p className="muted m-0 self-center">{t('antenna.cn.unavailable')}</p>
   );
 
 /** 大きく出す値。アンテナがあれば左に添える */
@@ -248,7 +260,10 @@ const Detail = ({
       {error ? (
         <p className="error m-0">{error}</p>
       ) : !receiving ? (
-        <p className="muted m-0">{t('antenna.tuning')}</p>
+        <p className="muted m-0 inline-flex items-center gap-2">
+          <LevelBars level={LOADING} />
+          {t('antenna.tuning')}
+        </p>
       ) : (
         <>
           <div className="flex flex-wrap gap-x-10 gap-y-4">
