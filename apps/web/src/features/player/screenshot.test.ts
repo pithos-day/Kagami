@@ -6,32 +6,31 @@ import {
 } from './screenshot.ts';
 
 describe('screenshotMessage', () => {
-  it('コピーしないときは、保存したときに出す', () => {
-    expect(screenshotMessage({ step: 'saved', copying: false })).toBe(
+  it('コピーしないときは、保存したことだけを出す', () => {
+    expect(screenshotMessage({ saved: true, copy: 'off' })).toBe(
       'スクリーンショットを保存しました',
     );
   });
 
-  it('コピーできないときは、保存したときに理由を添えて出す', () => {
-    expect(screenshotMessage({ step: 'saved', copying: false, unavailable: '理由' })).toBe(
+  it('コピーできないときは、保存したことに理由を添えて出す', () => {
+    expect(screenshotMessage({ saved: true, copy: 'unavailable', reason: '理由' })).toBe(
       'スクリーンショットを保存しました（コピーできません: 理由）',
     );
   });
 
-  it('コピーも始めたときは、保存では出さずにコピーの結果で出す', () => {
-    expect(screenshotMessage({ step: 'saved', copying: true })).toBeUndefined();
-    expect(screenshotMessage({ step: 'copied' })).toBe(
+  it('コピーも試したときは、保存とコピーの結果を合わせて出す', () => {
+    expect(screenshotMessage({ saved: true, copy: 'copied' })).toBe(
       'スクリーンショットを保存し、クリップボードにコピーしました',
     );
-    expect(screenshotMessage({ step: 'copyFailed' })).toBe(
+    expect(screenshotMessage({ saved: true, copy: 'failed' })).toBe(
       'スクリーンショットを保存しました（クリップボードにはコピーできませんでした）',
     );
   });
 
-  it('画像を作れなかったときは理由を出す', () => {
-    expect(
-      screenshotMessage({ step: 'captureFailed', error: new Error('まだ映像が出ていません') }),
-    ).toBe('スクリーンショットを撮れません: まだ映像が出ていません');
+  it('画像を作れなかったときは、保存したとは出さずに理由を出す', () => {
+    const message = screenshotMessage({ saved: false, error: new Error('まだ映像が出ていません') });
+    expect(message).toBe('スクリーンショットを撮れません: まだ映像が出ていません');
+    expect(message).not.toMatch(/保存しました/);
   });
 });
 

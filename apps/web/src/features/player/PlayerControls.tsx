@@ -26,7 +26,7 @@ import {
   clipboardImageUnavailable,
   copyImage,
   downloadImage,
-  type ScreenshotStep,
+  type ScreenshotOutcome,
   screenshotFileName,
   screenshotMessage,
 } from './screenshot.ts';
@@ -208,28 +208,27 @@ export const PlayerControls = ({
   };
   // いまのフレームを PNG で保存する。設定でオンにしていれば、クリップボードにもコピーする
   const takeScreenshot = () => {
-    const image = captureFrame(video);
-    const name = screenshotFileName(new Date());
     const copy = screenshotClipboardEnabled();
     const unavailable = copy ? clipboardImageUnavailable() : undefined;
-    // クリップボードへの書き込みは押した操作の中で始める
-    const copying = copy && !unavailable ? copyImage(image) : undefined;
-    // 保存とコピーは別々に終わるので、それぞれの結果でメッセージを出す
-    const report = (step: ScreenshotStep) => {
-      const message = screenshotMessage(step);
-      if (message) flash(message);
-    };
-    image.then(
-      (blob) => {
-        downloadImage(blob, name);
-        report({ step: 'saved', copying: copying !== undefined, unavailable });
-      },
-      (error: unknown) => report({ step: 'captureFailed', error }),
-    );
-    copying?.then(
-      () => report({ step: 'copied' }),
-      () => report({ step: 'copyFailed' }),
-    );
+    const image = captureFrame(video);
+    // クリップボードへの書き込みは押した操作の中で始める。保存はコピーを待たない
+    const copying =
+      copy && !unavailable
+        ? copyImage(image).then(
+            () => 'copied' as const,
+            () => 'failed' as const,
+          )
+        : undefined;
+    void image
+      .then(
+        async (blob): Promise<ScreenshotOutcome> => {
+          downloadImage(blob, screenshotFileName(new Date()));
+          if (unavailable) return { saved: true, copy: 'unavailable', reason: unavailable };
+          return { saved: true, copy: copying ? await copying : 'off' };
+        },
+        (error: unknown): ScreenshotOutcome => ({ saved: false, error }),
+      )
+      .then((outcome) => flash(screenshotMessage(outcome)));
   };
   const goFullscreen = () => {
     if (fullscreenTarget.current) toggleFullscreen(fullscreenTarget.current);

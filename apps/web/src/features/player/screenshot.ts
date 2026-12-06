@@ -10,30 +10,29 @@ export const screenshotFileName = (at: Date) =>
   `screenshot-${at.getFullYear()}${pad2(at.getMonth() + 1)}${pad2(at.getDate())}-${pad2(at.getHours())}${pad2(at.getMinutes())}${pad2(at.getSeconds())}.png`;
 
 /**
- * スクリーンショットの途中経過。保存（画像ができたとき）とコピーの結果は別々に届く。
- * - saved: 画像ができて保存した。copying はクリップボードへのコピーも始めたか、unavailable はコピーできない理由
- * - captureFailed: 画像を作れなかった
- * - copied / copyFailed: クリップボードへのコピーの結果
+ * スクリーンショットを撮った結果。保存は画像ができたらすぐ行い、コピーの結果はそのあとで合わせる。
+ * copy は、off: 設定でオフ、unavailable: このブラウザ・開き方ではコピーできない、copied / failed: コピーを試した結果
  */
-export type ScreenshotStep =
-  | { step: 'saved'; copying: boolean; unavailable?: string }
-  | { step: 'captureFailed'; error: unknown }
-  | { step: 'copied' }
-  | { step: 'copyFailed' };
+export type ScreenshotOutcome =
+  | { saved: false; error: unknown }
+  | { saved: true; copy: 'off' | 'copied' | 'failed' }
+  | { saved: true; copy: 'unavailable'; reason: string };
 
-/** 途中経過ごとに出すメッセージ。コピーも始めたときは、保存では出さずにコピーの結果で出す（undefined） */
-export const screenshotMessage = (s: ScreenshotStep): string | undefined => {
-  switch (s.step) {
-    case 'saved':
-      if (s.unavailable)
-        return `スクリーンショットを保存しました（コピーできません: ${s.unavailable}）`;
-      return s.copying ? undefined : 'スクリーンショットを保存しました';
-    case 'captureFailed':
-      return `スクリーンショットを撮れません: ${s.error instanceof Error ? s.error.message : s.error}`;
+/** 撮った結果から、プレイヤーに出すメッセージを選ぶ。撮れなかったときは、コピーの結果があっても保存したとは出さない */
+export const screenshotMessage = (outcome: ScreenshotOutcome): string => {
+  if (!outcome.saved) {
+    const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+    return `スクリーンショットを撮れません: ${reason}`;
+  }
+  switch (outcome.copy) {
+    case 'off':
+      return 'スクリーンショットを保存しました';
     case 'copied':
       return 'スクリーンショットを保存し、クリップボードにコピーしました';
-    case 'copyFailed':
+    case 'failed':
       return 'スクリーンショットを保存しました（クリップボードにはコピーできませんでした）';
+    case 'unavailable':
+      return `スクリーンショットを保存しました（コピーできません: ${outcome.reason}）`;
   }
 };
 
