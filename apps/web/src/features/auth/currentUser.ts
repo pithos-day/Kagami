@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
-import type { User } from '../../api/kagami/auth.ts';
+import type { Role, User } from '../../api/kagami/auth.ts';
+import { t } from '../../i18n/index.ts';
 
 export const CurrentUserContext = createContext<User | undefined>(undefined);
 
@@ -11,3 +12,6 @@ export const useCurrentUser = (): User => {
 };
 
 export const useIsAdmin = () => useCurrentUser().role === 'admin';
+
+/** 権限の表示名 */
+export const roleLabel = (role: Role) => t(role === 'admin' ? 'role.admin' : 'role.user');

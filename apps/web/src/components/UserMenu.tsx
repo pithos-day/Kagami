@@ -1,7 +1,7 @@
 import { Clapperboard, LogOut, Palette, RadioTower, Settings, Star, UserRound } from 'lucide-react';
 import { Link } from 'react-router';
 import { useLogout } from '../api/kagami/auth.ts';
-import { useCurrentUser } from '../features/auth/currentUser.ts';
+import { roleLabel, useCurrentUser } from '../features/auth/currentUser.ts';
 import { t } from '../i18n/index.ts';
 import { UserAvatar } from './UserAvatar.tsx';
 import {
@@ -37,7 +37,7 @@ export const UserMenu = () => {
           <span className="min-w-0">
             <span className="block truncate font-semibold">{user.displayName}</span>
             <span className="block truncate text-sm font-normal text-muted-foreground">
-              {user.name}・{t(user.role === 'admin' ? 'role.admin' : 'role.user')}
+              {user.name}・{roleLabel(user.role)}
             </span>
           </span>
         </DropdownMenuLabel>

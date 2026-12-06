@@ -12,7 +12,7 @@ import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
 import { squareImage } from '../../lib/squareImage.ts';
-import { useCurrentUser } from '../auth/currentUser.ts';
+import { roleLabel, useCurrentUser } from '../auth/currentUser.ts';
 
 /** アカウント設定。プロフィール・パスワード（ログアウトは右上のユーザーメニューにある） */
 export const AccountPage = () => {
@@ -26,9 +26,7 @@ export const AccountPage = () => {
           <dt className="text-muted-foreground">{t('account.loginName')}</dt>
           <dd className="m-0 font-medium">{user.name}</dd>
           <dt className="text-muted-foreground">{t('account.role')}</dt>
-          <dd className="m-0 font-medium">
-            {t(user.role === 'admin' ? 'role.admin' : 'role.user')}
-          </dd>
+          <dd className="m-0 font-medium">{roleLabel(user.role)}</dd>
         </dl>
       </SettingsPanel>
     </SettingsPage>

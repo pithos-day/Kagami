@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
-import { useCurrentUser } from '../auth/currentUser.ts';
+import { roleLabel, useCurrentUser } from '../auth/currentUser.ts';
 import { isLastAdmin, passwordError, userNameError } from './userRules.ts';
 
 /** ユーザーの一覧と、権限の変更・パスワードの再設定・削除 */
@@ -87,8 +87,7 @@ const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: Row
           {user.id === me.id && <span className="badge">{t('appSettings.users.me')}</span>}
         </p>
         <p className="list-meta m-0">
-          {t('appSettings.users.loginName', { name: user.name })}・
-          {t(user.role === 'admin' ? 'role.admin' : 'role.user')}
+          {t('appSettings.users.loginName', { name: user.name })}・{roleLabel(user.role)}
         </p>
         {lastAdmin && <p className="list-meta m-0">{t('appSettings.users.lastAdmin')}</p>}
       </div>
@@ -99,8 +98,8 @@ const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: Row
           aria-label={t('appSettings.users.role')}
           onChange={(e) => onRole(e.target.value as Role)}
         >
-          <option value="user">{t('role.user')}</option>
-          <option value="admin">{t('role.admin')}</option>
+          <option value="user">{roleLabel('user')}</option>
+          <option value="admin">{roleLabel('admin')}</option>
         </select>
         <button type="button" disabled={pending} onClick={() => setResetting(true)}>
           {t('appSettings.users.resetPassword')}
