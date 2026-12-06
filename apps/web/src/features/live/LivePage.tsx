@@ -20,6 +20,25 @@ import { TunerStatus } from './TunerStatus.tsx';
 /** 録画から再生しているときの、録画のファイルと再生を始めた位置（秒） */
 type Chase = { channelId: number; videoFileId: number; from: number; position: number };
 
+/** 録画から再生しているなら録画を、そうでなければライブを再生する */
+const playbackSource = (
+  chase: Chase | undefined,
+  channelId: number | undefined,
+  audio: AudioTrack,
+): PlaybackSource | undefined => {
+  if (chase) {
+    return {
+      kind: 'recorded',
+      videoFileId: chase.videoFileId,
+      position: chase.position,
+      audio,
+      follow: true,
+    };
+  }
+  if (channelId === undefined) return undefined;
+  return { kind: 'live', channelId, audio };
+};
+
 /**
  * ライブ視聴。右側（狭い画面では下）に、いま放送中のほかのチャンネルを並べる。
  * 見ているチャンネルを録画していれば、見始める前の区間へ戻ったときは録画中のファイルから再生する
@@ -64,21 +83,12 @@ export const LivePage = () => {
     setChaseChannel(channelId);
     setChase(undefined);
   }
-  const chasing = chase?.channelId === channelId ? chase : undefined;
-  const rewind = chasing ?? recording;
-  const source: PlaybackSource | undefined = chasing
-    ? {
-        kind: 'recorded',
-        videoFileId: chasing.videoFileId,
-        position: chasing.position,
-        audio,
-        follow: true,
-      }
-    : channelId !== undefined
-      ? { kind: 'live', channelId, audio }
-      : undefined;
-  const sourceKey = chasing
-    ? `chase:${chasing.videoFileId}:${chasing.position}:${audio}`
+  const activeChase = chase?.channelId === channelId ? chase : undefined;
+  /** 巻き戻しに使う録画（録画から再生しているならその録画、そうでなければ録画中のファイル） */
+  const rewindSource = activeChase ?? recording;
+  const source = playbackSource(activeChase, channelId, audio);
+  const sourceKey = activeChase
+    ? `chase:${activeChase.videoFileId}:${activeChase.position}:${audio}`
     : `live:${channelId}:${audio}`;
   /** 録画から再生していれば、いまの位置から再生し直す（画質や音声を変えたとき） */
   const restartChase = () => setChase((c) => c && { ...c, position: currentPositionRef.current });
@@ -111,10 +121,10 @@ export const LivePage = () => {
                       media={media}
                       jikkyoId={jikkyoId}
                       wallTime={
-                        chasing
+                        activeChase
                           ? () =>
                               chaseWallTime(
-                                { from: chasing.from, offset: startPosition },
+                                { from: activeChase.from, offset: startPosition },
                                 media.video.currentTime,
                               )
                           : undefined
@@ -128,15 +138,15 @@ export const LivePage = () => {
                       programStart: program?.startAt,
                       programEnd: program?.endAt,
                       programs: recent.data,
-                      recording: rewind && {
-                        from: rewind.from,
-                        offset: chasing ? startPosition : undefined,
+                      recording: rewindSource && {
+                        from: rewindSource.from,
+                        offset: activeChase ? startPosition : undefined,
                         onSeek: (position) => {
                           currentPositionRef.current = position;
                           setChase({
                             channelId,
-                            videoFileId: rewind.videoFileId,
-                            from: rewind.from,
+                            videoFileId: rewindSource.videoFileId,
+                            from: rewindSource.from,
                             position,
                           });
                         },
