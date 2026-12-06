@@ -269,14 +269,15 @@ export const PlayerControls = ({
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     // 設定のスライダーは矢印キーで動かすので、シークにしない
     if (e.target instanceof HTMLElement && e.target.closest('[role="slider"]')) return;
-    const keys: [string, () => void][] = [
+    // 字幕がない・実況コメントを出せないときは、そのキーを奪わずにほかへ渡す
+    const keys: [string, (() => void) | undefined][] = [
       [' ', togglePlay],
       ['k', togglePlay],
       ['m', toggleMute],
       ['f', goFullscreen],
       ['s', takeScreenshot],
-      ['c', () => captions?.onChange(!captions.value)],
-      ['d', toggleComments],
+      ['c', captions && (() => captions.onChange(!captions.value))],
+      ['d', comments && !comments.disabledReason ? toggleComments : undefined],
       ['ArrowLeft', () => seekBy(-10)],
       ['ArrowRight', () => seekBy(10)],
     ];
