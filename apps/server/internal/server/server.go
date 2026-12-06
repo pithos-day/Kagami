@@ -185,14 +185,14 @@ func epgPath(p string) string {
 }
 
 func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
-	allowed, found := epgAccess(r.Method, epgPath(r.URL.Path), userFrom(r.Context()))
+	p := epgPath(r.URL.Path)
+	allowed, found := epgAccess(r.Method, p, userFrom(r.Context()))
 	switch {
 	case !found:
 		writeError(w, http.StatusNotFound, "この操作は "+srv.appName()+" からは使えません")
 	case !allowed:
 		writeError(w, http.StatusForbidden, "この操作は管理者だけができます")
 	default:
-		p := epgPath(r.URL.Path)
 		if r.Method == http.MethodPost && p == "/api/reserves" {
 			if reason := srv.reserveBlocked(r.Context()); reason != "" {
 				writeError(w, http.StatusConflict, reason)
