@@ -17,6 +17,14 @@ export const passwordError = (password: string): string | undefined =>
     ? 'パスワードは 8 文字以上にしてください'
     : undefined;
 
+/** 表示名の問題。server と同じく前後の空白を除いてから、文字数（コードポイント）と改行・タブを見る */
+export const displayNameError = (displayName: string): string | undefined => {
+  const trimmed = displayName.trim();
+  return [...trimmed].length > NAME_MAX || /[\t\n\r]/.test(trimmed)
+    ? '表示名は 32 文字までで、改行やタブは使えません'
+    : undefined;
+};
+
 /** ログイン名の問題。大文字と小文字は区別せずに重なりを見る */
 export const userNameError = (name: string, users: readonly User[]): string | undefined => {
   const length = [...name].length;

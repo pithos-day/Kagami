@@ -13,7 +13,7 @@ import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
 import { squareImage } from '../../lib/squareImage.ts';
 import { roleLabel, useCurrentUser } from '../auth/currentUser.ts';
-import { passwordError } from '../settings/userRules.ts';
+import { displayNameError, passwordError } from '../settings/userRules.ts';
 
 /** アカウント設定。プロフィール・パスワード（ログアウトは右上のユーザーメニューにある） */
 export const AccountPage = () => {
@@ -41,6 +41,7 @@ const ProfileForm = () => {
   const deleteAvatar = useDeleteAvatar();
   const [displayName, setDisplayName] = useState(user.displayName);
   const [imageError, setImageError] = useState<string>();
+  const nameError = displayNameError(displayName);
   const error =
     imageError ??
     updateProfile.error?.message ??
@@ -61,6 +62,7 @@ const ProfileForm = () => {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (nameError) return;
     updateProfile.mutate({ displayName });
   };
 
@@ -74,7 +76,7 @@ const ProfileForm = () => {
             {updateProfile.isSuccess && (
               <span className="mr-auto text-sm text-muted-foreground">{t('account.saved')}</span>
             )}
-            <Button type="submit" disabled={updateProfile.isPending}>
+            <Button type="submit" disabled={nameError !== undefined || updateProfile.isPending}>
               {t('account.save')}
             </Button>
           </>
@@ -110,11 +112,12 @@ const ProfileForm = () => {
           <Input
             id="display-name"
             value={displayName}
-            maxLength={32}
             placeholder={user.name}
+            aria-invalid={nameError ? true : undefined}
             onChange={(e) => setDisplayName(e.target.value)}
           />
           <p className="m-0 text-xs text-muted-foreground">{t('account.displayName.hint')}</p>
+          {nameError && <p className="error m-0 text-sm">{nameError}</p>}
         </div>
         {error && <p className="error m-0">{error}</p>}
       </SettingsPanel>

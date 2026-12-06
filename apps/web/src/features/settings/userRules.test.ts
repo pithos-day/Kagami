@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { User } from '../../api/kagami/auth.ts';
-import { isLastAdmin, passwordError, userNameError } from './userRules.ts';
+import { displayNameError, isLastAdmin, passwordError, userNameError } from './userRules.ts';
 
 const user = (id: string, name: string, role: User['role']): User => ({
   id,
@@ -33,6 +33,29 @@ describe('passwordError', () => {
   it('server と同じく UTF-8 のバイト数で数える', () => {
     // 3 文字でも 9 バイト
     expect(passwordError('あいう')).toBeUndefined();
+  });
+});
+
+describe('displayNameError', () => {
+  it('空（ログイン名を出す）と 32 文字までは使える', () => {
+    expect(displayNameError('')).toBeUndefined();
+    expect(displayNameError('あ'.repeat(32))).toBeUndefined();
+  });
+
+  it('server と同じくコードポイントで数える', () => {
+    // UTF-16 では 64 文字分だが 32 文字
+    expect(displayNameError('😀'.repeat(32))).toBeUndefined();
+    expect(displayNameError('😀'.repeat(33))).toBeDefined();
+  });
+
+  it('前後の空白は数えない', () => {
+    expect(displayNameError(` ${'あ'.repeat(32)} `)).toBeUndefined();
+  });
+
+  it('33 文字以上・改行・タブを断る', () => {
+    expect(displayNameError('あ'.repeat(33))).toBeDefined();
+    expect(displayNameError('a\nb')).toBeDefined();
+    expect(displayNameError('a\tb')).toBeDefined();
   });
 });
 
