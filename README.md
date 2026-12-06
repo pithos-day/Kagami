@@ -52,6 +52,8 @@ cp .env.example .env   # 接続先を環境に合わせて編集
 docker compose up -d --build
 ```
 
+ブラウザで `http://<サーバー>:20003` を開きます（ポートは `.env` の `KAGAMI_PORT` で変えられます）。ホストに公開するのは proxy だけで、web・server・transcoder は compose のネットワークの中でだけ受けます。
+
 更新するときも同じく `git pull && docker compose up -d --build` で、web と proxy（Caddyfile）の変更が反映されます。
 
 ## 開発

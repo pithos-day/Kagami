@@ -3,18 +3,16 @@ services:
     build: .
     image: kagami-proxy:local
     container_name: kagami-proxy
-    # Mirakurun / EPGStation が host ネットワークで動いているので揃える
-    network_mode: host
+    # ホストに公開するのは proxy だけ。web・server・transcoder は compose のネットワークの中でだけ受ける
+    ports:
+      - ${KAGAMI_PORT:-20003}:80
     environment:
       TZ: Asia/Tokyo
-      KAGAMI_PORT: ${KAGAMI_PORT:-8080}
-      WEB_PORT: ${WEB_PORT:-8081}
-      SERVER_PORT: ${SERVER_PORT:-8083}
     volumes:
       - ./data:/data
       - ./config:/config
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:${KAGAMI_PORT:-8080}/"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       start_period: 15s

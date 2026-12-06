@@ -5,12 +5,10 @@ services:
       dockerfile: apps/web/Dockerfile
     image: kagami-web:local
     container_name: kagami-web
-    network_mode: host
     environment:
       TZ: Asia/Tokyo
-      WEB_PORT: ${WEB_PORT:-8081}
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:${WEB_PORT:-8081}/"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8081/"]
       interval: 30s
       timeout: 5s
       start_period: 15s

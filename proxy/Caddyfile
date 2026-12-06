@@ -4,21 +4,21 @@
 	admin off
 }
 
-:{$KAGAMI_PORT} {
+:80 {
 	encode zstd gzip
 
 	# API と EPGStation のイベント通知は、ログインを確かめる server を通す。
 	# server が EPGStation（/api/epg/*）と transcoder（/api/play/*）に転送する
 	handle /api/* {
-		reverse_proxy 127.0.0.1:{$SERVER_PORT}
+		reverse_proxy server:8083
 	}
 
 	handle /socket.io/* {
-		reverse_proxy 127.0.0.1:{$SERVER_PORT}
+		reverse_proxy server:8083
 	}
 
 	# フロント
 	handle {
-		reverse_proxy 127.0.0.1:{$WEB_PORT}
+		reverse_proxy web:8081
 	}
 }

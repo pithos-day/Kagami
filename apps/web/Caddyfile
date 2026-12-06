@@ -3,9 +3,8 @@
 	admin off
 }
 
-# proxy からだけ受ける。LAN には公開しない
-:{$WEB_PORT} {
-	bind 127.0.0.1
+# proxy からだけ受ける。ホストにポートを公開しないので LAN からは届かない
+:8081 {
 	root * /srv
 	encode zstd gzip
 

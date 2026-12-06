@@ -10,7 +10,7 @@ const envDir = '../..';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, envDir, '');
   // API はログインを確かめる server を通すので、開発中もデプロイ済みの Kagami（proxy）に転送する
-  const kagami = env.KAGAMI_DEV_URL || `http://127.0.0.1:${env.KAGAMI_PORT || 8080}`;
+  const kagami = env.KAGAMI_DEV_URL || `http://127.0.0.1:${env.KAGAMI_PORT || 20003}`;
 
   // changeOrigin で Host が転送先に変わるので、server の同一オリジン確認に合わせて Origin も外す
   const api = {
