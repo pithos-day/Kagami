@@ -1,8 +1,8 @@
+import { MINUTE_MS } from '../../lib/time.ts';
+
 /** 番組表の縦方向の位置計算。描画から切り離してテストしやすくしておく */
 
 export const PX_PER_MINUTE = 3;
-
-const MINUTE_MS = 60 * 1000;
 
 export type Block = { top: number; height: number };
 

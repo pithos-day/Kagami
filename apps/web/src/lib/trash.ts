@@ -1,5 +1,4 @@
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
+import { DAY_MS, HOUR_MS } from './time.ts';
 
 /** ゴミ箱の録画が自動で削除されるまでの残り（「あと 3 日」など）。切り上げて、少なめには見せない */
 export const formatPurgeRemaining = (purgeAt: number, now: number): string => {

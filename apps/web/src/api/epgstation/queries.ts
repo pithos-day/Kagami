@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { HOUR_MS } from '../../lib/time.ts';
 import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
 import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
@@ -445,7 +446,7 @@ export const useRecentPrograms = (channelId: number | undefined, since: number) 
   const broadcast = config.data?.broadcast;
   const startAt = Math.floor(since / RECENT_PROGRAMS_STEP) * RECENT_PROGRAMS_STEP;
   // since から 3 時間ぶんと、いま放送中の番組の終わりまで入るように少し先まで取る
-  const endAt = startAt + 5 * 60 * 60 * 1000;
+  const endAt = startAt + 5 * HOUR_MS;
   return useQuery({
     queryKey: ['recentPrograms', startAt],
     enabled: broadcast !== undefined,

@@ -6,11 +6,12 @@ import { useReserveLists, useScheduleDays } from '../../api/epgstation/queries.t
 import { ProgramDialog } from '../../components/ProgramDialog.tsx';
 import {
   addDays,
-  DAY_LENGTH_MS,
+  DAY_MS,
   formatDate,
   formatTime,
   GUIDE_DAY_START_HOUR,
   guideDayStart,
+  HOUR_MS,
 } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -21,7 +22,6 @@ import { reserveMarksByProgram } from './reserveState.ts';
 import { mergeSchedules } from './schedule.ts';
 
 const DAYS = 8;
-const HOUR_MS = 60 * 60 * 1000;
 /** 画面の外も、この時間ぶんは先に描いておく（速くスクロールしても空白が見えないように） */
 const RENDER_MARGIN_MS = 3 * HOUR_MS;
 /** 表示中の前後この時間に入る日の番組表を取りに行く */
@@ -52,15 +52,13 @@ export const GuidePage = () => {
   const [wantedDays, setWantedDays] = useState<ReadonlySet<number>>(new Set());
   useEffect(() => {
     const needed = days.filter(
-      (day) => day < viewEnd + FETCH_MARGIN_MS && day + DAY_LENGTH_MS > viewStart - FETCH_MARGIN_MS,
+      (day) => day < viewEnd + FETCH_MARGIN_MS && day + DAY_MS > viewStart - FETCH_MARGIN_MS,
     );
     setWantedDays((prev) =>
       needed.every((day) => prev.has(day)) ? prev : new Set([...prev, ...needed]),
     );
   }, [days, viewStart, viewEnd]);
-  const { data: schedules, error } = useScheduleDays(days, DAY_LENGTH_MS, (day) =>
-    wantedDays.has(day),
-  );
+  const { data: schedules, error } = useScheduleDays(days, DAY_MS, (day) => wantedDays.has(day));
 
   const { showSub, setShowSub, isShown } = useChannelFilter();
   const { channels, programsByChannel } = useMemo(() => mergeSchedules(schedules), [schedules]);

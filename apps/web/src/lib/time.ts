@@ -1,10 +1,15 @@
 /** EPGStation の時刻は UnixTime (ms)。表示は常に日本時間で行う */
 const TIME_ZONE = 'Asia/Tokyo';
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const MINUTE_MS = 60 * 1000;
+export const HOUR_MS = 60 * MINUTE_MS;
+export const DAY_MS = 24 * HOUR_MS;
+
+const JST_OFFSET_MS = 9 * HOUR_MS;
 
 /** 番組表の 1 日の始まり（深夜番組を前日側に含める） */
 export const GUIDE_DAY_START_HOUR = 4;
+const GUIDE_DAY_START_MS = GUIDE_DAY_START_HOUR * HOUR_MS;
 
 const timeFormat = new Intl.DateTimeFormat('ja-JP', {
   timeZone: TIME_ZONE,
@@ -31,11 +36,9 @@ export const formatRange = (startAt: number, endAt: number): string =>
  * 日本時間には夏時間がないので、オフセットの足し引きだけで計算できる。
  */
 export const guideDayStart = (ms: number): number => {
-  const shifted = ms + JST_OFFSET_MS - GUIDE_DAY_START_HOUR * 60 * 60 * 1000;
+  const shifted = ms + JST_OFFSET_MS - GUIDE_DAY_START_MS;
   const dayIndex = Math.floor(shifted / DAY_MS);
-  return dayIndex * DAY_MS - JST_OFFSET_MS + GUIDE_DAY_START_HOUR * 60 * 60 * 1000;
+  return dayIndex * DAY_MS - JST_OFFSET_MS + GUIDE_DAY_START_MS;
 };
 
 export const addDays = (ms: number, days: number): number => ms + days * DAY_MS;
-
-export const DAY_LENGTH_MS = DAY_MS;
