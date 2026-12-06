@@ -219,6 +219,10 @@ export const weekLabel = (week: number): string => {
 
 export const toggleWeekday = (week: number, index: number): number => week ^ (1 << index);
 
+/** チェックされたら ids の末尾に足し、外されたら除く */
+export const toggleId = (ids: readonly number[], id: number, checked: boolean): number[] =>
+  checked ? [...ids, id] : ids.filter((x) => x !== id);
+
 /** 一覧に出すルールの条件。放送局は指定がなければ「全局」、曜日・時間帯・除外キーワードは指定したときだけ出す */
 export const ruleConditionLabels = (
   search: SearchOption,

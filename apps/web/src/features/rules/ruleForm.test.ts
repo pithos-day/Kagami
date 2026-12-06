@@ -8,6 +8,7 @@ import {
   type RuleOption,
   ruleConditionLabels,
   ruleToForm,
+  toggleId,
   toggleWeekday,
   weekLabel,
 } from './ruleForm.ts';
@@ -132,6 +133,13 @@ describe('weekLabel / toggleWeekday', () => {
     expect(weekLabel(ALL_WEEK)).toBe('毎日');
     expect(weekLabel(0b1000001)).toBe('日・土');
     expect(weekLabel(toggleWeekday(0, 1))).toBe('月');
+  });
+});
+
+describe('toggleId', () => {
+  it('チェックされたら末尾に足し、外されたら除く', () => {
+    expect(toggleId([3, 1], 2, true)).toEqual([3, 1, 2]);
+    expect(toggleId([3, 1, 2], 1, false)).toEqual([3, 2]);
   });
 });
 

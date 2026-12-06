@@ -19,6 +19,7 @@ import {
   type RuleOption,
   ruleToForm,
   subGenresOf,
+  toggleId,
   toggleWeekday,
   WEEKDAYS,
 } from './ruleForm.ts';
@@ -122,11 +123,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
                 key={channel.id}
                 checked={form.channelIds.includes(channel.id)}
                 onChange={(checked) =>
-                  update({
-                    channelIds: checked
-                      ? [...form.channelIds, channel.id]
-                      : form.channelIds.filter((id) => id !== channel.id),
-                  })
+                  update({ channelIds: toggleId(form.channelIds, channel.id, checked) })
                 }
               >
                 {channel.name}
@@ -148,13 +145,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
               <Chip
                 key={genre.id}
                 checked={form.genres.includes(genre.id)}
-                onChange={(checked) =>
-                  update({
-                    genres: checked
-                      ? [...form.genres, genre.id]
-                      : form.genres.filter((id) => id !== genre.id),
-                  })
-                }
+                onChange={(checked) => update({ genres: toggleId(form.genres, genre.id, checked) })}
               >
                 {genre.name}
               </Chip>
