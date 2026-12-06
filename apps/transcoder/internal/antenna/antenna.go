@@ -91,6 +91,11 @@ type Total struct {
 // ErrStopped は受信が途中で止まったとき（録画に割り込まれたなど）
 var ErrStopped = errors.New("受信が止まりました（録画が優先された可能性があります）")
 
+// ErrNoSignal はチューナーを確保できたのに、選局を待っても放送を受け取れなかったとき。
+// 電波をつかめないと Mirakurun は選局をやり直し続けて応答を返さないので、チューナーが空かないときと同じく待ち時間で分かる。
+// 放送休止中（停波）か、アンテナの向きや配線に問題がある
+var ErrNoSignal = errors.New("電波を受信できませんでした（放送休止中か、アンテナの向きや配線に問題があります）")
+
 type probe struct {
 	channelID int64
 	meter     *media.SignalMeter
@@ -106,6 +111,8 @@ type probe struct {
 	cnAt    time.Time
 	// cnTried は C/N を一度でも読みに行ったか
 	cnTried bool
+	// tunerSeen はチューナーがこのストリームに割り当てられたのを Mirakurun で確かめたか
+	tunerSeen bool
 }
 
 type Prober struct {
@@ -211,31 +218,41 @@ func (p *Prober) startLocked(channelID int64) {
 }
 
 func (p *Prober) receive(ctx context.Context, pr *probe) error {
+	// 選局を待っている間から聞きに行き、チューナーが割り当てられたかを確かめる（失敗したときの理由を分けるため）
+	if p.usage != nil {
+		go p.sample(ctx, pr)
+	}
 	body, err := p.open(ctx, pr.channelID)
 	if err != nil {
+		pr.mu.Lock()
+		tunerSeen := pr.tunerSeen
+		pr.mu.Unlock()
+		// チューナーは確保できていたので、空かなかったのではなく電波をつかめなかった
+		if errors.Is(err, media.ErrTunerBusy) && tunerSeen {
+			return ErrNoSignal
+		}
 		return err
 	}
 	defer body.Close()
 	pr.mu.Lock()
 	pr.receivingAt = p.now()
 	pr.mu.Unlock()
-	if p.usage != nil {
-		go p.sample(ctx, pr)
-	}
 	// 放送は途切れないので、読み終わるのは止められたか受信が止まったとき
 	_, _ = io.Copy(io.Discard, pr.meter.Reader(body))
 	return ErrStopped
 }
 
-// sample は受信している間、Mirakurun が捨てたパケットの数と、受信しているチューナーの C/N を 1 秒ごとに記録する
+// sample は選局を待ち始めてから、Mirakurun が捨てたパケットの数と、受信しているチューナーの C/N を 1 秒ごとに記録する
 func (p *Prober) sample(ctx context.Context, pr *probe) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
 		}
 		u, ok := p.usage(ctx, pr.channelID)
 		if !ok {
@@ -248,6 +265,7 @@ func (p *Prober) sample(ctx context.Context, pr *probe) {
 		}
 		now := p.now()
 		pr.mu.Lock()
+		pr.tunerSeen = true
 		pr.cnTried = true
 		if cnOK {
 			pr.cn, pr.cnAt = cn, now

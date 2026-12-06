@@ -2,17 +2,20 @@ import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
+import { useBroadcasting, useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
 import { useTunerUsage } from '../../api/kagami/tuner.ts';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
 import { mainChannelIds } from '../../lib/channels.ts';
+import { formatTime } from '../../lib/time.ts';
+import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useTuners } from '../player/backend.ts';
 import { LevelBars, LOADING, SignalBars, signalLevel } from '../player/SignalBars.tsx';
 import type { Signal } from '../player/session.ts';
 import { antennaBlockedReason } from './antennaBlocked.ts';
 import { cnLevel } from './cnLevel.ts';
+import { offAirUntil } from './offAir.ts';
 
 /** transcoder が返す、測っているチャンネルの受信状況 */
 type AntennaState = {
@@ -94,7 +97,10 @@ export const AntennaPage = () => {
     queryKey: ['antenna', selected],
     enabled: measuring,
     queryFn: () => fetchAntenna(selected ?? 0),
-    refetchInterval: POLL_MS,
+    // 失敗したら測り直さない（放送休止中などは何度やっても同じなので、選局と失敗を繰り返さないように）。
+    // 画面の「測り直す」で聞き直すと、transcoder が測り始め直す
+    refetchInterval: (query) =>
+      query.state.error || query.state.data?.status === 'error' ? false : POLL_MS,
     // 別のタブに移っても測り続ける（止めると transcoder が測定をやめてチューナーを返してしまう）
     refetchIntervalInBackground: true,
     gcTime: 0,
@@ -118,6 +124,9 @@ export const AntennaPage = () => {
   }, [selected]);
 
   const current = selected !== undefined ? results.get(selected) : undefined;
+  const broadcasting = useBroadcasting();
+  const now = useNow();
+  const offAir = selected !== undefined ? offAirUntil(broadcasting.data, selected, now) : undefined;
 
   return (
     <SettingsPage title={t('antenna.title')} description={t('antenna.description')}>
@@ -127,6 +136,9 @@ export const AntennaPage = () => {
             name={channelName(selected)}
             state={current}
             error={blocked ?? antenna.error?.message ?? current?.error}
+            // チューナーが空いていないときは、空くまで測り直しても同じ
+            onRetry={blocked === undefined ? () => void antenna.refetch() : undefined}
+            offAirUntil={offAir}
             onStop={() => setSelected(undefined)}
           />
         )}
@@ -287,11 +299,16 @@ const Detail = ({
   name,
   state,
   error,
+  onRetry,
+  offAirUntil,
   onStop,
 }: {
   name: string;
   state: AntennaState | undefined;
   error: string | undefined;
+  onRetry: (() => void) | undefined;
+  /** 番組表で放送休止中なら、その終わりの時刻 */
+  offAirUntil: number | undefined;
   onStop: () => void;
 }) => {
   const receiving = state?.status === 'receiving' ? state : undefined;
@@ -304,8 +321,20 @@ const Detail = ({
           {t('antenna.stop')}
         </button>
       </div>
+      {offAirUntil !== undefined && (
+        <p className="m-0 text-sm text-amber-600 dark:text-amber-400">
+          {t('antenna.offAir', { until: formatTime(offAirUntil) })}
+        </p>
+      )}
       {error ? (
-        <p className="error m-0">{error}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="error m-0">{error}</p>
+          {onRetry && (
+            <button type="button" className="text-sm" onClick={onRetry}>
+              {t('antenna.retry')}
+            </button>
+          )}
+        </div>
       ) : !receiving ? (
         <p className="muted m-0 inline-flex items-center gap-2">
           <LevelBars level={LOADING} />

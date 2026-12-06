@@ -194,6 +194,9 @@ export const ja = {
   'antenna.notMeasured': '未測定',
   'antenna.tuning': '選局しています…',
   'antenna.stop': '測定をやめる',
+  'antenna.retry': '測り直す',
+  'antenna.offAir':
+    '番組表では {until} まで放送休止です。休止中は電波が止まっていることが多く、受信できません。',
   'antenna.cn.off':
     'C/N を読む tuner-signal が設定されていないので、アンテナの本数はパケットのエラーから求めています。',
   'antenna.cn.unavailable': 'このチューナーの C/N を読めません。',

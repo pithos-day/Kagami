@@ -131,6 +131,43 @@ func TestFailureIsReportedThenRetried(t *testing.T) {
 	})
 }
 
+func TestNoSignalWhenTunerWasAssigned(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		assigned bool
+		want     error
+	}{
+		{"チューナーが割り当てられていれば電波をつかめなかった", true, ErrNoSignal},
+		{"割り当てられていなければチューナーが空かなかった", false, media.ErrTunerBusy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asked := make(chan struct{})
+			var once sync.Once
+			p := New(func(ctx context.Context, id int64) (io.ReadCloser, error) {
+				// Mirakurun に聞きに行くまで選局を待たせる
+				select {
+				case <-asked:
+				case <-time.After(time.Second):
+				}
+				return nil, media.ErrTunerBusy
+			}, nil, 10*time.Second, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			p.SetUsage(func(context.Context, int64) (media.ServiceUsage, bool) {
+				defer once.Do(func() { close(asked) })
+				return media.ServiceUsage{Tuner: "GV-M2TV"}, tc.assigned
+			})
+			p.Poll(1)
+			var s State
+			eventually(t, func() bool {
+				s = p.Poll(1)
+				return s.Status == Failed
+			})
+			if s.Error != tc.want.Error() {
+				t.Fatalf("理由: %q", s.Error)
+			}
+		})
+	}
+}
+
 func TestTEIFromSamples(t *testing.T) {
 	start := time.Unix(100, 0)
 	at := func(sec int) time.Time { return start.Add(time.Duration(sec) * time.Second) }
