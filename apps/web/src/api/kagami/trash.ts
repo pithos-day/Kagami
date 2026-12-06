@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../epgstation/queries.ts';
-import { request } from './auth.ts';
+import { request } from './request.ts';
 
 /** ゴミ箱に入れた録画（server の trashItem）。入れたときの番組の情報を残している */
 export type TrashItem = {

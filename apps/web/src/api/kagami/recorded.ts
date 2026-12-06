@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { request } from './auth.ts';
+import { request } from './request.ts';
 
 /** 録画ごとの記録。キーはどれも録画 ID */
 export type RecordedMeta = {

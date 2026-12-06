@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { useChannels, useReserves } from '../../api/epgstation/queries.ts';
-import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/auth.ts';
+import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/owners.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';

@@ -1,12 +1,6 @@
 import { type FormEvent, useState } from 'react';
-import {
-  type Role,
-  type User,
-  useCreateUser,
-  useDeleteUser,
-  useUpdateUser,
-  useUsers,
-} from '../../api/kagami/auth.ts';
+import type { Role, User } from '../../api/kagami/auth.ts';
+import { useCreateUser, useDeleteUser, useUpdateUser, useUsers } from '../../api/kagami/users.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { UserAvatar } from '../../components/UserAvatar.tsx';

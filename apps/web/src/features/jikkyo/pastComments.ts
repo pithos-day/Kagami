@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { request } from '../../api/kagami/auth.ts';
+import { request } from '../../api/kagami/request.ts';
 import { parseCommand } from './command.ts';
 import type { JikkyoComment } from './socket.ts';
 

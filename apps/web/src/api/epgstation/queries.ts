@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { createReserveKey, rememberOwner } from '../kagami/auth.ts';
+import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
 import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
 

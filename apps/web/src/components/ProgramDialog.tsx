@@ -8,13 +8,8 @@ import {
   useReserves,
   useUnskipReserve,
 } from '../api/epgstation/queries.ts';
-import {
-  reserveBlockedReason,
-  reserveOwner,
-  useOwners,
-  useOwnersPending,
-  useStorageStatus,
-} from '../api/kagami/auth.ts';
+import { reserveOwner, useOwners, useOwnersPending } from '../api/kagami/owners.ts';
+import { reserveBlockedReason, useStorageStatus } from '../api/kagami/storage.ts';
 import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
 import { useTuners } from '../features/player/backend.ts';

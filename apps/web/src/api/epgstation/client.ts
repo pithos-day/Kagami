@@ -1,5 +1,5 @@
 import createClient from 'openapi-fetch';
-import { onUnauthorized } from '../kagami/auth.ts';
+import { onUnauthorized } from '../kagami/request.ts';
 import type { components, paths } from './schema';
 
 type Schemas = components['schemas'];

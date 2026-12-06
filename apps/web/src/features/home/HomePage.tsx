@@ -2,7 +2,7 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
-import { useHomeChannel } from '../../api/kagami/auth.ts';
+import { useHomeChannel } from '../../api/kagami/home.ts';
 import { formatRange } from '../../lib/time.ts';
 import { usePageVisible } from '../../lib/usePageVisible.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';

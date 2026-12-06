@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useStorages } from '../../api/epgstation/queries.ts';
-import { type StorageAction, useStorageStatus } from '../../api/kagami/auth.ts';
+import { type StorageAction, useStorageStatus } from '../../api/kagami/storage.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { formatDate, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';

@@ -3,7 +3,7 @@ import {
   type StorageAction,
   useStorageStatus,
   useUpdateStorageLimit,
-} from '../../api/kagami/auth.ts';
+} from '../../api/kagami/storage.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';

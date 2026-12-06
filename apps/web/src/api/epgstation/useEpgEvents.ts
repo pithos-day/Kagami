@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { io } from 'socket.io-client';
-import { ownersKey } from '../kagami/auth.ts';
+import { ownersKey } from '../kagami/owners.ts';
 import { queryKeys } from './queries.ts';
 
 /**

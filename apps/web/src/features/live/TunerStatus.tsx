@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useChannels } from '../../api/epgstation/queries.ts';
-import { useTunerStatus } from '../../api/kagami/auth.ts';
+import { useTunerStatus } from '../../api/kagami/tuner.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatTime } from '../../lib/time.ts';
 

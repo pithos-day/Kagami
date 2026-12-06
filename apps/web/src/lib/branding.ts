@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { request } from '../api/kagami/auth.ts';
+import { request } from '../api/kagami/request.ts';
 
 /**
  * 画面に出すアプリ名とアイコン、「このアプリについて」を出すか。

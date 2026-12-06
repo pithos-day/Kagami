@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useChannels } from '../../api/epgstation/queries.ts';
-import { useTunerStatus } from '../../api/kagami/auth.ts';
+import { useTunerStatus } from '../../api/kagami/tuner.ts';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
 import { mainChannelIds } from '../../lib/channels.ts';

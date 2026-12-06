@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { request } from '../../api/kagami/auth.ts';
+import { request } from '../../api/kagami/request.ts';
 import { type MessageKey, t } from '../../i18n/index.ts';
 import { findJikkyoChannel, type JikkyoChannel, type WatchingProgram } from './match.ts';
 
