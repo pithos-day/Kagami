@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   availableRanges,
   formatProgramTime,
+  isPlayingRecording,
   liveBarRange,
   liveTimeLabel,
   mediaTimeAt,
@@ -182,5 +183,13 @@ describe('liveTimeLabel', () => {
 
   it('番組が分からなければ undefined', () => {
     expect(liveTimeLabel({ wall: programStart, programs })).toBeUndefined();
+  });
+});
+
+describe('isPlayingRecording', () => {
+  it('offset があるときだけ録画から再生している', () => {
+    expect(isPlayingRecording({ from: T, offset: 0 })).toBe(true);
+    expect(isPlayingRecording({ from: T })).toBe(false);
+    expect(isPlayingRecording(undefined)).toBe(false);
   });
 });

@@ -40,6 +40,7 @@ import {
   availableRanges,
   chaseWallTime,
   formatProgramTime,
+  isPlayingRecording,
   LIVE_EDGE_MS,
   type LiveProgram,
   type LiveRecording,
@@ -203,12 +204,12 @@ export const PlayerControls = ({
 
   // 録画から再生していて録画が終わったら（番組が終わった）、ライブに戻る
   const onRecordingEnd = timeline.kind === 'live' ? timeline.recording?.onLive : undefined;
-  const chasing = timeline.kind === 'live' && timeline.recording?.offset !== undefined;
+  const playingRecording = timeline.kind === 'live' && isPlayingRecording(timeline.recording);
   useEffect(() => {
-    if (!chasing || !onRecordingEnd) return;
+    if (!playingRecording || !onRecordingEnd) return;
     video.addEventListener('ended', onRecordingEnd);
     return () => video.removeEventListener('ended', onRecordingEnd);
-  }, [video, chasing, onRecordingEnd]);
+  }, [video, playingRecording, onRecordingEnd]);
 
   const togglePlay = () => {
     if (video.paused) void video.play().catch(() => {});
@@ -266,7 +267,7 @@ export const PlayerControls = ({
               seekableEnd: seekableEnd(video),
               recording: timeline.recording,
             });
-      if (target && (timeline.recording.offset !== undefined || target.kind === 'recording')) {
+      if (target && (isPlayingRecording(timeline.recording) || target.kind === 'recording')) {
         applyLiveSeek(video, timeline, target);
         return;
       }
@@ -533,7 +534,7 @@ const liveWallTime = (
   timeline: LiveTimeline,
 ) => {
   const recording = timeline.recording;
-  if (recording?.offset !== undefined) {
+  if (isPlayingRecording(recording)) {
     return chaseWallTime({ from: recording.from, offset: recording.offset }, video.currentTime);
   }
   return wallTimeAt(fragments, video.currentTime);
@@ -612,7 +613,7 @@ const useBar = (
     const programs = timeline.programs ?? [];
     const now = liveWallTime(video, fragments, timeline);
     // 録画から再生しているときは、受信した区間ではなく録画の全体から選ぶ
-    const received: Range[] = recording?.offset !== undefined ? [] : availableRanges(fragments);
+    const received: Range[] = isPlayingRecording(recording) ? [] : availableRanges(fragments);
     const available = recording
       ? [...received, { from: recording.from, to: Date.now() }]
       : received;
@@ -849,7 +850,7 @@ const TimeLabel = ({
     const at = liveWallTime(video, fragments, timeline);
     const edge = hls?.liveSyncPosition ?? seekableEnd(video);
     // 録画から再生しているときは、ライブに戻れるようにいつも押せるようにする
-    const onLive = timeline.recording?.offset !== undefined ? timeline.recording.onLive : undefined;
+    const onLive = isPlayingRecording(timeline.recording) ? timeline.recording.onLive : undefined;
     const atEdge =
       !onLive &&
       (at === undefined || Date.now() - at < LIVE_EDGE_MS || video.currentTime >= edge - 3);

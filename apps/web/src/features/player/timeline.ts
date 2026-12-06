@@ -67,6 +67,11 @@ export const LIVE_EDGE_MS = 15_000;
  */
 export type LiveRecording = { from: number; offset?: number };
 
+/** ライブではなく録画から再生しているか（offset は録画から再生しているときだけある） */
+export const isPlayingRecording = <R extends LiveRecording>(
+  recording: R | undefined,
+): recording is R & { offset: number } => recording?.offset !== undefined;
+
 /** 録画から再生しているとき、再生位置 time の放送時刻 */
 export const chaseWallTime = (recording: { from: number; offset: number }, time: number) =>
   recording.from + (recording.offset + time) * 1000;
@@ -100,7 +105,7 @@ export const resolveLiveSeek = ({
   seekableEnd: number;
   recording?: LiveRecording;
 }): LiveSeek | undefined => {
-  if (recording?.offset !== undefined) {
+  if (isPlayingRecording(recording)) {
     if (now - wall < LIVE_EDGE_MS) return { kind: 'live' };
     const position = Math.max(0, (wall - recording.from) / 1000);
     const local = position - recording.offset;
