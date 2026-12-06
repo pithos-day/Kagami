@@ -3,6 +3,7 @@
  * 実況コメントは HTML の文字なので入れない
  */
 
+import { t } from '../../i18n/index.ts';
 import { pad2 } from '../../lib/format.ts';
 
 /** 保存するファイル名。撮った日時にする（例: screenshot-20261206-153012.png） */
@@ -22,17 +23,17 @@ export type ScreenshotOutcome =
 export const screenshotMessage = (outcome: ScreenshotOutcome): string => {
   if (!outcome.saved) {
     const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
-    return `スクリーンショットを撮れません: ${reason}`;
+    return t('player.screenshot.failed', { reason });
   }
   switch (outcome.copy) {
     case 'off':
-      return 'スクリーンショットを保存しました';
+      return t('player.screenshot.saved');
     case 'copied':
-      return 'スクリーンショットを保存し、クリップボードにコピーしました';
+      return t('player.screenshot.copied');
     case 'failed':
-      return 'スクリーンショットを保存しました（クリップボードにはコピーできませんでした）';
+      return t('player.screenshot.copyFailed');
     case 'unavailable':
-      return `スクリーンショットを保存しました（コピーできません: ${outcome.reason}）`;
+      return t('player.screenshot.copyUnavailable', { reason: outcome.reason });
   }
 };
 
@@ -46,10 +47,10 @@ export const clipboardImageUnavailableReason = (env: {
   hasClipboardWrite: boolean;
 }) => {
   if (!env.isSecureContext) {
-    return 'HTTPS で開いていないので、ブラウザがクリップボードへの画像のコピーを許可しません。';
+    return t('player.clipboard.insecure');
   }
   if (!env.hasClipboardItem || !env.hasClipboardWrite) {
-    return 'このブラウザはクリップボードへの画像のコピーに対応していません。';
+    return t('player.clipboard.unsupported');
   }
   return undefined;
 };
@@ -66,12 +67,12 @@ export const clipboardImageUnavailable = () =>
 export const captureFrame = (video: HTMLVideoElement): Promise<Blob> => {
   const width = video.videoWidth;
   const height = video.videoHeight;
-  if (!width || !height) return Promise.reject(new Error('まだ映像が出ていません'));
+  if (!width || !height) return Promise.reject(new Error(t('player.screenshot.noVideo')));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
-  if (!context) return Promise.reject(new Error('画像を作れません'));
+  if (!context) return Promise.reject(new Error(t('player.screenshot.cannotCreate')));
   context.drawImage(video, 0, 0, width, height);
   // 字幕は video の親に重ねた canvas に描かれている。隠しているものは入れない
   for (const layer of video.parentElement?.querySelectorAll(':scope > canvas') ?? []) {
@@ -83,7 +84,7 @@ export const captureFrame = (video: HTMLVideoElement): Promise<Blob> => {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error('画像を作れません'));
+      else reject(new Error(t('player.screenshot.cannotCreate')));
     }, 'image/png');
   });
 };

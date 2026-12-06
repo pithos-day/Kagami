@@ -2,6 +2,8 @@
  * ARIB 字幕と文字スーパーの表示。transcoder が HLS に載せた ID3 timed metadata、
  * または保存用の mp4 と別に残した同じデータを、aribb24.js で canvas に描く
  */
+import { t } from '../../i18n/index.ts';
+
 export type Captions = {
   setVisible: (visible: boolean) => void;
   destroy: () => void;
@@ -69,14 +71,15 @@ export const attachStoredCaptions = async (
   url: string,
 ): Promise<Captions> => {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`字幕を読めません（${res.status}）`);
-  const stored = ((await res.json()) as StoredCaption[]).map(({ t, d }) => ({
-    t,
+  if (!res.ok) throw new Error(t('player.captions.loadFailed', { status: res.status }));
+  // t() と名前がぶつからないよう、再生位置は position と呼ぶ
+  const stored = ((await res.json()) as StoredCaption[]).map(({ t: position, d }) => ({
+    position,
     data: Uint8Array.from(atob(d), (c) => c.charCodeAt(0)),
   }));
   return attachLayers(video, ({ MPEGTSFeeder }, type) => {
     const feeder = new MPEGTSFeeder({ receive: { type } });
-    for (const { t, data } of stored) feeder.feedID3(data, t);
+    for (const { position, data } of stored) feeder.feedID3(data, position);
     return feeder;
   });
 };

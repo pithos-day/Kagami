@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from 'react-router';
 import { useRestoreTrash } from '../../api/kagami/trash.ts';
+import { t } from '../../i18n/index.ts';
 
 /** 録画をゴミ箱に移したあと、録画一覧に渡す情報（location.state） */
 export type TrashedState = { trashed: { id: number; name: string } };
@@ -16,7 +17,7 @@ export const TrashedNotice = () => {
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-muted px-4 py-3">
-      <p className="m-0 min-w-0 flex-1">「{trashed.name}」をゴミ箱に移しました。</p>
+      <p className="m-0 min-w-0 flex-1">{t('trash.moved', { name: trashed.name })}</p>
       {restore.error && <p className="error m-0">{restore.error.message}</p>}
       <div className="list-actions">
         <button
@@ -24,10 +25,10 @@ export const TrashedNotice = () => {
           disabled={restore.isPending}
           onClick={() => restore.mutate(trashed.id, { onSuccess: dismiss })}
         >
-          元に戻す
+          {t('trash.restore')}
         </button>
         <button type="button" onClick={dismiss}>
-          閉じる
+          {t('common.close')}
         </button>
       </div>
     </div>

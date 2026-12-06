@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import { t } from '../../i18n/index.ts';
 import type { Signal } from './session.ts';
 
 export type Level = {
@@ -8,7 +9,7 @@ export type Level = {
 };
 
 /** 受信を始めているところ（灰色のまま点滅させる） */
-export const LOADING: Level = { bars: 0, tone: 'loading', label: '受信を始めています' };
+export const LOADING: Level = { bars: 0, tone: 'loading', label: t('player.signal.starting') };
 
 /** 直近 10 秒のパケットの欠けの割合から、アンテナの本数と色を決める */
 export const signalLevel = (signal: Signal | undefined): Level => {
@@ -16,15 +17,15 @@ export const signalLevel = (signal: Signal | undefined): Level => {
   // まだ 1 つもデータが届いていない（チューナーを開いているところ）。受信が悪いのとは分けて出す
   if (signal.packets === 0 && signal.idleSeconds === 0) return LOADING;
   if (signal.idleSeconds > 5 || signal.packets === 0) {
-    return { bars: 0, tone: 'bad', label: '受信が止まっています' };
+    return { bars: 0, tone: 'bad', label: t('player.signal.stopped') };
   }
   const rate = signal.errors / signal.packets;
-  const percent = `欠け ${(rate * 100).toFixed(2)}%`;
-  if (rate === 0) return { bars: 4, tone: 'good', label: `受信良好（${percent}）` };
-  if (rate < 0.0005) return { bars: 3, tone: 'good', label: `受信良好（${percent}）` };
-  if (rate < 0.005) return { bars: 2, tone: 'warn', label: `受信がやや不安定（${percent}）` };
-  if (rate < 0.03) return { bars: 1, tone: 'bad', label: `受信が不安定（${percent}）` };
-  return { bars: 0, tone: 'bad', label: `受信が悪い（${percent}）` };
+  const percent = (rate * 100).toFixed(2);
+  if (rate === 0) return { bars: 4, tone: 'good', label: t('player.signal.good', { percent }) };
+  if (rate < 0.0005) return { bars: 3, tone: 'good', label: t('player.signal.good', { percent }) };
+  if (rate < 0.005) return { bars: 2, tone: 'warn', label: t('player.signal.fair', { percent }) };
+  if (rate < 0.03) return { bars: 1, tone: 'bad', label: t('player.signal.unstable', { percent }) };
+  return { bars: 0, tone: 'bad', label: t('player.signal.poor', { percent }) };
 };
 
 const TONE = {

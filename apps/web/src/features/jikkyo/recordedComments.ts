@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { request } from '../../api/kagami/request.ts';
 import { t } from '../../i18n/index.ts';
+import { MINUTE_MS } from '../../lib/time.ts';
 import { parseCommand } from './command.ts';
 import type { JikkyoComment } from './socket.ts';
 
@@ -39,7 +40,7 @@ export const useRecordedComments = (recordedId: number): RecordedComments => {
   const query = useQuery({
     queryKey: ['recorded', recordedId, 'comments'],
     queryFn: () => request<Response>(`/api/kagami/recorded/${recordedId}/comments`),
-    staleTime: 60 * 1000,
+    staleTime: MINUTE_MS,
     // 毎回同じ関数を渡し、コメントの配列を作り直さない（作り直すと描画がやり直しになる）
     select: toRecordedComments,
   });

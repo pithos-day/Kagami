@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import { t } from '../../i18n/index.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
 import { liveWallTime, seekableEnd } from './seek.ts';
@@ -46,7 +47,7 @@ export const TimeLabel = ({
           }}
         >
           <span className={cn('size-2 rounded-full', atEdge ? 'bg-red-600' : 'bg-white/50')} />
-          {atEdge ? 'ライブ' : 'ライブに戻る'}
+          {atEdge ? t('player.live') : t('player.backToLive')}
         </button>
         {at !== undefined && !atEdge && (
           <span className="tabular-nums">

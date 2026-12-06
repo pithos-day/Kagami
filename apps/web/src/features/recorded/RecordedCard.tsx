@@ -2,6 +2,7 @@ import { Star } from 'lucide-react';
 import { Link } from 'react-router';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
+import { t } from '../../i18n/index.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
 import { RecordedThumbnail } from './RecordedThumbnail.tsx';
@@ -33,7 +34,10 @@ export const RecordedCard = ({ item, channelName }: { item: Item; channelName?: 
         {owner !== undefined && <PersonLabel userId={owner} />}
         {favorites > 0 && (
           <span className="inline-flex items-center gap-0.5">
-            <Star className="size-3.5 fill-amber-400 text-amber-400" aria-label="お気に入り" />
+            <Star
+              className="size-3.5 fill-amber-400 text-amber-400"
+              aria-label={t('recorded.favorites')}
+            />
             {favorites}
           </span>
         )}

@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useRef } from 'react';
+import { t } from '../i18n/index.ts';
 
 type Props = {
   title: string;
@@ -67,7 +68,7 @@ export const ConfirmDialog = ({
         {children}
         <footer className="program-dialog-actions">
           <button type="button" data-cancel onClick={onCancel}>
-            やめる
+            {t('common.cancel')}
           </button>
           <button
             type="submit"

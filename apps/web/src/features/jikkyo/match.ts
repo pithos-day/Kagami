@@ -3,6 +3,7 @@
  * NX-Jikkyo はキー局（関東）と BS の実況なので、この地方で見ている番組が
  * キー局で同じ時間に放送している番組と同じときだけ流す（地方独自の番組・遅れネットでは流さない）
  */
+import { MINUTE_MS } from '../../lib/time.ts';
 
 export type JikkyoProgram = { title: string; start_at: string; end_at: string };
 
@@ -25,7 +26,7 @@ export type WatchingProgram = {
 };
 
 /** 同じ番組とみなす開始時刻のずれ。ネット局の番組は同時に始まる */
-const START_TOLERANCE_MS = 2 * 60 * 1000;
+const START_TOLERANCE_MS = 2 * MINUTE_MS;
 
 /** [字] [デ] [再] などの番組の属性を表す記号 */
 const MARKS = /\[[^\]]{1,3}\]|【[^】]{1,3}】|\([字二解再新終]\)/g;

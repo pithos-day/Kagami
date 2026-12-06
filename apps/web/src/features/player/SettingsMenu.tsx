@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { t } from '../../i18n/index.ts';
 import type { AudioTrack } from './session.ts';
 
 export type AudioSetting = { value: AudioTrack; onChange: (value: AudioTrack) => void };
@@ -15,11 +16,11 @@ export const SettingsMenu = ({
 }) => (
   <div className="absolute right-0 bottom-11 z-10 w-64 rounded-lg bg-black/90 p-2 text-sm shadow-lg">
     {audio && (
-      <MenuGroup title="音声">
+      <MenuGroup title={t('player.audio')}>
         {(
           [
-            ['main', '主音声'],
-            ['sub', '副音声'],
+            ['main', t('player.audio.main')],
+            ['sub', t('player.audio.sub')],
           ] as const
         ).map(([value, label]) => (
           <MenuItem
@@ -36,7 +37,7 @@ export const SettingsMenu = ({
       </MenuGroup>
     )}
     {quality && (
-      <MenuGroup title="画質">
+      <MenuGroup title={t('player.quality')}>
         {quality.names.map((name) => (
           <MenuItem
             key={name}

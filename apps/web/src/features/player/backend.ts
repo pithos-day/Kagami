@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { MINUTE_MS } from '../../lib/time.ts';
 import type { StartSession } from './session.ts';
 import { startTranscoderSession } from './transcoderSession.ts';
 
@@ -24,7 +25,7 @@ export const useQualities = (): Qualities => {
 export const useTuners = (refetchInterval?: number) =>
   useQuery({
     queryKey: ['tuners'],
-    staleTime: 60 * 1000,
+    staleTime: MINUTE_MS,
     refetchInterval,
     queryFn: async () => {
       const response = await fetch('/api/play/tuners');

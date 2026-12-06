@@ -4,6 +4,7 @@ import {
   useChannelNames,
   useRecordedList,
 } from '../../api/epgstation/queries.ts';
+import { t } from '../../i18n/index.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import { RecordedCard } from './RecordedCard.tsx';
 import { RecordedTabs } from './RecordedTabs.tsx';
@@ -23,7 +24,7 @@ export const RecordedPage = () => {
       <RecordedTabs />
       <TrashedNotice />
       <div className="page-header">
-        <h1>録画 {recorded.data?.total ?? ''} 件</h1>
+        <h1>{t('recorded.title', { count: recorded.data?.total ?? '' })}</h1>
         <StorageSummary />
       </div>
       <StorageLimitPanel />
@@ -31,7 +32,7 @@ export const RecordedPage = () => {
         type="search"
         className="search"
         value={input}
-        placeholder="録画を検索"
+        placeholder={t('recorded.search')}
         onChange={(e) => {
           setInput(e.target.value);
           setPage(0);
@@ -39,11 +40,9 @@ export const RecordedPage = () => {
       />
 
       {recorded.error && <p className="error">{recorded.error.message}</p>}
-      {recorded.isPending && <p className="muted">読み込み中…</p>}
+      {recorded.isPending && <p className="muted">{t('common.loading')}</p>}
       {recorded.data?.records.length === 0 && recorded.data.total === 0 && (
-        <p className="muted">
-          {keyword === '' ? '録画はありません。' : '一致する録画はありません。'}
-        </p>
+        <p className="muted">{keyword === '' ? t('recorded.empty') : t('recorded.empty.search')}</p>
       )}
 
       <ul className="recorded-grid">
@@ -62,13 +61,13 @@ export const RecordedPage = () => {
       {pageCount > 1 && (
         <nav className="pager">
           <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
-            前へ
+            {t('common.prev')}
           </button>
           <span className="muted">
             {page + 1} / {pageCount}
           </span>
           <button type="button" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>
-            次へ
+            {t('common.next')}
           </button>
         </nav>
       )}

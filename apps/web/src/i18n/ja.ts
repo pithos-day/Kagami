@@ -8,6 +8,10 @@ export const ja = {
   // 共通
   'common.loading': '読み込み中…',
   'common.delete': '削除',
+  'common.close': '閉じる',
+  'common.cancel': 'やめる',
+  'common.prev': '前へ',
+  'common.next': '次へ',
 
   // ナビゲーション
   'nav.home': 'ホーム',
@@ -39,6 +43,8 @@ export const ja = {
   'userMenu.logout': 'ログアウト',
   'role.admin': '管理者',
   'role.user': '一般ユーザー',
+  'person.unknown': '不明',
+  'person.deleted': '削除されたユーザー',
 
   // 録画
   'recorded.mine': 'マイ録画',
@@ -49,6 +55,73 @@ export const ja = {
   'recorded.favorite.add': 'お気に入りに追加',
   'recorded.favorite.remove': 'お気に入りから外す',
   'recorded.reservedBy': '予約',
+  'recorded.title': '録画 {count} 件',
+  'recorded.search': '録画を検索',
+  'recorded.empty': '録画はありません。',
+  'recorded.empty.search': '一致する録画はありません。',
+  'recorded.tabs': '録画の表示',
+  'recorded.tabs.list': '録画一覧',
+  'recorded.badge.recording': '録画中',
+  'recorded.badge.encoding': 'エンコード中',
+  'recorded.badge.protected': '保護',
+  'recorded.badge.archiving': '保存用にエンコード中',
+  'recorded.badge.archiveFailed': '保存用のエンコードに失敗',
+  'recorded.protect': '自動削除から保護する',
+  'recorded.delete.protected': '保護を外すと削除できます',
+  'recorded.files': 'ファイル',
+  'recorded.file.ts': '元の TS',
+  'recorded.file.encoded': 'エンコード済み',
+  'recorded.file.deleteAt': '{time} ごろ削除',
+  'recorded.play': '再生',
+  'recorded.download': 'ダウンロード',
+  'recorded.dropLog': 'ドロップ {drop}　エラー {error}　スクランブル {scrambling}',
+  'recorded.archive.captions': '字幕',
+  'recorded.archive.subAudio': '副音声',
+  'recorded.archive.separator': '・',
+
+  // ゴミ箱
+  'trash.title': 'ゴミ箱',
+  'trash.description':
+    '削除した録画は {days} 日間ここに残り、そのあと録画ファイルごと削除されます。それまでは元に戻せます。',
+  'trash.empty': 'ゴミ箱は空です。',
+  'trash.trashedAt': '{time} に削除',
+  'trash.restore': '元に戻す',
+  'trash.purge': '完全に削除',
+  'trash.purge.confirm': '「{name}」を完全に削除しますか？',
+  'trash.purge.warning': '録画ファイルも削除され、元に戻せません。',
+  'trash.moved': '「{name}」をゴミ箱に移しました。',
+
+  // 録画の容量
+  'storage.used': '録画 {size}',
+  'storage.limit': ' / 上限 {size}',
+  'storage.noLimit': '（上限なし）',
+  'storage.disk': 'ディスクの空き {available} / {total}',
+  'storage.changeLimit': '上限を変える',
+  'storage.over.block':
+    '録画の容量が上限を超えています。新しい予約はできず、始まる直前の予約は止めます（ルールの予約は除外、手動の予約は取り消し）。',
+  'storage.over.remove': '録画の容量が上限を超えています。保護されていない録画を古い順に消します。',
+  'storage.over.warn': '録画の容量が上限を超えています。',
+  'storage.events': '録画の容量の上限のために止めた記録 {count} 件',
+  'storage.event.skipped': '予約を除外',
+  'storage.event.canceled': '予約を取り消し',
+  'storage.event.removed': '録画を削除',
+
+  // 番組の詳細・一覧
+  'program.reserved': '予約：',
+  'program.reservedByRule': 'ルールで予約：',
+  'program.owner.outside': '不明（{name} 以外で予約）',
+  'program.conflict': '同じ時間に{names}を録画するので、チューナーが足りず予約できません。',
+  'program.conflict.name': '「{name}」',
+  'program.watch': '視聴する',
+  'program.reserve': '予約する',
+  'program.unskip': '除外を解除',
+  'program.skip': 'ルールの予約から除外する',
+  'program.cancel': '予約を取り消す',
+  'program.createRule': 'この番組名でルールを作る',
+  'program.mark.normal': '予約済み',
+  'program.mark.conflict': '競合',
+  'program.mark.skip': '除外',
+  'program.mark.overlap': '重複',
 
   // アカウント設定
   'account.title': 'アカウント設定',
@@ -151,6 +224,58 @@ export const ja = {
   'appearance.player.screenshotClipboard': 'スクリーンショットをクリップボードにもコピーする',
   'appearance.player.screenshotClipboard.description':
     'プレイヤーのカメラのボタン（キーボードでは S）で撮った画像を、保存するのに加えてクリップボードにコピーします。',
+
+  // ライブ視聴
+  'live.onAir': '放送中',
+  'live.tuners.free': 'チューナーは空いています',
+  'live.tuners.recordingUntil': '{channel}「{name}」{time} まで',
+  'live.tuners.viewing': '視聴中',
+  'live.tuners.viewerSeparator': '、',
+  'live.tuners.viewingChannel': 'が {channel} を視聴中',
+
+  // プレイヤー
+  'player.play': '再生',
+  'player.pause': '一時停止',
+  'player.mute': 'ミュート',
+  'player.unmute': 'ミュート解除',
+  'player.volume': '音量',
+  'player.seekBar': '再生位置',
+  'player.live': 'ライブ',
+  'player.backToLive': 'ライブに戻る',
+  'player.captions.show': '字幕を出す',
+  'player.captions.hide': '字幕を消す',
+  'player.captions.loadFailed': '字幕を読めません（{status}）',
+  'player.settings': '設定',
+  'player.audio': '音声',
+  'player.audio.main': '主音声',
+  'player.audio.sub': '副音声',
+  'player.quality': '画質',
+  'player.fullscreen': '全画面',
+  'player.fullscreen.exit': '全画面を終了',
+  'player.screenshot': 'スクリーンショット',
+  'player.screenshot.saved': 'スクリーンショットを保存しました',
+  'player.screenshot.copied': 'スクリーンショットを保存し、クリップボードにコピーしました',
+  'player.screenshot.copyFailed':
+    'スクリーンショットを保存しました（クリップボードにはコピーできませんでした）',
+  'player.screenshot.copyUnavailable':
+    'スクリーンショットを保存しました（コピーできません: {reason}）',
+  'player.screenshot.failed': 'スクリーンショットを撮れません: {reason}',
+  'player.screenshot.noVideo': 'まだ映像が出ていません',
+  'player.screenshot.cannotCreate': '画像を作れません',
+  'player.clipboard.insecure':
+    'HTTPS で開いていないので、ブラウザがクリップボードへの画像のコピーを許可しません。',
+  'player.clipboard.unsupported':
+    'このブラウザはクリップボードへの画像のコピーに対応していません。',
+  'player.transcode.preparing': '変換を準備しています…',
+  'player.transcode.timeout': '変換の準備がタイムアウトしました',
+  'player.transcode.failed': '変換に失敗しました',
+  'player.transcode.stopped': '変換が止まりました',
+  'player.signal.starting': '受信を始めています',
+  'player.signal.stopped': '受信が止まっています',
+  'player.signal.good': '受信良好（欠け {percent}%）',
+  'player.signal.fair': '受信がやや不安定（欠け {percent}%）',
+  'player.signal.unstable': '受信が不安定（欠け {percent}%）',
+  'player.signal.poor': '受信が悪い（欠け {percent}%）',
 
   // プレイヤーの設定
 

@@ -42,7 +42,7 @@ export const RecordedDetailPage = () => {
   );
 
   if (recorded.error) return <p className="page error">{recorded.error.message}</p>;
-  if (recorded.isPending) return <p className="page muted">読み込み中…</p>;
+  if (recorded.isPending) return <p className="page muted">{t('common.loading')}</p>;
 
   const item = recorded.data;
   const thumbnail = item.thumbnails?.[0];
@@ -77,13 +77,17 @@ export const RecordedDetailPage = () => {
         <p className="list-meta">
           {channelName}　{formatRange(item.startAt, item.endAt)}（
           {formatDuration(item.endAt - item.startAt)}）
-          {item.isRecording && <span className="badge badge-danger">録画中</span>}
-          {item.isEncoding && <span className="badge">エンコード中</span>}
-          {item.isProtected && <span className="badge">保護</span>}
-          {archive?.state === 'encoding' && <span className="badge">保存用にエンコード中</span>}
+          {item.isRecording && (
+            <span className="badge badge-danger">{t('recorded.badge.recording')}</span>
+          )}
+          {item.isEncoding && <span className="badge">{t('recorded.badge.encoding')}</span>}
+          {item.isProtected && <span className="badge">{t('recorded.badge.protected')}</span>}
+          {archive?.state === 'encoding' && (
+            <span className="badge">{t('recorded.badge.archiving')}</span>
+          )}
           {archive && archiveGaveUp(archive) && (
             <span className="badge badge-danger" title={archive.error}>
-              保存用のエンコードに失敗
+              {t('recorded.badge.archiveFailed')}
             </span>
           )}
         </p>
@@ -112,13 +116,13 @@ export const RecordedDetailPage = () => {
                 setProtected.mutate({ recordedId: item.id, protect: e.target.checked })
               }
             />
-            自動削除から保護する
+            {t('recorded.protect')}
           </label>
           <button
             type="button"
             className="danger"
             disabled={deleteRecorded.isPending || item.isRecording || item.isProtected}
-            title={item.isProtected ? '保護を外すと削除できます' : undefined}
+            title={item.isProtected ? t('recorded.delete.protected') : undefined}
             onClick={() =>
               // ゴミ箱から戻せるので確認は出さない。消した録画のページに戻れないよう、履歴を置き換えて一覧へ
               deleteRecorded.mutate(item.id, {
@@ -130,7 +134,7 @@ export const RecordedDetailPage = () => {
               })
             }
           >
-            削除
+            {t('common.delete')}
           </button>
         </div>
       )}
@@ -139,19 +143,20 @@ export const RecordedDetailPage = () => {
       {item.extended && <pre className="program-dialog-extended">{item.extended}</pre>}
 
       <section>
-        <h2>ファイル</h2>
+        <h2>{t('recorded.files')}</h2>
         <ul className="list">
           {item.videoFiles?.map((file) => (
             <li key={file.id} className="list-row">
               <div>
                 <p className="list-title">{fileLabel(file.name)}</p>
                 <p className="list-meta">
-                  {file.type === 'ts' ? '元の TS' : 'エンコード済み'}　{formatBytes(file.size)}
+                  {file.type === 'ts' ? t('recorded.file.ts') : t('recorded.file.encoded')}　
+                  {formatBytes(file.size)}
                   {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
                     <>　{archiveExtras(archive)}</>
                   )}
                   {tsDeleteAt !== undefined && file.id === archive?.tsVideoFileId && (
-                    <>　{formatDateTimeShort(tsDeleteAt)} ごろ削除</>
+                    <>　{t('recorded.file.deleteAt', { time: formatDateTimeShort(tsDeleteAt) })}</>
                   )}
                 </p>
               </div>
@@ -162,10 +167,10 @@ export const RecordedDetailPage = () => {
                   disabled={file.id === playingFile?.id}
                   onClick={() => setPlayingFileId(file.id)}
                 >
-                  再生
+                  {t('recorded.play')}
                 </button>
                 <a className="button" href={videoDownloadUrl(file.id)} download>
-                  ダウンロード
+                  {t('recorded.download')}
                 </a>
               </div>
             </li>
@@ -173,7 +178,11 @@ export const RecordedDetailPage = () => {
         </ul>
         {drop && (
           <p className="list-meta">
-            ドロップ {drop.dropCnt}　エラー {drop.errorCnt}　スクランブル {drop.scramblingCnt}
+            {t('recorded.dropLog', {
+              drop: drop.dropCnt,
+              error: drop.errorCnt,
+              scrambling: drop.scramblingCnt,
+            })}
           </p>
         )}
       </section>
@@ -186,7 +195,12 @@ const fileLabel = (name: string) => (name === 'Kagami H.264' ? 'H.264' : name);
 
 /** Kagami が保存用にエンコードした mp4 に、別に残したもの */
 const archiveExtras = (archive: RecordedArchive) =>
-  [archive.captions && '字幕', archive.subAudio && '副音声'].filter(Boolean).join('・') || '';
+  [
+    archive.captions && t('recorded.archive.captions'),
+    archive.subAudio && t('recorded.archive.subAudio'),
+  ]
+    .filter(Boolean)
+    .join(t('recorded.archive.separator')) || '';
 
 const formatDateTimeShort = (ms: number) => `${formatDate(ms)} ${formatTime(ms)}`;
 

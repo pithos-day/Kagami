@@ -1,4 +1,5 @@
 import { usePeople } from '../api/kagami/auth.ts';
+import { t } from '../i18n/index.ts';
 import { UserAvatar } from './UserAvatar.tsx';
 
 type Props = {
@@ -10,7 +11,11 @@ type Props = {
 };
 
 /** アイコンと表示名。予約した人や視聴中の人の表示に使う */
-export const PersonLabel = ({ userId, unknownLabel = '不明', pending = false }: Props) => {
+export const PersonLabel = ({
+  userId,
+  unknownLabel = t('person.unknown'),
+  pending = false,
+}: Props) => {
   const people = usePeople();
   if (userId === undefined) return <span>{pending ? '…' : unknownLabel}</span>;
   const person = people.data?.get(userId);
@@ -18,7 +23,7 @@ export const PersonLabel = ({ userId, unknownLabel = '不明', pending = false }
     <span className="inline-flex items-center gap-1.5 align-middle leading-none">
       <UserAvatar person={person ?? { id: userId, avatarVersion: 0 }} size={20} />
       <span>
-        {person?.displayName ?? (userId === '' || people.data ? '削除されたユーザー' : '…')}
+        {person?.displayName ?? (userId === '' || people.data ? t('person.deleted') : '…')}
       </span>
     </span>
   );

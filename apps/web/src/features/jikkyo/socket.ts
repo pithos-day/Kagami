@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '../../lib/time.ts';
 import { TIMESHIFT_SPAN_MS } from '../player/timeline.ts';
 import { type CommentStyle, parseCommand } from './command.ts';
 
@@ -49,7 +50,7 @@ export const parseChat = (data: string): JikkyoComment | undefined => {
   };
 };
 
-const MAX_RETRY_MS = 60_000;
+const MAX_RETRY_MS = MINUTE_MS;
 
 /**
  * comments にコメントを時刻順に足す関数を作る。同じコメント（スレッドとコメント番号が同じ）は 1 度だけ入れる。

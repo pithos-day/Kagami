@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgstation/queries.ts';
+import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
@@ -204,7 +205,7 @@ export const LivePage = () => {
       </div>
 
       <aside className="min-w-0 max-sm:px-4">
-        <h2 className="mb-2 text-base font-bold">放送中</h2>
+        <h2 className="mb-2 text-base font-bold">{t('live.onAir')}</h2>
         <OnAirList currentChannelId={channelId} />
       </aside>
     </section>

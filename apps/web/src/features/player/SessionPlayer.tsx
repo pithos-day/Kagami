@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useEffect, useState } from 'react';
+import { t } from '../../i18n/index.ts';
 import { HlsVideo, type Media } from './HlsVideo.tsx';
 import type { PlaybackSource, Signal } from './session.ts';
 import { usePlaybackSession } from './usePlaybackSession.ts';
@@ -60,7 +61,7 @@ export const SessionPlayer = ({
           {session.status === 'error' ? (
             <p className="error">{session.error.message}</p>
           ) : (
-            <p>変換を準備しています…</p>
+            <p>{t('player.transcode.preparing')}</p>
           )}
         </div>
       )}

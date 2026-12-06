@@ -1,6 +1,7 @@
 import { useChannelNames } from '../../api/epgstation/queries.ts';
 import { useTunerUsage } from '../../api/kagami/tuner.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
+import { t } from '../../i18n/index.ts';
 import { formatTime } from '../../lib/time.ts';
 
 /** チューナーを今だれが使っているか。チューナーは 1 本なので、別のチャンネルは見られない理由が分かるようにする */
@@ -19,26 +20,30 @@ export const TunerStatus = () => {
   const name = (id: number) => channelNames.get(id) ?? String(id);
 
   if (viewersByChannel.size === 0 && usage.data.recordings.length === 0) {
-    return <p className="list-meta">チューナーは空いています</p>;
+    return <p className="list-meta">{t('live.tuners.free')}</p>;
   }
   return (
     <ul className="tuner-status">
       {usage.data.recordings.map((r) => (
         <li key={`rec-${r.channelId}-${r.endAt}`}>
-          <span className="badge badge-danger">録画中</span>
-          {name(r.channelId)}「{r.name}」{formatTime(r.endAt)} まで
+          <span className="badge badge-danger">{t('recorded.badge.recording')}</span>
+          {t('live.tuners.recordingUntil', {
+            channel: name(r.channelId),
+            name: r.name,
+            time: formatTime(r.endAt),
+          })}
         </li>
       ))}
       {[...viewersByChannel].map(([channelId, ids]) => (
         <li key={`view-${channelId}`} className="flex flex-wrap items-center gap-x-1">
-          <span className="badge badge-reserved">視聴中</span>
+          <span className="badge badge-reserved">{t('live.tuners.viewing')}</span>
           {[...ids].map((id, i) => (
             <span key={id}>
-              {i > 0 && '、'}
+              {i > 0 && t('live.tuners.viewerSeparator')}
               <PersonLabel userId={id} />
             </span>
           ))}{' '}
-          が {name(channelId)} を視聴中
+          {t('live.tuners.viewingChannel', { channel: name(channelId) })}
         </li>
       ))}
     </ul>

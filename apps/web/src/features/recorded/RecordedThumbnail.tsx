@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
+import { t } from '../../i18n/index.ts';
 import { formatClockDuration } from '../../lib/format.ts';
 
 type Item = {
@@ -31,9 +32,11 @@ export const RecordedThumbnail = ({ item, className }: { item: Item; className?:
     <div className={cn('thumbnail', className)}>
       {thumbnail !== undefined && <img src={thumbnailUrl(thumbnail)} alt="" loading="lazy" />}
       <div className="thumbnail-badges">
-        {item.isRecording && <span className="badge badge-danger">録画中</span>}
-        {item.isEncoding && <span className="badge">エンコード中</span>}
-        {item.isProtected && <span className="badge">保護</span>}
+        {item.isRecording && (
+          <span className="badge badge-danger">{t('recorded.badge.recording')}</span>
+        )}
+        {item.isEncoding && <span className="badge">{t('recorded.badge.encoding')}</span>}
+        {item.isProtected && <span className="badge">{t('recorded.badge.protected')}</span>}
       </div>
       {duration.data !== undefined && (
         <span className="absolute right-1 bottom-1.5 rounded bg-black/80 px-1 text-xs leading-5 font-medium text-white tabular-nums">

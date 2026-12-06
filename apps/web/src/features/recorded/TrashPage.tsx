@@ -8,8 +8,9 @@ import {
   useTrash,
 } from '../../api/kagami/trash.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { t } from '../../i18n/index.ts';
 import { formatBytes } from '../../lib/format.ts';
-import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
+import { DAY_MS, formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { formatPurgeRemaining } from '../../lib/trash.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { RecordedTabs } from './RecordedTabs.tsx';
@@ -23,7 +24,7 @@ export const TrashPage = () => {
   // 完全に削除するかを確かめている録画
   const [purging, setPurging] = useState<TrashItem>();
   const channelNames = useChannelNames();
-  const days = trash.data ? Math.round(trash.data.retentionMs / (24 * 60 * 60 * 1000)) : 7;
+  const days = trash.data ? Math.round(trash.data.retentionMs / DAY_MS) : 7;
   const busy = restore.isPending || purge.isPending;
   const error = trash.error ?? restore.error ?? purge.error;
 
@@ -31,18 +32,18 @@ export const TrashPage = () => {
     <section className="page">
       <RecordedTabs />
       <div className="page-header">
-        <h1>ゴミ箱 {trash.data ? `${trash.data.items.length} 件` : ''}</h1>
+        <h1>
+          {t('trash.title')}{' '}
+          {trash.data ? t('recorded.count', { count: trash.data.items.length }) : ''}
+        </h1>
       </div>
-      <p className="muted">
-        削除した録画は {days} 日間ここに残り、そのあと録画ファイルごと削除されます。
-        それまでは元に戻せます。
-      </p>
+      <p className="muted">{t('trash.description', { days })}</p>
 
       {error && <p className="error">{error.message}</p>}
       {purging && (
         <ConfirmDialog
-          title={`「${purging.name}」を完全に削除しますか？`}
-          confirmLabel="完全に削除"
+          title={t('trash.purge.confirm', { name: purging.name })}
+          confirmLabel={t('trash.purge')}
           danger
           onConfirm={() => {
             purge.mutate(purging.id);
@@ -50,11 +51,11 @@ export const TrashPage = () => {
           }}
           onCancel={() => setPurging(undefined)}
         >
-          <p className="program-dialog-meta">録画ファイルも削除され、元に戻せません。</p>
+          <p className="program-dialog-meta">{t('trash.purge.warning')}</p>
         </ConfirmDialog>
       )}
-      {trash.isPending && <p className="muted">読み込み中…</p>}
-      {trash.data?.items.length === 0 && <p className="muted">ゴミ箱は空です。</p>}
+      {trash.isPending && <p className="muted">{t('common.loading')}</p>}
+      {trash.data?.items.length === 0 && <p className="muted">{t('trash.empty')}</p>}
 
       <ul className="list">
         {trash.data?.items.map((item) => (
@@ -77,7 +78,9 @@ export const TrashPage = () => {
                   {item.size > 0 && <>　{formatBytes(item.size)}</>}
                 </p>
                 <p className="list-meta">
-                  {formatDate(item.trashedAt)} {formatTime(item.trashedAt)} に削除
+                  {t('trash.trashedAt', {
+                    time: `${formatDate(item.trashedAt)} ${formatTime(item.trashedAt)}`,
+                  })}
                   {'　'}
                   {formatPurgeRemaining(item.purgeAt, now)}
                 </p>
@@ -90,7 +93,7 @@ export const TrashPage = () => {
                 disabled={busy}
                 onClick={() => restore.mutate(item.id)}
               >
-                元に戻す
+                {t('trash.restore')}
               </button>
               <button
                 type="button"
@@ -98,7 +101,7 @@ export const TrashPage = () => {
                 disabled={busy}
                 onClick={() => setPurging(item)}
               >
-                完全に削除
+                {t('trash.purge')}
               </button>
             </div>
           </li>

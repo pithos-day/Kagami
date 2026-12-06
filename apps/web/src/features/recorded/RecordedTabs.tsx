@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router';
+import { t } from '../../i18n/index.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 
 const tab =
@@ -9,15 +10,15 @@ const active = 'bg-background text-foreground shadow-sm';
 export const RecordedTabs = () => {
   if (!useIsAdmin()) return null;
   return (
-    <nav className="mb-4 inline-flex gap-1 rounded-lg bg-muted p-1" aria-label="録画の表示">
+    <nav className="mb-4 inline-flex gap-1 rounded-lg bg-muted p-1" aria-label={t('recorded.tabs')}>
       <NavLink to="/recorded" end className={({ isActive }) => `${tab} ${isActive ? active : ''}`}>
-        録画一覧
+        {t('recorded.tabs.list')}
       </NavLink>
       <NavLink
         to="/recorded/trash"
         className={({ isActive }) => `${tab} ${isActive ? active : ''}`}
       >
-        ゴミ箱
+        {t('trash.title')}
       </NavLink>
     </nav>
   );

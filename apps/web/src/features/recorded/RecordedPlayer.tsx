@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
+import { t } from '../../i18n/index.ts';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
 import { useCommentAppearance } from '../jikkyo/commentStyle.ts';
 import { commentsControl } from '../jikkyo/commentsControl.ts';
@@ -76,7 +77,7 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
   const comments = useComments(recorded, duration.data);
   const report = useWatchProgress(recorded.id);
   if ((meta.isPending && !meta.error) || duration.isPending) {
-    return <div className="player player-placeholder muted">読み込み中…</div>;
+    return <div className="player player-placeholder muted">{t('common.loading')}</div>;
   }
   const start = resumePosition(meta.data?.progress[recorded.id], duration.data);
   // Kagami がエンコードした mp4 なら、別に残した字幕と副音声も使う
@@ -177,7 +178,7 @@ const TsPlayer = ({
   const playerRef = useRef<HTMLDivElement>(null);
   const [audio, setAudio] = useState<AudioTrack>('main');
 
-  if (quality === undefined) return <p className="muted">読み込み中…</p>;
+  if (quality === undefined) return <p className="muted">{t('common.loading')}</p>;
 
   return (
     <SessionPlayer

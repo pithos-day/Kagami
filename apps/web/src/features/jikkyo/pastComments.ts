@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { request } from '../../api/kagami/request.ts';
+import { MINUTE_MS } from '../../lib/time.ts';
 import { parseCommand } from './command.ts';
 import type { JikkyoComment } from './socket.ts';
 
@@ -23,7 +24,7 @@ const toJikkyoComments = (data: Response): JikkyoComment[] =>
 export const usePastComments = (jikkyoId: string, from: number) =>
   useQuery({
     queryKey: ['jikkyoPastComments', jikkyoId, from],
-    staleTime: 5 * 60 * 1000,
+    staleTime: 5 * MINUTE_MS,
     queryFn: () =>
       request<Response>(
         `/api/kagami/jikkyo/${encodeURIComponent(jikkyoId)}/comments?from=${from}&to=${Date.now()}`,

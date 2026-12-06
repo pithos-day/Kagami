@@ -1,4 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
+import { t } from '../../i18n/index.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
 import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
@@ -142,7 +143,7 @@ export const SeekBar = ({
       ref={ref}
       role="slider"
       tabIndex={-1}
-      aria-label="再生位置"
+      aria-label={t('player.seekBar')}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(position * 100)}

@@ -2,15 +2,16 @@ import { useMemo, useState } from 'react';
 import type { Program } from '../api/epgstation/client.ts';
 import { useChannelNames, useReserveLists } from '../api/epgstation/queries.ts';
 import { reserveMarksByProgram } from '../features/guide/reserveState.ts';
+import { type MessageKey, t } from '../i18n/index.ts';
 import { formatRange } from '../lib/time.ts';
 import { ProgramDialog } from './ProgramDialog.tsx';
 
 const RESERVE_LABEL = {
-  normal: '予約済み',
-  conflict: '競合',
-  skip: '除外',
-  overlap: '重複',
-} as const;
+  normal: 'program.mark.normal',
+  conflict: 'program.mark.conflict',
+  skip: 'program.mark.skip',
+  overlap: 'program.mark.overlap',
+} as const satisfies Record<string, MessageKey>;
 
 /** 番組の一覧。クリックで詳細を開き、そこから予約できる */
 export const ProgramList = ({ programs }: { programs: Program[] }) => {
@@ -46,7 +47,7 @@ export const ProgramList = ({ programs }: { programs: Program[] }) => {
                         mark.state === 'conflict' ? 'badge badge-danger' : 'badge badge-reserved'
                       }
                     >
-                      {RESERVE_LABEL[mark.state]}
+                      {t(RESERVE_LABEL[mark.state])}
                     </span>
                   )}
                 </p>

@@ -315,7 +315,7 @@ export const PlayerControls = ({
       <button
         ref={tapAreaRef}
         type="button"
-        aria-label={playback.paused ? '再生' : '一時停止'}
+        aria-label={playback.paused ? t('player.play') : t('player.pause')}
         className="flex-1 cursor-[inherit] border-0 bg-transparent p-0"
         onPointerDown={(e) => {
           // click の pointerType は Safari では入らないことがあるので、押したときに覚えておく
@@ -338,7 +338,7 @@ export const PlayerControls = ({
       {/* タッチの画面では、操作部を出したときに中央へ大きな再生・一時停止ボタンを出す */}
       <button
         type="button"
-        aria-label={playback.paused ? '再生' : '一時停止'}
+        aria-label={playback.paused ? t('player.play') : t('player.pause')}
         className={cn(
           'absolute top-1/2 left-1/2 hidden size-16 -translate-1/2 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white transition-opacity duration-200 pointer-coarse:flex',
           visible || menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
@@ -368,7 +368,10 @@ export const PlayerControls = ({
         )}
         <SeekBar video={video} hls={hls} timeline={timeline} heatmap={heatmap} onActivity={show} />
         <div className="mt-1 flex items-center gap-1">
-          <IconButton label={playback.paused ? '再生' : '一時停止'} onClick={togglePlay}>
+          <IconButton
+            label={playback.paused ? t('player.play') : t('player.pause')}
+            onClick={togglePlay}
+          >
             {playback.paused ? <Play className="size-5" /> : <Pause className="size-5" />}
           </IconButton>
           <Volume
@@ -379,12 +382,12 @@ export const PlayerControls = ({
           />
           <TimeLabel video={video} hls={hls} timeline={timeline} />
           <span className="flex-1" />
-          <IconButton label="スクリーンショット" onClick={takeScreenshot}>
+          <IconButton label={t('player.screenshot')} onClick={takeScreenshot}>
             <Camera className="size-5" />
           </IconButton>
           {captions && (
             <IconButton
-              label={captions.value ? '字幕を消す' : '字幕を出す'}
+              label={captions.value ? t('player.captions.hide') : t('player.captions.show')}
               pressed={captions.value}
               onClick={() => captions.onChange(!captions.value)}
             >
@@ -419,7 +422,7 @@ export const PlayerControls = ({
           {(audio || quality) && (
             <div className="relative">
               <IconButton
-                label="設定"
+                label={t('player.settings')}
                 pressed={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
               >
@@ -430,7 +433,10 @@ export const PlayerControls = ({
               )}
             </div>
           )}
-          <IconButton label={fullscreen ? '全画面を終了' : '全画面'} onClick={goFullscreen}>
+          <IconButton
+            label={fullscreen ? t('player.fullscreen.exit') : t('player.fullscreen')}
+            onClick={goFullscreen}
+          >
             {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
           </IconButton>
         </div>
@@ -504,7 +510,7 @@ const Volume = ({
   const level = muted ? 0 : volume;
   return (
     <div className="group/volume flex items-center">
-      <IconButton label={muted ? 'ミュート解除' : 'ミュート'} onClick={onMute}>
+      <IconButton label={muted ? t('player.unmute') : t('player.mute')} onClick={onMute}>
         {level === 0 ? (
           <VolumeX className="size-5" />
         ) : level < 0.5 ? (
@@ -519,7 +525,7 @@ const Volume = ({
         max={1}
         step={0.05}
         value={level}
-        aria-label="音量"
+        aria-label={t('player.volume')}
         className="w-0 accent-white opacity-0 transition-all group-hover/volume:w-20 group-hover/volume:opacity-100 focus-visible:w-20 focus-visible:opacity-100"
         onChange={(e) => {
           sound.volume = Number(e.target.value);

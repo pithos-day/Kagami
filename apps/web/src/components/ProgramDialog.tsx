@@ -13,6 +13,7 @@ import { reserveBlockedReason, useStorageStatus } from '../api/kagami/storage.ts
 import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
 import { useTuners } from '../features/player/backend.ts';
+import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
 import { ruleKeyword } from '../lib/programName.ts';
 import { conflictingReserves } from '../lib/reserveConflict.ts';
@@ -63,10 +64,14 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       </header>
       {mark && mark.state !== 'skip' && (
         <p className="program-dialog-meta flex items-center">
-          {mark.ruleId !== undefined ? 'ルールで予約' : '予約'}：
+          {mark.ruleId !== undefined ? t('program.reservedByRule') : t('program.reserved')}
           <PersonLabel
             userId={owner}
-            unknownLabel={branding.name ? `不明（${branding.name} 以外で予約）` : '不明'}
+            unknownLabel={
+              branding.name
+                ? t('program.owner.outside', { name: branding.name })
+                : t('person.unknown')
+            }
             pending={ownersPending}
           />
         </p>
@@ -76,15 +81,16 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       {blocked && <p className="error">{blocked}</p>}
       {conflicts.length > 0 && (
         <p className="error">
-          同じ時間に「{conflicts.map((r) => r.name).join('」「')}
-          」を録画するので、チューナーが足りず予約できません。
+          {t('program.conflict', {
+            names: conflicts.map((r) => t('program.conflict.name', { name: r.name })).join(''),
+          })}
         </p>
       )}
       {error && <p className="error">{error.message}</p>}
       <footer className="program-dialog-actions">
         {isOnAir && (
           <Link to={`/live/${program.channelId}`} className="button primary">
-            視聴する
+            {t('program.watch')}
           </Link>
         )}
         <ReserveAction
@@ -101,11 +107,11 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
             to={`/reserves/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
             className="button"
           >
-            この番組名でルールを作る
+            {t('program.createRule')}
           </Link>
         )}
         <button type="button" onClick={() => ref.current?.close()}>
-          閉じる
+          {t('common.close')}
         </button>
       </footer>
     </dialog>
@@ -142,7 +148,7 @@ const ReserveAction = ({
         disabled={pending || reserveDisabled}
         onClick={onReserve}
       >
-        予約する
+        {t('program.reserve')}
       </button>
     );
   }
@@ -150,7 +156,7 @@ const ReserveAction = ({
   if (mark.state === 'skip') {
     return (
       <button type="button" disabled={pending} onClick={() => onUnskip(mark.reserveId)}>
-        除外を解除
+        {t('program.unskip')}
       </button>
     );
   }
@@ -161,7 +167,7 @@ const ReserveAction = ({
       disabled={pending}
       onClick={() => onDelete(mark.reserveId)}
     >
-      {mark.ruleId !== undefined ? 'ルールの予約から除外する' : '予約を取り消す'}
+      {mark.ruleId !== undefined ? t('program.skip') : t('program.cancel')}
     </button>
   );
 };

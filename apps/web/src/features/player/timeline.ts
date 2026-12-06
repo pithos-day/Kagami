@@ -4,7 +4,7 @@
  */
 
 import { pad2 } from '../../lib/format.ts';
-import { formatTime } from '../../lib/time.ts';
+import { formatTime, HOUR_MS } from '../../lib/time.ts';
 
 export type Fragment = { start: number; duration: number; programDateTime: number | null };
 
@@ -188,7 +188,7 @@ export const resolveLiveSeekBy = ({
 };
 
 /** ライブで巻き戻せる長さ。transcoder が残す長さ（TIMESHIFT_KEEP_HOURS）に合わせる */
-export const TIMESHIFT_SPAN_MS = 3 * 60 * 60 * 1000;
+export const TIMESHIFT_SPAN_MS = 3 * HOUR_MS;
 
 export type LiveProgram = { startAt: number; endAt: number; name: string };
 

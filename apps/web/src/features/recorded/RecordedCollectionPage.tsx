@@ -33,7 +33,7 @@ export const RecordedCollectionPage = ({ kind }: { kind: Kind }) => {
         </h1>
       </div>
       {meta.error && <p className="error">{meta.error.message}</p>}
-      {recorded.isPending && <p className="muted">読み込み中…</p>}
+      {recorded.isPending && <p className="muted">{t('common.loading')}</p>}
       {!recorded.isPending && recorded.records.length === 0 && (
         <p className="muted">
           {t(kind === 'mine' ? 'recorded.mine.empty' : 'recorded.favorites.empty')}

@@ -1,3 +1,5 @@
+import { t } from '../../i18n/index.ts';
+import { MINUTE_MS } from '../../lib/time.ts';
 import {
   type PlaybackSession,
   type Signal,
@@ -10,7 +12,7 @@ const BASE = '/api/play';
 /** transcoder は 30 秒 heartbeat が来ないとセッションを終える。受信状況の表示もこの間隔で更新する */
 const HEARTBEAT_MS = 5 * 1000;
 const READY_POLL_MS = 500;
-const READY_TIMEOUT_MS = 60 * 1000;
+const READY_TIMEOUT_MS = MINUTE_MS;
 
 type SessionResponse = {
   sessionId: string;
@@ -67,13 +69,13 @@ export const startTranscoderSession: StartSession = async ({
     let state = created;
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (state.status === 'starting') {
-      if (Date.now() > deadline) throw new Error('変換の準備がタイムアウトしました');
+      if (Date.now() > deadline) throw new Error(t('player.transcode.timeout'));
       await sleep(READY_POLL_MS, signal);
       state = await heartbeat(id, signal);
       // 受信が悪いと準備が終わらないので、待っている間も受信状況を知らせる
       if (state.signal) onSignal?.(state.signal);
     }
-    if (state.status === 'error') throw new Error(state.error ?? '変換に失敗しました');
+    if (state.status === 'error') throw new Error(state.error ?? t('player.transcode.failed'));
     session.startPosition = state.startPosition ?? 0;
   } catch (error) {
     await session.stop();
@@ -86,7 +88,7 @@ export const startTranscoderSession: StartSession = async ({
         if (state.signal) onSignal?.(state.signal);
         if (state.status === 'error') {
           clearInterval(timer);
-          onFailure(new Error(state.error ?? '変換が止まりました'));
+          onFailure(new Error(state.error ?? t('player.transcode.stopped')));
         }
       },
       (error: unknown) => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MINUTE_MS } from '../../lib/time.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { TIMESHIFT_SPAN_MS, wallTimeAt } from '../player/timeline.ts';
 import { useFragments } from '../player/useFragments.ts';
@@ -29,7 +30,7 @@ export const LiveComments = ({
   const [add] = useState(() => commentAdder(comments));
   // 巻き戻すたびに作り直されるので、取る範囲の始まりは 10 分単位にそろえてキャッシュを効かせる
   const [from] = useState(() => {
-    const step = 10 * 60 * 1000;
+    const step = 10 * MINUTE_MS;
     return Math.ceil((Date.now() - TIMESHIFT_SPAN_MS) / step) * step;
   });
   const past = usePastComments(jikkyoId, from);

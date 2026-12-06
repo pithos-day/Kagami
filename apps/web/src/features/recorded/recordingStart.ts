@@ -1,5 +1,7 @@
+import { MINUTE_MS } from '../../lib/time.ts';
+
 /** 番組より録画ファイルがこれ以上短ければ、途中から録画したとみなす */
-const LATE_START_MS = 60 * 1000;
+const LATE_START_MS = MINUTE_MS;
 
 /**
  * 録画ファイルの先頭の放送時刻（ミリ秒）。録画の再生でコメントの時刻を合わせるのに使う。
