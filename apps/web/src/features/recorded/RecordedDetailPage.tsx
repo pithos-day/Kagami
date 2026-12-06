@@ -199,7 +199,7 @@ export const RecordedDetailPage = () => {
 };
 
 /** Kagami がエンコードした mp4 は、EPGStation では見分けられるよう「Kagami H.264」と登録している */
-const fileLabel = (name: string) => (name === 'Kagami H.264' ? 'H.264' : name);
+const fileLabel = (name: string) => (name === 'Kagami H.264' ? 'MP4 (H.264)' : name);
 
 /** Kagami が保存用にエンコードした mp4 に、別に残したもの */
 const archiveExtras = (archive: RecordedArchive) =>
