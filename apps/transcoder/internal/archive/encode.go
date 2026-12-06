@@ -105,10 +105,13 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		return result{}, err
 	}
 
+	var started []*exec.Cmd
 	for _, c := range []*exec.Cmd{mainCmd, subCmd, filter} {
 		if err := c.Start(); err != nil {
+			killAndWait(started)
 			return result{}, fmt.Errorf("%s を起動できません: %w", filepath.Base(c.Path), err)
 		}
+		started = append(started, c)
 	}
 	// tsreadex の出力を 2 つの ffmpeg に配る。片方が止まったら書き込みが失敗して全体が止まる
 	var copyErr error
@@ -225,6 +228,17 @@ func (m *Manager) openInput(ctx context.Context, req Request, videoURL string) (
 		return nil, 0, 0, fmt.Errorf("録画を読めません（%d）", res.StatusCode)
 	}
 	return res.Body, res.ContentLength, duration, nil
+}
+
+// killAndWait は起動したコマンドを止めて、終わるのを待つ（ゾンビやパイプを残さない）。
+// 入力を待っているコマンドは止めるまで終わらないので、先に止めてから Wait する
+func killAndWait(cmds []*exec.Cmd) {
+	for _, c := range cmds {
+		_ = c.Process.Kill()
+	}
+	for _, c := range cmds {
+		_ = c.Wait()
+	}
 }
 
 func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailbuf.Buffer) {
