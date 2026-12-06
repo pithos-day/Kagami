@@ -1,3 +1,4 @@
+import { TIMESHIFT_SPAN_MS } from '../player/timeline.ts';
 import { type CommentStyle, parseCommand } from './command.ts';
 
 /**
@@ -48,8 +49,6 @@ export const parseChat = (data: string): JikkyoComment | undefined => {
   };
 };
 
-/** 受信したコメントは、巻き戻して見られる長さだけ残す */
-const KEEP_MS = 3 * 60 * 60 * 1000;
 const MAX_RETRY_MS = 60_000;
 
 /**
@@ -65,7 +64,8 @@ export const commentAdder = (comments: JikkyoComment[]) => {
     let i = comments.length;
     while (i > 0 && comments[i - 1].at > comment.at) i--;
     comments.splice(i, 0, comment);
-    const cutoff = Date.now() - KEEP_MS;
+    // 受信したコメントは、ライブで巻き戻して見られる長さだけ残す
+    const cutoff = Date.now() - TIMESHIFT_SPAN_MS;
     while (comments.length > 0 && comments[0].at < cutoff) {
       const old = comments.shift();
       if (old) seen.delete(old.key);
