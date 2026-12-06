@@ -617,6 +617,21 @@
     color: var(--foreground);
   }
 
+  /* 番組情報だけをスクロールし、見出しとボタンはいつも見えるようにする */
+  .program-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .program-dialog-body {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .program-dialog-body > * + * {
+    margin-top: 0.75rem;
+  }
+
   .program-dialog::backdrop {
     background: rgb(0 0 0 / 0.4);
   }

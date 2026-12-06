@@ -62,22 +62,24 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         </p>
         <h2>{program.name}</h2>
       </header>
-      {mark && mark.state !== 'skip' && (
-        <p className="program-dialog-meta flex items-center">
-          {mark.ruleId !== undefined ? t('program.reservedByRule') : t('program.reserved')}
-          <PersonLabel
-            userId={owner}
-            unknownLabel={
-              branding.name
-                ? t('program.owner.outside', { name: branding.name })
-                : t('person.unknown')
-            }
-            pending={ownersPending}
-          />
-        </p>
-      )}
-      {program.description && <p>{program.description}</p>}
-      {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
+      <div className="program-dialog-body">
+        {mark && mark.state !== 'skip' && (
+          <p className="program-dialog-meta flex items-center">
+            {mark.ruleId !== undefined ? t('program.reservedByRule') : t('program.reserved')}
+            <PersonLabel
+              userId={owner}
+              unknownLabel={
+                branding.name
+                  ? t('program.owner.outside', { name: branding.name })
+                  : t('person.unknown')
+              }
+              pending={ownersPending}
+            />
+          </p>
+        )}
+        {program.description && <p>{program.description}</p>}
+        {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
+      </div>
       {blocked && <p className="error">{blocked}</p>}
       {conflicts.length > 0 && (
         <p className="error">
