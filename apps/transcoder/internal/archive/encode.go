@@ -94,8 +94,8 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	if err != nil {
 		return result{}, err
 	}
-	mainCmd, mainErr := m.ffmpeg(runCtx, mainArgs(dir))
-	subCmd, subErr := m.ffmpeg(runCtx, subArgs(dir))
+	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir))
+	subCmd, subStderr := m.ffmpeg(runCtx, subArgs(dir))
 	mainIn, err := mainCmd.StdinPipe()
 	if err != nil {
 		return result{}, err
@@ -124,8 +124,8 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	// StdoutPipe は読み終えてから Wait する（先に Wait すると読んでいる途中でパイプが閉じられる）
 	wg.Wait()
 	filterErr := filter.Wait()
-	mainWait := mainCmd.Wait()
-	subWait := subCmd.Wait()
+	mainErr := mainCmd.Wait()
+	subErr := subCmd.Wait()
 	if ctx.Err() != nil {
 		return result{}, ctx.Err()
 	}
@@ -133,11 +133,11 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		return result{}, permanentError{fmt.Sprintf("スクランブルが解除されていない録画です（%d / %d パケット）", stats.scrambled, stats.packets)}
 	}
 	// ffmpeg が先に止まったときは、その理由のほうが役に立つので先に見る
-	if mainWait != nil {
-		return result{}, fmt.Errorf("ffmpeg（映像）が失敗しました: %w: %s", mainWait, mainErr.last())
+	if mainErr != nil {
+		return result{}, fmt.Errorf("ffmpeg（映像）が失敗しました: %w: %s", mainErr, mainStderr.last())
 	}
-	if subWait != nil {
-		return result{}, fmt.Errorf("ffmpeg（副音声）が失敗しました: %w: %s", subWait, subErr.last())
+	if subErr != nil {
+		return result{}, fmt.Errorf("ffmpeg（副音声）が失敗しました: %w: %s", subErr, subStderr.last())
 	}
 	if filterErr != nil {
 		return result{}, fmt.Errorf("tsreadex が失敗しました: %w", filterErr)
