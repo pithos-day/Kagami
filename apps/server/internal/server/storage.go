@@ -132,10 +132,8 @@ func (srv *Server) reserveBlocked(ctx context.Context) string {
 // KeepStorageLimit は ctx が終わるまで、録画の容量の上限を見張る
 func KeepStorageLimit(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
-	runEvery(ctx, storageInterval, func() {
-		if err := srv.enforceStorageLimit(ctx, time.Now()); err != nil {
-			cfg.Logger.Warn("録画の容量の上限を確かめられません", "err", err)
-		}
+	runEvery(ctx, cfg.Logger, storageInterval, func(warn func(string, error)) {
+		warn("録画の容量の上限を確かめられません", srv.enforceStorageLimit(ctx, time.Now()))
 	})
 }
 

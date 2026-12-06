@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -25,26 +26,27 @@ const (
 func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
 	var lastCleanup time.Time
-	runEvery(ctx, ownersInterval, func() {
-		if err := srv.stepOwners(ctx); err != nil {
-			cfg.Logger.Warn("録画を予約した人を決められません", "err", err)
-		}
+	runEvery(ctx, cfg.Logger, ownersInterval, func(warn func(string, error)) {
+		warn("録画を予約した人を決められません", srv.stepOwners(ctx))
 		if time.Since(lastCleanup) >= ownersCleanupInterval {
 			lastCleanup = time.Now()
-			if err := srv.cleanupRecorded(ctx); err != nil {
-				cfg.Logger.Warn("消えた録画の記録とファイルを片付けられません", "err", err)
-			}
+			warn("消えた録画の記録とファイルを片付けられません", srv.cleanupRecorded(ctx))
 		}
 	})
 }
 
 // runEvery は tick をすぐに 1 回呼び、そのあと ctx が終わるまで interval ごとに呼ぶ。
-// エラーのログは tick の中で出す（止めたときのエラーを出さないかどうかはループごとに違う）
-func runEvery(ctx context.Context, interval time.Duration, tick func()) {
+// tick は失敗を warn に渡す。warn は logger に出すが、ctx が終わったあと（止めたとき）の失敗は出さない
+func runEvery(ctx context.Context, logger *slog.Logger, interval time.Duration, tick func(warn func(msg string, err error))) {
+	warn := func(msg string, err error) {
+		if err != nil && ctx.Err() == nil {
+			logger.Warn(msg, "err", err)
+		}
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		tick()
+		tick(warn)
 		select {
 		case <-ctx.Done():
 			return

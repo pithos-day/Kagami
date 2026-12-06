@@ -94,10 +94,8 @@ func KeepRecordingComments(ctx context.Context, cfg Config, s *store.Store) {
 		return
 	}
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
-	runEvery(ctx, commentsInterval, func() {
-		if err := srv.stepComments(ctx, time.Now()); err != nil {
-			cfg.Logger.Warn("録画のコメントを保存できません", "err", err)
-		}
+	runEvery(ctx, cfg.Logger, commentsInterval, func(warn func(string, error)) {
+		warn("録画のコメントを保存できません", srv.stepComments(ctx, time.Now()))
 	})
 }
 

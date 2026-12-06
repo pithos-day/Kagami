@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -119,5 +121,30 @@ func TestCleanupRecorded(t *testing.T) {
 	}
 	if _, ok := favs["5"]; !ok {
 		t.Errorf("EPGStation が 404 以外で失敗した録画の記録は残す: %+v", favs)
+	}
+}
+
+// TestRunEveryWarn は、動いている間の失敗はログに出し、止めた（ctx が終わった）あとの失敗は出さないことを確かめる
+func TestRunEveryWarn(t *testing.T) {
+	var logs lockedBuffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	ctx, cancel := context.WithCancel(t.Context())
+	n := 0
+	runEvery(ctx, logger, time.Hour, func(warn func(string, error)) {
+		n++
+		warn("成功", nil)
+		warn("動いている間の失敗", errors.New("boom"))
+		cancel()
+		warn("止めたあとの失敗", context.Canceled)
+	})
+	if n != 1 {
+		t.Fatalf("止めたら次を呼ばない: %d", n)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "動いている間の失敗") || !strings.Contains(got, "boom") {
+		t.Errorf("動いている間の失敗は出す: %s", got)
+	}
+	if strings.Contains(got, "成功") || strings.Contains(got, "止めたあとの失敗") {
+		t.Errorf("成功と止めたあとの失敗は出さない: %s", got)
 	}
 }
