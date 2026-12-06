@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/tsreadex"
 )
 
 const (
@@ -24,9 +26,6 @@ const (
 	durationToleranceSeconds = 10
 	durationToleranceRatio   = 0.01
 )
-
-// tsreadexArgs は録画の再生（media.TSReadExArgs）と同じ。音声を 2 つにそろえ、字幕を ID3 にする
-var tsreadexArgs = []string{"-x", "18/38/39", "-n", "-1", "-a", "1", "-b", "3", "-c", "5", "-u", "1", "-d", "9", "-"}
 
 type result struct {
 	captions int
@@ -88,7 +87,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	// どれかが失敗したら残りも止める（止めないと、読み手のいない tsreadex が書き込みで待ち続ける）
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	filter := exec.CommandContext(runCtx, m.tools.TSReadEx, tsreadexArgs...)
+	filter := exec.CommandContext(runCtx, m.tools.TSReadEx, tsreadex.Args...)
 	filter.Stdin = source
 	filtered, err := filter.StdoutPipe()
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/tsreadex"
 )
 
 // ErrTunerBusy は選局を待ってもチューナーが空かなかったとき。
@@ -234,7 +235,7 @@ func (rt Runtime) startFilter(ctx context.Context, p *Pipeline, body io.Reader) 
 		return nil, nil, nil, err
 	}
 	filterStderr := &tailBuffer{max: 2048}
-	filter := exec.CommandContext(ctx, rt.TSReadEx, TSReadExArgs...)
+	filter := exec.CommandContext(ctx, rt.TSReadEx, tsreadex.Args...)
 	filter.Stdin = body
 	if p.signal != nil {
 		filter.Stdin = p.signal.Reader(body)

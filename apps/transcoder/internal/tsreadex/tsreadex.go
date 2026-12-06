@@ -1,11 +1,12 @@
-package media
+package tsreadex
 
-// TSReadExArgs は tsreadex（https://github.com/xtne6f/tsreadex）の引数。標準入力の TS を整えて標準出力に流す。
+// Args は tsreadex（https://github.com/xtne6f/tsreadex）の引数。標準入力の TS を整えて標準出力に流す。
+// ライブ・録画の再生（media）と録画の mp4 のエンコード（archive）で同じものを使い、音声と字幕の扱いをそろえる。
 //
 // 放送の TS は番組の切り替わりで音声の数や PID が変わり、ffmpeg はそれを扱えずに止まることがある。
 // 先頭のサービスだけを選んで PID を固定し、ストリームの構成が変わらないようにする。
 // ARIB 字幕と文字スーパーは、aribb24.js が描画できる ID3 timed metadata に変換して HLS に載せる。
-var TSReadExArgs = []string{
+var Args = []string{
 	// EIT（番組表）などの不要なパケットを捨てる
 	"-x", "18/38/39",
 	// PAT の先頭のサービスだけを出す。PID は固定される（映像 0x100、第 1 音声 0x110 など）
