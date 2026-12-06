@@ -120,7 +120,7 @@ func (s *Store) RecordedMeta(userID string) RecordedMeta {
 	return m
 }
 
-// ForgetRecorded は消えた録画の記録（予約した人・お気に入り・視聴位置・エンコード・ゴミ箱）を消す
+// ForgetRecorded は消えた録画の記録（予約した人・お気に入り・視聴位置・エンコード・ゴミ箱・フォルダ）を消す
 func (s *Store) ForgetRecorded(recordedIDs ...int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -147,6 +147,10 @@ func (s *Store) ForgetRecorded(recordedIDs ...int64) error {
 		}
 		if _, ok := s.d.Trash[key]; ok {
 			delete(s.d.Trash, key)
+			changed = true
+		}
+		if _, ok := s.d.RecordedFolders[key]; ok {
+			delete(s.d.RecordedFolders, key)
 			changed = true
 		}
 	}
@@ -176,6 +180,9 @@ func (s *Store) KnownRecorded() []int64 {
 		seen[id] = true
 	}
 	for id := range s.d.Trash {
+		seen[id] = true
+	}
+	for id := range s.d.RecordedFolders {
 		seen[id] = true
 	}
 	ids := make([]int64, 0, len(seen))

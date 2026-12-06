@@ -6,7 +6,9 @@ import {
   useSaveRule,
   useSearchPrograms,
 } from '../../api/epgstation/queries.ts';
+import { useRuleFolders, useSetRuleFolder } from '../../api/kagami/folders.ts';
 import { ProgramList } from '../../components/ProgramList.tsx';
+import { FOLDER_NAME_MAX, ruleFolderError, ruleFolderName } from '../../lib/folders.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import {
   emptyRuleForm,
@@ -34,28 +36,60 @@ export const RuleEditPage = () => {
   const ruleId = params.ruleId === undefined ? undefined : Number(params.ruleId);
   const [searchParams] = useSearchParams();
   const rule = useRule(ruleId);
+  const ruleFolders = useRuleFolders();
 
   if (ruleId === undefined) {
-    return <RuleEditor initial={emptyRuleForm(searchParams.get('keyword') ?? '')} />;
+    return (
+      <RuleEditor
+        initial={emptyRuleForm(searchParams.get('keyword') ?? '')}
+        initialFolder={NO_FOLDER}
+      />
+    );
   }
   if (rule.error) return <p className="page error">{rule.error.message}</p>;
-  if (rule.isPending) return <p className="page muted">読み込み中…</p>;
+  if (rule.isPending || ruleFolders.isPending) return <p className="page muted">読み込み中…</p>;
   if (rule.data.isTimeSpecification) {
     return <p className="page">時刻指定のルールは EPGStation の画面で編集してください。</p>;
   }
-  return <RuleEditor ruleId={ruleId} base={rule.data} initial={ruleToForm(rule.data)} />;
+  // フォルダの指定が読めなかったときは、指定なしとして編集を始め、保存のときに上書きしない
+  const folder = ruleFolders.data?.[ruleId];
+  return (
+    <RuleEditor
+      ruleId={ruleId}
+      base={rule.data}
+      initial={ruleToForm(rule.data)}
+      initialFolder={folder ? { enabled: true, name: folder.name } : NO_FOLDER}
+      folderLoadError={ruleFolders.error?.message}
+    />
+  );
 };
 
-type EditorProps = { ruleId?: number; base?: RuleOption; initial: RuleForm };
+/** ルールの録画を入れるフォルダの指定。name が空ならキーワードを名前にする */
+type FolderSetting = { enabled: boolean; name: string };
 
-const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
+const NO_FOLDER: FolderSetting = { enabled: false, name: '' };
+
+type EditorProps = {
+  ruleId?: number;
+  base?: RuleOption;
+  initial: RuleForm;
+  initialFolder: FolderSetting;
+  folderLoadError?: string;
+};
+
+const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: EditorProps) => {
   const navigate = useNavigate();
   const channels = useChannels();
   const saveRule = useSaveRule();
+  const setRuleFolder = useSetRuleFolder();
   const [form, setForm] = useState(initial);
+  const [folder, setFolder] = useState(initialFolder);
+  // 新しいルールを作ったあとにフォルダの指定だけ失敗したとき、保存し直しで同じルールをもう 1 つ作らないよう覚えておく
+  const [savedRuleId, setSavedRuleId] = useState(ruleId);
   const update = (patch: Partial<RuleForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  const formError = ruleFormError(form);
+  const formError = ruleFormError(form) ?? ruleFolderError(folder, form.keyword);
+  const folderPreview = folder.enabled ? ruleFolderName(folder.name, form.keyword) : undefined;
   const debouncedForm = useDebounced(form);
   const searchOption = useMemo(
     () => (isEmptyCondition(debouncedForm) ? undefined : formToSearchOption(debouncedForm, base)),
@@ -64,10 +98,34 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
   const preview = useSearchPrograms(searchOption);
   const hiddenSubGenres = subGenresOf(base).length;
 
+  const saveFolder = async (id: number) => {
+    // 読めなかった指定は上書きしない。変えていなければ送らない
+    if (folderLoadError !== undefined) return;
+    const unchanged =
+      folder.enabled === initialFolder.enabled &&
+      (!folder.enabled || folder.name.trim() === initialFolder.name.trim());
+    if (unchanged && ruleId !== undefined) return;
+    if (!folder.enabled && ruleId === undefined) return;
+    await setRuleFolder.mutateAsync({
+      ruleId: id,
+      name: folder.enabled ? folder.name.trim() : null,
+    });
+  };
+
   const save = () =>
     saveRule.mutate(
-      { ruleId, rule: formToRuleOption(form, base) },
-      { onSuccess: () => navigate('/reserves/rules') },
+      { ruleId: savedRuleId, rule: formToRuleOption(form, base) },
+      {
+        onSuccess: async (id) => {
+          setSavedRuleId(id);
+          try {
+            await saveFolder(id);
+          } catch {
+            return; // setRuleFolder.error を出す
+          }
+          navigate('/reserves/rules');
+        },
+      },
     );
 
   return (
@@ -233,7 +291,41 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
           )}
         </Field>
 
+        <Field
+          label="フォルダ"
+          hint="このルールで録画した番組を、録画一覧のフォルダに入れます。フォルダがなければ作ります"
+        >
+          {folderLoadError && <p className="error">{folderLoadError}</p>}
+          <Check
+            checked={folder.enabled}
+            onChange={(enabled) => setFolder((prev) => ({ ...prev, enabled }))}
+          >
+            フォルダに入れる
+          </Check>
+          {folder.enabled && (
+            <div className="inline-fields indent">
+              <input
+                type="text"
+                value={folder.name}
+                maxLength={FOLDER_NAME_MAX}
+                placeholder={form.keyword.trim() || 'フォルダの名前'}
+                aria-label="フォルダの名前"
+                onChange={(e) => setFolder((prev) => ({ ...prev, name: e.target.value }))}
+              />
+              {folderPreview && folder.name.trim() === '' && (
+                <span className="muted">キーワードの「{folderPreview}」を名前にします</span>
+              )}
+            </div>
+          )}
+        </Field>
+
         {saveRule.error && <p className="error">{saveRule.error.message}</p>}
+        {setRuleFolder.error && (
+          <p className="error">
+            ルールは保存しましたが、フォルダの指定を保存できませんでした:{' '}
+            {setRuleFolder.error.message}
+          </p>
+        )}
         <div className="form-actions">
           <Link to="/reserves/rules" className="button">
             キャンセル
@@ -241,7 +333,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
           <button
             type="submit"
             className="primary"
-            disabled={formError !== undefined || saveRule.isPending}
+            disabled={formError !== undefined || saveRule.isPending || setRuleFolder.isPending}
           >
             保存
           </button>

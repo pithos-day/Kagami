@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { RECORDED_PAGE_SIZE, useRecordedList } from '../../api/epgstation/queries.ts';
 import { t } from '../../i18n/index.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
+import { FolderGrid } from './FolderGrid.tsx';
+import { Pager } from './Pager.tsx';
 import { RecordedCard } from './RecordedCard.tsx';
 import { RecordedTabs } from './RecordedTabs.tsx';
 import { StorageLimitPanel, StorageSummary } from './StorageStatus.tsx';
@@ -34,6 +36,8 @@ export const RecordedPage = () => {
         }}
       />
 
+      {keyword === '' && <FolderGrid />}
+
       {recorded.error && <p className="error">{recorded.error.message}</p>}
       {recorded.isPending && <p className="muted">{t('common.loading')}</p>}
       {recorded.data?.records.length === 0 && recorded.data.total === 0 && (
@@ -48,19 +52,7 @@ export const RecordedPage = () => {
         ))}
       </ul>
 
-      {pageCount > 1 && (
-        <nav className="pager">
-          <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
-            {t('common.prev')}
-          </button>
-          <span className="muted">
-            {page + 1} / {pageCount}
-          </span>
-          <button type="button" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>
-            {t('common.next')}
-          </button>
-        </nav>
-      )}
+      <Pager page={page} pageCount={pageCount} onChange={setPage} />
     </section>
   );
 };

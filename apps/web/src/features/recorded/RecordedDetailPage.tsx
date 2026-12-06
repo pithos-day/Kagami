@@ -1,7 +1,7 @@
 import { cn } from 'cn';
-import { Star } from 'lucide-react';
+import { Folder as FolderIcon, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import {
   useChannels,
   useDeleteRecorded,
@@ -9,6 +9,7 @@ import {
   useSetRecordedProtected,
 } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl, videoDownloadUrl } from '../../api/epgstation/urls.ts';
+import { useFolders, useSetRecordedFolder } from '../../api/kagami/folders.ts';
 import {
   type RecordedArchive,
   useRecordedMeta,
@@ -100,6 +101,7 @@ export const RecordedDetailPage = () => {
               <PersonLabel userId={owner} />
             </span>
           )}
+          <FolderLink recordedId={item.id} />
         </div>
       </header>
 
@@ -118,6 +120,7 @@ export const RecordedDetailPage = () => {
             />
             {t('recorded.protect')}
           </label>
+          <FolderSelect recordedId={item.id} />
           <button
             type="button"
             className="danger"
@@ -203,6 +206,49 @@ const archiveExtras = (archive: RecordedArchive) =>
     .join(t('recorded.archive.separator')) || '';
 
 const formatDateTimeShort = (ms: number) => `${formatDate(ms)} ${formatTime(ms)}`;
+
+/** 録画が入っているフォルダへのリンク */
+const FolderLink = ({ recordedId }: { recordedId: number }) => {
+  const folders = useFolders();
+  const folderId = folders.data?.recorded[recordedId];
+  const folder = folders.data?.folders.find((f) => f.id === folderId);
+  if (!folder) return null;
+  return (
+    <Link
+      to={`/recorded/folders/${folder.id}`}
+      className="list-meta inline-flex items-center gap-1.5"
+    >
+      <FolderIcon className="size-3.5" aria-hidden />
+      {folder.name}
+    </Link>
+  );
+};
+
+/** 録画を入れるフォルダを選ぶ（管理者だけ。server でも断る） */
+const FolderSelect = ({ recordedId }: { recordedId: number }) => {
+  const folders = useFolders();
+  const setFolder = useSetRecordedFolder();
+  const current = folders.data?.recorded[recordedId] ?? '';
+  if (!folders.data || folders.data.folders.length === 0) return null;
+  return (
+    <label className="inline-flex items-center gap-1.5">
+      <FolderIcon className="size-4 text-muted-foreground" aria-label={t('folder.label')} />
+      <select
+        value={current}
+        disabled={setFolder.isPending}
+        onChange={(e) => setFolder.mutate({ recordedId, folderId: e.target.value })}
+      >
+        <option value="">{t('folder.none')}</option>
+        {folders.data.folders.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </select>
+      {setFolder.error && <span className="error">{setFolder.error.message}</span>}
+    </label>
+  );
+};
 
 /** お気に入りの☆。押すと切り替わり、お気に入りにした人の数を出す */
 const FavoriteButton = ({ recordedId }: { recordedId: number }) => {

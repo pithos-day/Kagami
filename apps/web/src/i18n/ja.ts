@@ -79,6 +79,20 @@ export const ja = {
   'recorded.archive.subAudio': '副音声',
   'recorded.archive.separator': '・',
 
+  // 録画のフォルダ
+  'folder.title': 'フォルダ',
+  'folder.name': 'フォルダの名前',
+  'folder.create': 'フォルダを作る',
+  'folder.create.submit': '作る',
+  'folder.rename': '名前を変える',
+  'folder.rename.submit': '変える',
+  'folder.delete.confirm': 'フォルダ「{name}」を削除しますか？',
+  'folder.delete.note': '中の録画は削除されず、どのフォルダにも入っていない状態に戻ります。',
+  'folder.empty': 'このフォルダに録画はありません。',
+  'folder.notFound': 'フォルダが見つかりません。',
+  'folder.label': 'フォルダ',
+  'folder.none': 'フォルダなし',
+
   // ゴミ箱
   'trash.title': 'ゴミ箱',
   'trash.description':

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../epgstation/queries.ts';
-import { trashKey } from './keys.ts';
+import { foldersKey, trashKey } from './keys.ts';
 import { request } from './request.ts';
 
 /** ゴミ箱に入れた録画（server の trashItem）。入れたときの番組の情報を残している */
@@ -34,6 +34,7 @@ const useInvalidateTrash = () => {
       client.invalidateQueries({ queryKey: queryKeys.recorded }),
       client.invalidateQueries({ queryKey: queryKeys.storages }),
       client.invalidateQueries({ queryKey: ['recordedMeta'] }),
+      client.invalidateQueries({ queryKey: foldersKey }),
     ]);
 };
 

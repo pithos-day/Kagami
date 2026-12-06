@@ -135,6 +135,15 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
 	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
 
+	mux.Handle("GET /api/kagami/folders", srv.requireUser(http.HandlerFunc(srv.folders)))
+	mux.Handle("POST /api/kagami/folders", srv.requireAdmin(http.HandlerFunc(srv.createFolder)))
+	mux.Handle("PUT /api/kagami/folders/{id}", srv.requireAdmin(http.HandlerFunc(srv.renameFolder)))
+	mux.Handle("DELETE /api/kagami/folders/{id}", srv.requireAdmin(http.HandlerFunc(srv.deleteFolder)))
+	mux.Handle("PUT /api/kagami/recorded/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.putRecordedFolder)))
+	mux.Handle("GET /api/kagami/rule-folders", srv.requireAdmin(http.HandlerFunc(srv.ruleFolders)))
+	mux.Handle("PUT /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.putRuleFolder)))
+	mux.Handle("DELETE /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.deleteRuleFolder)))
+
 	mux.Handle("GET /api/kagami/trash", srv.requireAdmin(http.HandlerFunc(srv.listTrash)))
 	mux.Handle("POST /api/kagami/trash/{id}/restore", srv.requireAdmin(http.HandlerFunc(srv.restoreTrash)))
 	mux.Handle("DELETE /api/kagami/trash/{id}", srv.requireAdmin(http.HandlerFunc(srv.purgeTrashHandler)))
@@ -223,12 +232,14 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 }
 
 // modifyEPGResponse は EPGStation の返事を読んで、Kagami 側の記録や返事を直す。
-// 予約・ルールを作ったときは作ったユーザーを記録する
+// 予約・ルールを作ったときは作ったユーザーを記録し、ルールを消したときはフォルダの指定を消す
 func (srv *Server) modifyEPGResponse(res *http.Response) error {
 	req := res.Request
 	switch {
 	case req.Method == http.MethodPost && res.StatusCode/100 == 2:
 		return srv.recordOwner(res)
+	case req.Method == http.MethodDelete && res.StatusCode/100 == 2:
+		srv.forgetRuleFolder(res)
 	}
 	return nil
 }
@@ -815,9 +826,10 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrFolderNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrAlreadySetup):
+	case errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrAlreadySetup),
+		errors.Is(err, store.ErrFolderNameTaken):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusBadRequest, err.Error())

@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { HOUR_MS } from '../../lib/time.ts';
-import { trashKey } from '../kagami/keys.ts';
+import { foldersKey, trashKey } from '../kagami/keys.ts';
 import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
 import { epg, type ReserveLists } from './client';
 import { epgErrorMessage } from './errors.ts';
@@ -373,6 +373,7 @@ export const useDeleteRecorded = () => {
     onSettled: () => {
       void invalidate();
       void queryClient.invalidateQueries({ queryKey: trashKey });
+      void queryClient.invalidateQueries({ queryKey: foldersKey });
     },
   });
 };

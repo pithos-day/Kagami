@@ -89,6 +89,12 @@ type data struct {
 	Archives map[string]Archive `json:"archives,omitempty"`
 	// 録画 ID → ゴミ箱に入れた記録
 	Trash map[string]Trashed `json:"trash,omitempty"`
+	// 録画をまとめるフォルダ
+	Folders []Folder `json:"folders,omitempty"`
+	// 録画 ID → 入っているフォルダの ID（空文字は手でフォルダから出した録画）
+	RecordedFolders map[string]string `json:"recordedFolders,omitempty"`
+	// ルール ID → そのルールの録画を入れるフォルダの指定
+	RuleFolders map[string]RuleFolder `json:"ruleFolders,omitempty"`
 }
 
 var (
@@ -146,6 +152,12 @@ func Open(path string) (*Store, error) {
 	}
 	if s.d.Trash == nil {
 		s.d.Trash = map[string]Trashed{}
+	}
+	if s.d.RecordedFolders == nil {
+		s.d.RecordedFolders = map[string]string{}
+	}
+	if s.d.RuleFolders == nil {
+		s.d.RuleFolders = map[string]RuleFolder{}
 	}
 	return s, nil
 }

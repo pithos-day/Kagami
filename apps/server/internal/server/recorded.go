@@ -22,13 +22,16 @@ const (
 
 // KeepRecordedOwners は ctx が終わるまで、録画中の番組を予約と突き合わせて、予約した人を録画に記録する。
 // EPGStation の録画には予約の ID が残らないので、予約がまだある録画中に決める。
+// ルールでフォルダを指定した録画はそのフォルダに入れる。
 // 1 時間ごとに、EPGStation で消された録画の記録とファイル（コメントを含む）も片付ける
 func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
 	var lastCleanup time.Time
 	runEvery(ctx, cfg.Logger, ownersInterval, func(warn func(string, error)) {
 		warn("録画を予約した人を決められません", srv.stepOwners(ctx))
-		if time.Since(lastCleanup) >= ownersCleanupInterval {
+		full := time.Since(lastCleanup) >= ownersCleanupInterval
+		warn("録画をルールのフォルダに入れられません", srv.stepFolders(ctx, full))
+		if full {
 			lastCleanup = time.Now()
 			warn("消えた録画の記録とファイルを片付けられません", srv.cleanupRecorded(ctx))
 		}
