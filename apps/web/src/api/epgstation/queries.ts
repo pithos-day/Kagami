@@ -18,18 +18,18 @@ type Broadcast = components['schemas']['Config']['broadcast'];
 /** 一覧 API の既定の件数は 24 件なので、まとめて取る件数を明示する */
 const LIST_LIMIT = 1000;
 
+/** エラーの本文からメッセージを取り出す。EPGStation は message、Kagami の server（権限エラーなど）は error で返す */
+const errorMessage = (error: unknown, response: Response): string => {
+  const body = typeof error === 'object' && error !== null ? error : {};
+  if ('message' in body) return String(body.message);
+  if ('error' in body) return String(body.error);
+  return `${response.status} ${response.statusText}`;
+};
+
 /** openapi-fetch の結果からエラーを例外にして data を取り出す */
 const unwrap = <T>(result: { data?: T; error?: unknown; response: Response }): T => {
   if (result.error !== undefined || result.data === undefined) {
-    // EPGStation は message、Kagami の server（権限エラーなど）は error でメッセージを返す
-    const body = typeof result.error === 'object' && result.error !== null ? result.error : {};
-    const message =
-      'message' in body
-        ? String(body.message)
-        : 'error' in body
-          ? String(body.error)
-          : `${result.response.status} ${result.response.statusText}`;
-    throw new Error(`EPGStation: ${message}`);
+    throw new Error(`EPGStation: ${errorMessage(result.error, result.response)}`);
   }
   return result.data;
 };
