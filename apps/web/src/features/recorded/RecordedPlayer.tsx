@@ -173,8 +173,10 @@ const TsPlayer = ({
   const qualities = useQualities();
   const [selected, setSelected] = useState<string>();
   const quality = selected ?? qualities.defaultName;
-  const [position, setPosition] = useState(start);
-  const playing = useRef(start);
+  /** 変換を始める位置（録画の先頭からの秒）。変えるとその位置から変換し直す */
+  const [transcodeFrom, setTranscodeFrom] = useState(start);
+  /** いまの再生位置（録画の先頭からの秒） */
+  const currentPositionRef = useRef(start);
   const [captions, setCaptions] = useCaptionsSetting();
   const playerRef = useRef<HTMLDivElement>(null);
   const [audio, setAudio] = useState<AudioTrack>('main');
@@ -183,13 +185,13 @@ const TsPlayer = ({
 
   return (
     <SessionPlayer
-      source={{ kind: 'recorded', videoFileId, position, audio }}
-      sourceKey={`recorded:${videoFileId}:${position}:${audio}:${quality}`}
+      source={{ kind: 'recorded', videoFileId, position: transcodeFrom, audio }}
+      sourceKey={`recorded:${videoFileId}:${transcodeFrom}:${audio}:${quality}`}
       quality={quality}
       captions={captions}
       ref={playerRef}
       onTimeUpdate={(t) => {
-        playing.current = t;
+        currentPositionRef.current = t;
         onTimeUpdate(t);
       }}
       renderControls={(media, startPosition) => (
@@ -206,7 +208,7 @@ const TsPlayer = ({
               kind: 'recorded',
               duration: duration ?? 0,
               offset: startPosition,
-              onSeek: setPosition,
+              onSeek: setTranscodeFrom,
               program,
             }}
             fullscreenTarget={playerRef}
@@ -217,7 +219,7 @@ const TsPlayer = ({
               value: audio,
               onChange: (next) => {
                 // 音声や画質を変えたら、今の位置から変換し直す
-                setPosition(playing.current);
+                setTranscodeFrom(currentPositionRef.current);
                 setAudio(next);
               },
             }}
@@ -225,7 +227,7 @@ const TsPlayer = ({
               names: qualities.names,
               value: quality,
               onChange: (next) => {
-                setPosition(playing.current);
+                setTranscodeFrom(currentPositionRef.current);
                 setSelected(next);
               },
             }}

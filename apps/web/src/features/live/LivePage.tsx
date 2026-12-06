@@ -38,7 +38,7 @@ export const LivePage = () => {
   const [signal, setSignal] = useState<{ key: string; value: Signal }>();
   const [chase, setChase] = useState<Chase>();
   // 録画から再生しているときの、録画の先頭からの再生位置（秒）。画質や音声を変えたらここから再生し直す
-  const playing = useRef(0);
+  const currentPositionRef = useRef(0);
 
   const channelId =
     params.channelId === undefined ? channels.data?.[0]?.id : Number(params.channelId);
@@ -81,7 +81,7 @@ export const LivePage = () => {
     ? `chase:${chasing.videoFileId}:${chasing.position}:${audio}`
     : `live:${channelId}:${audio}`;
   /** 録画から再生していれば、いまの位置から再生し直す（画質や音声を変えたとき） */
-  const restartChase = () => setChase((c) => c && { ...c, position: playing.current });
+  const restartChase = () => setChase((c) => c && { ...c, position: currentPositionRef.current });
 
   return (
     // スマホではプレイヤーを余白なしでヘッダーの下に固定し、下の番組情報や放送中の一覧だけスクロールする
@@ -98,7 +98,7 @@ export const LivePage = () => {
               captions={captions}
               onSignal={(value) => setSignal({ key: sourceKey, value })}
               onTimeUpdate={(position) => {
-                playing.current = position;
+                currentPositionRef.current = position;
               }}
               // 録画から再生できなくなったら（録画を消したなど）、ライブに戻る
               onError={() => setChase(undefined)}
@@ -132,7 +132,7 @@ export const LivePage = () => {
                         from: rewind.from,
                         offset: chasing ? startPosition : undefined,
                         onSeek: (position) => {
-                          playing.current = position;
+                          currentPositionRef.current = position;
                           setChase({
                             channelId,
                             videoFileId: rewind.videoFileId,
