@@ -128,7 +128,7 @@ export const AntennaPage = () => {
         )}
 
         {channels.isPending ? (
-          <p className="muted">読み込み中…</p>
+          <p className="muted">{t('common.loading')}</p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {list.map((channel) => {

@@ -1,4 +1,5 @@
 import type { TunerUsage } from '../../api/kagami/tuner.ts';
+import { t } from '../../i18n/index.ts';
 
 /**
  * アンテナの受信状況を測れないときの理由。チューナーが全部ほかの録画や視聴に使われていれば、
@@ -29,11 +30,14 @@ export const antennaBlockedReason = ({
   if (tuners.channels?.includes(channelId)) return undefined;
   const recording = usage.recordings.find((r) => r.channelId !== channelId);
   if (recording) {
-    return `${channelName(recording.channelId)}で「${recording.name}」を録画中なので、チューナーが空いていません。録画が終わってから測ってください。`;
+    return t('antenna.blocked.recording', {
+      channel: channelName(recording.channelId),
+      name: recording.name,
+    });
   }
   const viewer = usage.viewers.find((v) => v.channelId !== channelId);
   if (viewer) {
-    return `${channelName(viewer.channelId)}を視聴中の人がいるので、チューナーが空いていません。視聴が終わってから測ってください。`;
+    return t('antenna.blocked.viewing', { channel: channelName(viewer.channelId) });
   }
   return undefined;
 };

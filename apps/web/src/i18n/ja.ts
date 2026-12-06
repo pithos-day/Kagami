@@ -5,6 +5,10 @@
  * {name} の形のプレースホルダは t() の引数で置き換える。
  */
 export const ja = {
+  // 共通
+  'common.loading': '読み込み中…',
+  'common.delete': '削除',
+
   // ナビゲーション
   'nav.home': 'ホーム',
   'nav.guide': '番組表',
@@ -87,6 +91,15 @@ export const ja = {
   'appSettings.users.count': 'ユーザー {count} 人',
   'appSettings.users.description': '権限の変更、パスワードの再設定、削除ができます。',
   'appSettings.users.lastAdmin': 'ただ 1 人の管理者なので、一般に変えたり削除したりできません',
+  'appSettings.users.me': '自分',
+  'appSettings.users.loginName': 'ログイン名 {name}',
+  'appSettings.users.role': '権限',
+  'appSettings.users.delete.title': '「{name}」を削除しますか？',
+  'appSettings.users.delete.description': 'このユーザーはログインできなくなります。',
+  'appSettings.users.resetPassword': 'パスワードを再設定',
+  'appSettings.users.resetPassword.title': '「{name}」のパスワードを再設定',
+  'appSettings.users.resetPassword.submit': '再設定',
+  'appSettings.users.resetPassword.password': '新しいパスワード（8 文字以上）',
   'appSettings.newUser': 'ユーザーを追加',
   'appSettings.newUser.description':
     '追加したら、ログイン名と最初のパスワードを本人に伝えてください。',
@@ -113,6 +126,10 @@ export const ja = {
   'antenna.cn.unavailable': 'このチューナーの C/N を読めません。',
   'antenna.stat.tei': 'TEI',
   'antenna.elapsed': '受信を始めてから {seconds} 秒',
+  'antenna.blocked.recording':
+    '{channel}で「{name}」を録画中なので、チューナーが空いていません。録画が終わってから測ってください。',
+  'antenna.blocked.viewing':
+    '{channel}を視聴中の人がいるので、チューナーが空いていません。視聴が終わってから測ってください。',
   'appearance.title': '外観設定',
   'appearance.description': 'このブラウザでの表示の設定です。ほかの端末には反映されません。',
   'appearance.theme': 'テーマ',

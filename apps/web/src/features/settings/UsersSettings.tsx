@@ -30,12 +30,12 @@ export const UsersSettings = () => {
       }
       description={t('appSettings.users.description')}
     >
-      {users.isPending && <p className="muted m-0">読み込み中…</p>}
+      {users.isPending && <p className="muted m-0">{t('common.loading')}</p>}
       {error && <p className="error m-0">{error.message}</p>}
       {deleting && (
         <ConfirmDialog
-          title={`「${deleting.displayName}」を削除しますか？`}
-          confirmLabel="削除"
+          title={t('appSettings.users.delete.title', { name: deleting.displayName })}
+          confirmLabel={t('common.delete')}
           danger
           onConfirm={() => {
             deleteUser.mutate(deleting.id);
@@ -43,7 +43,7 @@ export const UsersSettings = () => {
           }}
           onCancel={() => setDeleting(undefined)}
         >
-          <p className="program-dialog-meta">このユーザーはログインできなくなります。</p>
+          <p className="program-dialog-meta">{t('appSettings.users.delete.description')}</p>
         </ConfirmDialog>
       )}
       {users.data && (
@@ -84,10 +84,11 @@ const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: Row
         <p className="list-title m-0 flex items-center gap-2">
           <UserAvatar person={user} size={24} />
           {user.displayName}
-          {user.id === me.id && <span className="badge">自分</span>}
+          {user.id === me.id && <span className="badge">{t('appSettings.users.me')}</span>}
         </p>
         <p className="list-meta m-0">
-          ログイン名 {user.name}・{t(user.role === 'admin' ? 'role.admin' : 'role.user')}
+          {t('appSettings.users.loginName', { name: user.name })}・
+          {t(user.role === 'admin' ? 'role.admin' : 'role.user')}
         </p>
         {lastAdmin && <p className="list-meta m-0">{t('appSettings.users.lastAdmin')}</p>}
       </div>
@@ -95,14 +96,14 @@ const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: Row
         <select
           value={user.role}
           disabled={pending || lastAdmin}
-          aria-label="権限"
+          aria-label={t('appSettings.users.role')}
           onChange={(e) => onRole(e.target.value as Role)}
         >
           <option value="user">{t('role.user')}</option>
           <option value="admin">{t('role.admin')}</option>
         </select>
         <button type="button" disabled={pending} onClick={() => setResetting(true)}>
-          パスワードを再設定
+          {t('appSettings.users.resetPassword')}
         </button>
         {resetting && (
           <PasswordDialog
@@ -115,7 +116,7 @@ const UserRow = ({ user, lastAdmin, pending, onRole, onPassword, onDelete }: Row
           />
         )}
         <button type="button" className="danger" disabled={pending || lastAdmin} onClick={onDelete}>
-          削除
+          {t('common.delete')}
         </button>
       </div>
     </li>
@@ -136,14 +137,14 @@ const PasswordDialog = ({
   const error = password === '' ? undefined : passwordError(password);
   return (
     <ConfirmDialog
-      title={`「${user.displayName}」のパスワードを再設定`}
-      confirmLabel="再設定"
+      title={t('appSettings.users.resetPassword.title', { name: user.displayName })}
+      confirmLabel={t('appSettings.users.resetPassword.submit')}
       confirmDisabled={password === '' || error !== undefined}
       onConfirm={() => onConfirm(password)}
       onCancel={onCancel}
     >
       <div className="flex flex-col gap-2">
-        <Label htmlFor="reset-password">新しいパスワード（8 文字以上）</Label>
+        <Label htmlFor="reset-password">{t('appSettings.users.resetPassword.password')}</Label>
         <Input
           id="reset-password"
           type="password"
