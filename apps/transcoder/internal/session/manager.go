@@ -268,7 +268,10 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 		m.logger.Info("受信を続けていた変換に戻りました", "key", key)
 	}
 	entry.viewers++
-	entry.lingerUntil = time.Time{}
+	// トップページで流すだけの再生は期限を消さない（それが終われば、残りの期限まで受信を続ける）
+	if !src.Ambient {
+		entry.lingerUntil = time.Time{}
+	}
 	if !src.Ambient {
 		entry.watchers++
 	}
@@ -347,8 +350,14 @@ func (m *Manager) Expire() {
 		}
 	}
 	for _, e := range m.pipelines {
-		if e.lingering() && (!now.Before(e.lingerUntil) || isDone(e.pipeline)) {
+		switch {
+		case !e.lingering():
+		case !now.Before(e.lingerUntil) || isDone(e.pipeline):
 			m.logger.Info("見る人が戻らなかったので、受信をやめます", "key", e.key)
+			m.removePipelineLocked(e)
+		case m.otherStartingLocked(e.source.ChannelID):
+			// 先にほかのチャンネルを開いてから前のチャンネルを閉じたとき。チューナーを待っているかもしれないので譲る
+			m.logger.Info("ほかのチャンネルの変換が準備中なので、受信を続けていた変換を止めます", "key", e.key)
 			m.removePipelineLocked(e)
 		}
 	}
@@ -378,13 +387,20 @@ func (m *Manager) removeSessionLocked(s *session) {
 		s.entry.watchers--
 	}
 	// ライブを選んで見ていた最後の人なら、しばらく受信を続ける（リロードしても巻き戻し用のセグメントが途切れないように）
+	// （受信を続けている間にトップページで流していた再生が終わったときも、残りの期限まで続ける）。
+	// ほかのチャンネルの変換が準備中なら、チューナーを待っているかもしれないので続けない
 	e := s.entry
-	if !s.source.Ambient && s.source.Kind == media.Live && m.linger > 0 && e.viewers == 1 &&
-		!isDone(e.pipeline) && m.pipelines[e.key] == e {
-		e.viewers = 0
-		e.lingerUntil = m.now().Add(m.linger)
-		m.logger.Info("見る人がいなくなりましたが、しばらく受信を続けます", "key", e.key, "until", e.lingerUntil)
-		return
+	if e.viewers == 1 && !isDone(e.pipeline) && m.pipelines[e.key] == e && !m.otherStartingLocked(e.source.ChannelID) {
+		switch {
+		case !s.source.Ambient && s.source.Kind == media.Live && m.linger > 0:
+			e.viewers = 0
+			e.lingerUntil = m.now().Add(m.linger)
+			m.logger.Info("見る人がいなくなりましたが、しばらく受信を続けます", "key", e.key, "until", e.lingerUntil)
+			return
+		case !e.lingerUntil.IsZero() && m.now().Before(e.lingerUntil):
+			e.viewers = 0
+			return
+		}
 	}
 	// 最後の視聴者がいなくなったら、すぐに止めてチューナーを返す（録画中の hold があれば止めない）
 	m.releaseLocked(e)
@@ -396,6 +412,22 @@ func (m *Manager) YieldTuner(channelID int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopLingeringLocked(channelID)
+}
+
+// otherStartingLocked は channelID 以外のチャンネルで、見る人がいるのに準備中のライブの変換があれば true
+// （チューナーが空くのを待っているかもしれない）。録画中のファイルからの変換はチューナーを使わないので除く
+func (m *Manager) otherStartingLocked(channelID int64) bool {
+	for _, e := range m.pipelines {
+		if e.source.Kind != media.Live || e.feed || e.source.ChannelID == channelID || e.viewers <= 0 || isDone(e.pipeline) {
+			continue
+		}
+		select {
+		case <-e.pipeline.Ready():
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // stopLingeringLocked は channelID 以外のチャンネルで、受信を続けているだけの変換を止める（同じチャンネルならチューナーを共有できる）

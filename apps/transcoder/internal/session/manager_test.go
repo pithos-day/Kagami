@@ -291,3 +291,51 @@ func TestLingeringPipelineThatFailedIsRemoved(t *testing.T) {
 		t.Fatalf("止まった変換には相乗りせず作り直す: %d 本", len(h.started))
 	}
 }
+
+func TestNoLingerWhenAnotherChannelIsStarting(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	busy := false
+	h.m.SetTunerBusy(func() bool { return busy })
+	old := h.m.Create(liveHBC, q720, "viewer")
+	close(h.started[0].ready)
+	// チャンネルを切り替えると、新しいチャンネルを開いてから前のチャンネルを閉じることがある
+	busy = true
+	h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q720, "viewer")
+	_ = h.m.Delete(old)
+	eventually(t, h.started[0].isStopped)
+}
+
+func TestLingeringStopsWhenAnotherChannelStartsLater(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	id := h.m.Create(liveHBC, q720, "viewer")
+	_ = h.m.Delete(id)
+	// チューナーに空きがあると判断して開いた（Create では譲らない）が、まだ準備中
+	h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q720, "viewer")
+	time.Sleep(5 * time.Millisecond)
+	if h.started[0].isStopped() {
+		t.Fatal("空きがあるときは Create では止めない")
+	}
+	h.m.Expire()
+	eventually(t, h.started[0].isStopped)
+}
+
+func TestAmbientDoesNotEndLinger(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	id := h.m.Create(liveHBC, q720, "viewer")
+	_ = h.m.Delete(id)
+	// トップページで同じチャンネルを流して、ほかのページへ移った
+	home := h.m.Create(media.Source{Kind: media.Live, ChannelID: 1, Ambient: true}, q720, "viewer")
+	_ = h.m.Delete(home)
+	h.now = h.now.Add(time.Minute)
+	h.m.Expire()
+	time.Sleep(5 * time.Millisecond)
+	if h.started[0].isStopped() {
+		t.Fatal("期限まで受信を続ける")
+	}
+	h.now = h.now.Add(3 * time.Minute)
+	h.m.Expire()
+	eventually(t, h.started[0].isStopped)
+}
