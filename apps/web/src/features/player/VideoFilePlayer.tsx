@@ -51,7 +51,6 @@ export const VideoFilePlayer = ({
     attach: () => (video && captionsUrl ? attachStoredCaptions(video, captionsUrl) : undefined),
     deps: [video, captionsUrl],
     visible: captions,
-    ignoreErrors: true,
   });
   useSyncedAudio(video, sub);
 
