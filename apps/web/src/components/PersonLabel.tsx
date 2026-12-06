@@ -22,7 +22,7 @@ export const PersonLabel = ({
   return (
     <span className="inline-flex items-center gap-1.5 align-middle leading-none">
       <UserAvatar person={person ?? { id: userId, avatarVersion: 0 }} size={20} />
-      <span>
+      <span className="text-trim">
         {person?.displayName ?? (userId === '' || people.data ? t('person.deleted') : '…')}
       </span>
     </span>

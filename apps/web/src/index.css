@@ -94,6 +94,16 @@
 }
 
 /* shadcn 以前の画面の CSS。Tailwind のユーティリティが勝つように components レイヤーに入れる */
+/*
+ * アイコンの横に並べる文字。文字の箱は行の高さぶん上下に余白があり、日本語の字はその中心からずれて描かれるので、
+ * 余白を削って字の見た目の高さでアイコンと中央をそろえる（items-center と組み合わせる）。
+ * 字は箱からはみ出すので、overflow: hidden で切らない（省略記号が要るときは overflow-x-clip を使う）。
+ * 対応していないブラウザ（Firefox）ではこれまでどおりの位置になる
+ */
+@utility text-trim {
+  text-box: trim-both cap alphabetic;
+}
+
 @layer components {
   * {
     box-sizing: border-box;
