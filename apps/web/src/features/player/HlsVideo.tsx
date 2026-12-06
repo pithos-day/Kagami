@@ -1,6 +1,7 @@
 import type Hls from 'hls.js';
 import { useEffect, useRef } from 'react';
-import { attachCaptions, type Captions } from './captions.ts';
+import { attachCaptions } from './captions.ts';
+import { useCaptionsLayer } from './useCaptionsLayer.ts';
 
 type Props = {
   src: string;
@@ -34,10 +35,7 @@ export const HlsVideo = ({
   const ref = useRef<HTMLVideoElement>(null);
   const onMediaRef = useRef(onMedia);
   onMediaRef.current = onMedia;
-  const captionsRef = useRef<Captions>(undefined);
   const hasCaptions = captions !== undefined;
-  const captionsVisible = captions ?? false;
-  const captionsVisibleRef = useRef(captionsVisible);
 
   useEffect(() => {
     const video = ref.current;
@@ -45,17 +43,6 @@ export const HlsVideo = ({
 
     let destroy: (() => void) | undefined;
     let cancelled = false;
-
-    if (hasCaptions) {
-      void attachCaptions(video).then((attached) => {
-        if (cancelled) {
-          attached.destroy();
-          return;
-        }
-        attached.setVisible(captionsVisibleRef.current);
-        captionsRef.current = attached;
-      });
-    }
 
     // hls.js は大きいので、再生するときだけ読み込む
     void import('hls.js').then(({ default: Hls }) => {
@@ -88,21 +75,20 @@ export const HlsVideo = ({
     return () => {
       cancelled = true;
       destroy?.();
-      captionsRef.current?.destroy();
-      captionsRef.current = undefined;
     };
-  }, [src, fromStart, hasCaptions]);
+  }, [src, fromStart]);
+
+  // 字幕は再生をやり直すたびに付け直す。表示の切り替えでは再生をやり直さない
+  useCaptionsLayer({
+    attach: () => (hasCaptions && ref.current ? attachCaptions(ref.current) : undefined),
+    deps: [src, fromStart, hasCaptions],
+    visible: captions ?? false,
+  });
 
   // React は muted を属性に反映しないので、要素に直接設定する（再生前に効いている必要がある）
   useEffect(() => {
     if (ref.current) ref.current.muted = muted;
   }, [muted]);
-
-  // 表示の切り替えでは再生をやり直さない
-  useEffect(() => {
-    captionsVisibleRef.current = captionsVisible;
-    captionsRef.current?.setVisible(captionsVisible);
-  }, [captionsVisible]);
 
   return (
     <video

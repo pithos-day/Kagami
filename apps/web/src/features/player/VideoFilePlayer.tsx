@@ -1,8 +1,9 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
-import { attachStoredCaptions, type Captions } from './captions.ts';
+import { attachStoredCaptions } from './captions.ts';
 import type { Media } from './HlsVideo.tsx';
 import { PlayerControls, type ProgramSpan } from './PlayerControls.tsx';
 import type { AudioTrack } from './session.ts';
+import { useCaptionsLayer } from './useCaptionsLayer.ts';
 import { useCaptionsSetting } from './useCaptionsSetting.ts';
 
 type Props = {
@@ -45,7 +46,13 @@ export const VideoFilePlayer = ({
   const [subElement, setSubElement] = useState<HTMLAudioElement | null>(null);
   const sub = audio === 'sub' && subAudioUrl ? subElement : null;
 
-  useStoredCaptions(video, captionsUrl, captions);
+  // 保存した字幕を重ねる。字幕が読めなくても再生は続ける
+  useCaptionsLayer({
+    attach: () => (video && captionsUrl ? attachStoredCaptions(video, captionsUrl) : undefined),
+    deps: [video, captionsUrl],
+    visible: captions,
+    ignoreErrors: true,
+  });
   useSyncedAudio(video, sub);
 
   const media: Media | undefined = video
@@ -110,38 +117,6 @@ export const VideoFilePlayer = ({
       )}
     </div>
   );
-};
-
-/** 保存した字幕を video に重ねる。表示の切り替えは読み込み直さずに済ませる */
-const useStoredCaptions = (
-  video: HTMLVideoElement | null,
-  url: string | undefined,
-  visible: boolean,
-) => {
-  const captionsRef = useRef<Captions>(undefined);
-  const visibleRef = useRef(visible);
-  useEffect(() => {
-    if (!video || !url) return;
-    let cancelled = false;
-    void attachStoredCaptions(video, url)
-      .then((attached) => {
-        if (cancelled) return attached.destroy();
-        attached.setVisible(visibleRef.current);
-        captionsRef.current = attached;
-      })
-      .catch(() => {
-        // 字幕が読めなくても再生は続ける
-      });
-    return () => {
-      cancelled = true;
-      captionsRef.current?.destroy();
-      captionsRef.current = undefined;
-    };
-  }, [video, url]);
-  useEffect(() => {
-    visibleRef.current = visible;
-    captionsRef.current?.setVisible(visible);
-  }, [visible]);
 };
 
 /** 副音声の audio を video の再生・一時停止・シーク・速度に合わせる */
