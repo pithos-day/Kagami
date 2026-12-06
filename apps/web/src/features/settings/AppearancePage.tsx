@@ -260,7 +260,7 @@ const CommentPreview = ({
         {SAMPLES.map((s) => {
           const size = fontSize(s.size);
           const color = colors ? s.color : '#ffffff';
-          // 下に固定するものは、操作部の上に中央寄せで出す（実際のプレイヤーでは、再生中は操作部が隠れて一番下に出る）
+          // 下に固定するものは、実際のプレイヤーと同じく一番下に中央寄せで出す（操作部とも同じように重なる）
           if ('fixed' in s && positions) {
             return (
               <span
@@ -270,7 +270,7 @@ const CommentPreview = ({
                   fontSize: size,
                   color,
                   top: 'auto',
-                  bottom: '22%',
+                  bottom: 0,
                   left: '50%',
                   transform: 'translateX(-50%)',
                 }}
