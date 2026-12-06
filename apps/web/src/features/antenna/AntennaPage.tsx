@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
 import { useTunerUsage } from '../../api/kagami/tuner.ts';
@@ -8,7 +9,7 @@ import { t } from '../../i18n/index.ts';
 import { mainChannelIds } from '../../lib/channels.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useTuners } from '../player/backend.ts';
-import { LevelBars, LOADING, SignalBars } from '../player/SignalBars.tsx';
+import { LevelBars, LOADING, SignalBars, signalLevel } from '../player/SignalBars.tsx';
 import type { Signal } from '../player/session.ts';
 import { antennaBlockedReason } from './antennaBlocked.ts';
 import { cnLevel } from './cnLevel.ts';
@@ -50,7 +51,7 @@ const stopAntenna = (channelId: number) => {
 /** エラーの割合。桁が変わっても横にずれないよう、数字の幅をそろえる */
 const percent = (errors: number, packets: number) => (
   <>
-    <span className="inline-block w-[5ch] text-right">
+    <span className="inline-block w-[5ch]">
       {packets > 0 ? ((errors / packets) * 100).toFixed(2) : '—'}
     </span>
     %
@@ -206,6 +207,19 @@ const cnBars = (state: AntennaState) =>
     </span>
   );
 
+/**
+ * エラーのようすを表すアイコン。0 なら緑のチェック、出ていれば警告（少なければ黄、多ければ赤）。
+ * まだパケットを受け取っていなければ、値の位置がずれないように場所だけ取る
+ */
+const ErrorIcon = ({ signal }: { signal: Signal }) => {
+  if (signal.packets === 0) return <span className="inline-block size-4" />;
+  if (signal.errors === 0) return <CircleCheck className="size-4 text-emerald-500" aria-hidden />;
+  const bad = signalLevel(signal).tone === 'bad';
+  return (
+    <TriangleAlert className={cn('size-4', bad ? 'text-red-500' : 'text-amber-400')} aria-hidden />
+  );
+};
+
 /** 一覧の行に出す値。C/N（とそれから決めたアンテナ）とエラーの割合を並べる */
 const RowValue = ({ state }: { state: AntennaState }) => (
   <span className="inline-flex items-center gap-3">
@@ -217,8 +231,16 @@ const RowValue = ({ state }: { state: AntennaState }) => (
     ) : (
       <SignalBars signal={state.signal} />
     )}
-    <span className={state.signal.errors > 0 ? 'text-destructive' : undefined}>
-      {t('antenna.errors')} {percent(state.signal.errors, state.signal.packets)}
+    <span
+      className={cn(
+        'inline-flex items-center gap-2',
+        state.signal.errors > 0 && 'text-destructive',
+      )}
+    >
+      <ErrorIcon signal={state.signal} />
+      <span>
+        {t('antenna.errors')} {percent(state.signal.errors, state.signal.packets)}
+      </span>
     </span>
   </span>
 );
@@ -236,7 +258,7 @@ const CNBlock = ({ state }: { state: AntennaState }) =>
     <p className="muted m-0 self-center">{t('antenna.cn.unavailable')}</p>
   );
 
-/** 大きく出す値。アンテナがあれば左に添える */
+/** 大きく出す値。アンテナ（やアイコン）があれば左に添える */
 const Big = ({
   label,
   bars,
@@ -293,7 +315,13 @@ const Detail = ({
             <Big
               label={t('antenna.errors')}
               // C/N がなければ、アンテナはエラーから決める
-              bars={hasCN(receiving) ? undefined : <SignalBars signal={receiving.signal} />}
+              bars={
+                hasCN(receiving) ? (
+                  <ErrorIcon signal={receiving.signal} />
+                ) : (
+                  <SignalBars signal={receiving.signal} />
+                )
+              }
             >
               <span className={receiving.signal.errors > 0 ? 'text-destructive' : undefined}>
                 {percent(receiving.signal.errors, receiving.signal.packets)}
