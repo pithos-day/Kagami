@@ -29,9 +29,6 @@ type AntennaState = {
   cnStatus: 'off' | 'ok' | 'pending' | 'unavailable';
 };
 
-/** signal: 受信強度（C/N） / errors: エラー（パケットの欠けと TEI） */
-type Metric = 'signal' | 'errors';
-
 const POLL_MS = 1000;
 
 const fetchAntenna = async (channelId: number): Promise<AntennaState> => {
@@ -54,12 +51,11 @@ const percent = (errors: number, packets: number) =>
   packets > 0 ? `${((errors / packets) * 100).toFixed(2)}%` : '—';
 
 /**
- * アンテナ設定（管理者だけ）。チャンネルを選ぶと受信状況を測り続け、受信強度（パケットの欠けの割合）と
- * TEI（チューナーが誤りを直せなかったパケットの数）を切り替えて見られる。アンテナの向きを変えながら確かめる
+ * アンテナ設定（管理者だけ）。チャンネルを選ぶと受信状況を測り続け、C/N（電波の余裕）と
+ * エラー（実際に欠けたパケット。TEI を含む）を並べて出す。アンテナの向きを変えながら確かめる
  */
 export const AntennaPage = () => {
   const channels = useChannels();
-  const [metric, setMetric] = useState<Metric>('signal');
   const [selected, setSelected] = useState<number>();
   // 測ったチャンネルの最後の結果。ほかのチャンネルに切り替えても、一覧で比べられるように残す
   const [results, setResults] = useState(() => new Map<number, AntennaState>());
@@ -112,36 +108,9 @@ export const AntennaPage = () => {
   return (
     <SettingsPage title={t('antenna.title')} description={t('antenna.description')}>
       <SettingsPanel title={t('antenna.channels')} description={t('antenna.channels.description')}>
-        <div className="inline-flex gap-1 self-start rounded-lg bg-muted p-1" role="radiogroup">
-          {(
-            [
-              ['signal', 'antenna.metric.signal'],
-              ['errors', 'antenna.metric.errors'],
-            ] as const
-          ).map(([value, key]) => (
-            // biome-ignore lint/a11y/useSemanticElements: 見た目をタブのようにそろえるため button を使う
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={metric === value}
-              className={cn(
-                'rounded-md border-0 px-3 py-1 text-sm font-medium',
-                metric === value
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'bg-transparent text-muted-foreground hover:text-foreground',
-              )}
-              onClick={() => setMetric(value)}
-            >
-              {t(key)}
-            </button>
-          ))}
-        </div>
-
         {selected !== undefined && (
           <Detail
             name={channelName(selected)}
-            metric={metric}
             state={current?.channelId === selected ? current : undefined}
             error={blocked ?? antenna.error?.message ?? current?.error}
             onStop={() => setSelected(undefined)}
@@ -180,7 +149,7 @@ export const AntennaPage = () => {
                     </span>
                     <span className="shrink-0 text-sm tabular-nums">
                       {result?.status === 'receiving' ? (
-                        <MetricValue metric={metric} state={result} />
+                        <RowValue state={result} />
                       ) : active ? (
                         <span className="text-muted-foreground">{t('antenna.measuring')}</span>
                       ) : (
@@ -201,45 +170,67 @@ export const AntennaPage = () => {
 const cnText = (state: AntennaState) =>
   state.cn !== undefined ? `${state.cn.toFixed(1)} dB` : '—';
 
-/** C/N が出せないときの理由 */
-const cnUnavailableText = (state: AntennaState) =>
-  state.cnStatus === 'off' ? t('antenna.cn.off') : t('antenna.cn.unavailable');
+/** C/N を出す欄を作るか（C/N を読む先がない環境では、エラーだけを出す） */
+const hasCN = (state: AntennaState) => state.cnStatus !== 'off';
 
-/**
- * 実際に出す指標。C/N を読む先（tuner-signal）がない環境では、受信強度もパケットのエラーで表す
- * （C/N がなくても、これまでどおりアンテナの調整に使えるように）
- */
-const shownMetric = (metric: Metric, state: AntennaState): Metric =>
-  state.cnStatus === 'off' ? 'errors' : metric;
-
-/** 一覧に出す、選んだ指標の値 */
-const MetricValue = ({ metric, state }: { metric: Metric; state: AntennaState }) =>
-  shownMetric(metric, state) === 'signal' ? (
-    state.cn !== undefined ? (
+/** 一覧の行に出す値。C/N（とそれから決めたアンテナ）とエラーの割合を並べる */
+const RowValue = ({ state }: { state: AntennaState }) => (
+  <span className="inline-flex items-center gap-3">
+    {hasCN(state) ? (
       <span className="inline-flex items-center gap-2">
-        <LevelBars level={cnLevel(state.cn)} />
-        {cnText(state)}
+        {state.cn !== undefined && <LevelBars level={cnLevel(state.cn)} />}
+        C/N {cnText(state)}
       </span>
     ) : (
-      <span className="text-muted-foreground">C/N —</span>
-    )
-  ) : (
-    <span className="inline-flex items-center gap-2">
       <SignalBars signal={state.signal} />
-      {percent(state.signal.errors, state.signal.packets)}
+    )}
+    <span className={state.signal.errors > 0 ? 'text-destructive' : undefined}>
+      {t('antenna.errors')} {percent(state.signal.errors, state.signal.packets)}
     </span>
+  </span>
+);
+
+/** C/N の欄。読めていればアンテナと値、まだなら測定中、読めなければその理由 */
+const CNBlock = ({ state }: { state: AntennaState }) =>
+  state.cn !== undefined ? (
+    <Big label={cnLevel(state.cn).label} bars={<LevelBars level={cnLevel(state.cn)} />}>
+      {cnText(state)}
+    </Big>
+  ) : (
+    <p className="muted m-0 self-center">
+      {state.cnStatus === 'pending' ? t('antenna.measuring') : t('antenna.cn.unavailable')}
+    </p>
   );
 
-/** 選んだチャンネルの受信状況。選んだ指標を大きく出し、ほかの値を下に添える */
+/** 大きく出す値。アンテナがあれば左に添える */
+const Big = ({
+  label,
+  bars,
+  children,
+}: {
+  label: string;
+  bars?: ReactNode;
+  children: ReactNode;
+}) => (
+  <div className="flex flex-col gap-1">
+    <div className="flex items-end gap-3">
+      {bars && <span className="inline-flex scale-150 origin-bottom-left">{bars}</span>}
+      <span className={cn('text-3xl font-bold tabular-nums', bars !== undefined && 'ml-3')}>
+        {children}
+      </span>
+    </div>
+    <span className="text-sm text-muted-foreground">{label}</span>
+  </div>
+);
+
+/** 選んだチャンネルの受信状況。C/N とエラーを並べて大きく出し、ほかの値を下に添える */
 const Detail = ({
   name,
-  metric,
   state,
   error,
   onStop,
 }: {
   name: string;
-  metric: Metric;
   state: AntennaState | undefined;
   error: string | undefined;
   onStop: () => void;
@@ -260,51 +251,25 @@ const Detail = ({
         <p className="muted m-0">{t('antenna.tuning')}</p>
       ) : (
         <>
-          <div className="flex items-end gap-4">
-            {shownMetric(metric, receiving) === 'signal' ? (
-              receiving.cn !== undefined ? (
-                <>
-                  <span className="inline-flex scale-150 origin-bottom-left">
-                    <LevelBars level={cnLevel(receiving.cn)} />
-                  </span>
-                  <span className="ml-4 text-3xl font-bold tabular-nums">{cnText(receiving)}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {cnLevel(receiving.cn).label}
-                  </span>
-                </>
-              ) : receiving.cnStatus === 'pending' ? (
-                <p className="muted m-0">{t('antenna.measuring')}</p>
-              ) : (
-                <p className="muted m-0">{cnUnavailableText(receiving)}</p>
-              )
-            ) : (
-              <>
-                <span className="inline-flex scale-150 origin-bottom-left">
-                  <SignalBars signal={receiving.signal} />
-                </span>
-                <span
-                  className={cn(
-                    'ml-4 text-3xl font-bold tabular-nums',
-                    receiving.signal.errors > 0 && 'text-destructive',
-                  )}
-                >
-                  {percent(receiving.signal.errors, receiving.signal.packets)}
-                </span>
-                <span className="text-sm text-muted-foreground">{t('antenna.errors.window')}</span>
-              </>
-            )}
+          <div className="flex flex-wrap gap-x-10 gap-y-4">
+            {hasCN(receiving) && <CNBlock state={receiving} />}
+            <Big
+              label={t('antenna.errors.window')}
+              // C/N がなければ、アンテナはエラーから決める
+              bars={hasCN(receiving) ? undefined : <SignalBars signal={receiving.signal} />}
+            >
+              <span className={receiving.signal.errors > 0 ? 'text-destructive' : undefined}>
+                {percent(receiving.signal.errors, receiving.signal.packets)}
+              </span>
+            </Big>
           </div>
           <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-            <Stat label={t('antenna.stat.cn')}>{cnText(receiving)}</Stat>
-            <Stat label={t('antenna.stat.errors')}>
-              {percent(receiving.signal.errors, receiving.signal.packets)}
-            </Stat>
+            <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
             <Stat label={t('antenna.stat.totalErrors')}>
               {percent(receiving.total.errors, receiving.total.packets)}
             </Stat>
-            <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
           </dl>
-          {metric === 'signal' && receiving.cnStatus === 'off' && (
+          {!hasCN(receiving) && (
             <p className="m-0 text-xs text-muted-foreground">{t('antenna.cn.off')}</p>
           )}
           <p className="m-0 text-xs text-muted-foreground">
