@@ -27,3 +27,16 @@ func TestParseTuners(t *testing.T) {
 		t.Fatalf("受信しているチャンネル: %v", got.Channels)
 	}
 }
+
+func TestParseServiceUsage(t *testing.T) {
+	body := `[{"name":"GV-M2TV","users":[
+		{"url":"/api/services/1/stream?decode=1","streamInfo":{"0":{"packet":5,"drop":9}}},
+		{"url":"/api/services/1/stream?decode=0","streamInfo":{"0":{"packet":5,"drop":1},"273":{"packet":100,"drop":3}}}
+	]}]`
+	if u, ok := parseServiceUsage(strings.NewReader(body), "/api/services/1/stream?decode=0"); !ok || u.Drops != 4 || u.Tuner != "GV-M2TV" {
+		t.Fatalf("測っているストリームの drop の合計は 4、チューナーは GV-M2TV: %+v %v", u, ok)
+	}
+	if _, ok := parseServiceUsage(strings.NewReader(body), "/api/services/2/stream?decode=0"); ok {
+		t.Fatal("ないストリーム")
+	}
+}
