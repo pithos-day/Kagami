@@ -32,6 +32,8 @@ type Config struct {
 	TimeshiftMaxBytes int64
 	// ライブの見た区間を残す長さ
 	TimeshiftKeep time.Duration
+	// ライブで受け取った元の TS を残す合計の上限（バイト）。0 なら残さない
+	RawTSMaxBytes int64
 	// ライブを見ていた人がいなくなってから受信を続ける長さ
 	LiveLinger time.Duration
 	// 録画を保存用の mp4 にエンコードする作業場所。数 GB 使うので、永続化したディスクに置く
@@ -65,6 +67,11 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("TIMESHIFT_KEEP_HOURS は 0 より大きい数: %q", os.Getenv("TIMESHIFT_KEEP_HOURS"))
 	}
 	c.TimeshiftKeep = time.Duration(hours * float64(time.Hour))
+	rawGB, err := strconv.ParseFloat(env("TIMESHIFT_RAW_MAX_GB", "60"), 64)
+	if err != nil || rawGB < 0 {
+		return c, fmt.Errorf("TIMESHIFT_RAW_MAX_GB は 0 以上の数: %q", os.Getenv("TIMESHIFT_RAW_MAX_GB"))
+	}
+	c.RawTSMaxBytes = int64(rawGB * 1e9)
 	linger, err := strconv.ParseFloat(env("LIVE_LINGER_MINUTES", "3"), 64)
 	if err != nil || linger < 0 {
 		return c, fmt.Errorf("LIVE_LINGER_MINUTES は 0 以上の数: %q", os.Getenv("LIVE_LINGER_MINUTES"))

@@ -18,6 +18,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
@@ -56,6 +57,15 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	rt.Timeshift = ts
+	// 番組の途中から録画が始まったとき、その前を視聴した分を録画の前につなげるため、受け取った TS をそのまま残す
+	var raw *rawts.Store
+	if cfg.RawTSMaxBytes > 0 {
+		raw, err = rawts.New(filepath.Join(cfg.WorkDir, "raw"), cfg.RawTSMaxBytes, cfg.TimeshiftKeep, logger)
+		if err != nil {
+			return err
+		}
+		rt.RawTS = raw
+	}
 	sessions := session.NewManager(func(src media.Source, q media.Quality, dir string) session.Pipeline {
 		return rt.Start(src, q, dir)
 	}, cfg.WorkDir, cfg.SessionTimeout, logger)
@@ -72,6 +82,9 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go ts.Run(ctx)
+	if raw != nil {
+		go raw.Run(ctx.Done())
+	}
 
 	go func() {
 		t := time.NewTicker(5 * time.Second)
@@ -99,7 +112,9 @@ func run(logger *slog.Logger) error {
 	}
 	defer archives.Close()
 	// 番組の途中から始まった録画は、その前を視聴した分を保存用の mp4 の先頭に足す
-	archives.SetPrefixes(ts)
+	if raw != nil {
+		archives.SetPrefixes(raw)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/archive/", archives.Handler())
 	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする

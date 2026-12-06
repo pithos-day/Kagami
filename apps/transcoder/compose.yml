@@ -11,6 +11,8 @@ services:
       # 巻き戻せる長さと、残す合計の上限（既定の 1080p で 1 チャンネル 3 時間あたり約 8.3GB）
       TIMESHIFT_KEEP_HOURS: ${TIMESHIFT_KEEP_HOURS:-3}
       TIMESHIFT_MAX_GB: ${TIMESHIFT_MAX_GB:-60}
+      # 途中から始まった録画の前につなげるために残す、受信したままの TS の上限（GB）。0 なら残さない
+      TIMESHIFT_RAW_MAX_GB: ${TIMESHIFT_RAW_MAX_GB:-60}
       # 見ていた人がいなくなってから受信を続ける長さ（分）
       LIVE_LINGER_MINUTES: ${LIVE_LINGER_MINUTES:-3}
       MIRAKURUN_URL: ${MIRAKURUN_URL:?MIRAKURUN_URL を .env に設定してください}

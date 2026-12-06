@@ -1,0 +1,189 @@
+package rawts
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+)
+
+// packet は pid と番号を持つ TS パケットを作る（中身で区別できるようにする）
+func packet(pid int, n int) []byte {
+	p := make([]byte, packetSize)
+	p[0] = syncByte
+	p[1] = byte(pid >> 8 & 0x1f)
+	p[2] = byte(pid)
+	p[3] = byte(n)
+	p[4] = byte(n >> 8)
+	p[5] = byte(n >> 16)
+	return p
+}
+
+// stream は映像（0x100）3 個ごとに音声（0x110）1 個が混ざる TS。from 番目のパケットから count 個
+func stream(from, count int) [][]byte {
+	var out [][]byte
+	for i := from; i < from+count; i++ {
+		if i%4 == 3 {
+			out = append(out, packet(0x110, i))
+		} else {
+			out = append(out, packet(0x100, i))
+		}
+	}
+	return out
+}
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func newStore(t *testing.T, maxBytes int64, keep time.Duration) (*Store, *clock) {
+	t.Helper()
+	st, err := New(t.TempDir()+"/raw", maxBytes, keep, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &clock{t: time.Date(2026, 12, 6, 12, 0, 0, 0, time.Local)}
+	st.now = c.now
+	return st, c
+}
+
+// feed は packets を 1 秒あたり perSecond 個の速さで書く。書き込みの区切りはパケットの境目とずらす
+func feed(t *testing.T, w io.Writer, c *clock, packets [][]byte, perSecond int) {
+	t.Helper()
+	var all []byte
+	for _, p := range packets {
+		all = append(all, p...)
+	}
+	step := packetSize*perSecond/10 + 7 // 0.1 秒ぶんより少し多く
+	for len(all) > 0 {
+		n := min(step, len(all))
+		if _, err := w.Write(all[:n]); err != nil {
+			t.Fatal(err)
+		}
+		all = all[n:]
+		c.t = c.t.Add(100 * time.Millisecond)
+	}
+}
+
+func TestWritePrefixCutsBeforeRecordingHead(t *testing.T) {
+	st, c := newStore(t, 0, time.Hour)
+	start := c.t
+	w, ok := st.Writer(1)
+	if !ok {
+		t.Fatal("書き始められません")
+	}
+	// 先頭に半端なバイトがあっても、同期バイトから書く
+	if _, err := w.Write([]byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	feed(t, w, c, stream(0, 4000), 100) // 40 秒
+	w.Close()
+
+	// 録画は 2000 番目のパケット（20 秒ごろ）から。予約の録画は PSI を先に出すので、先頭には視聴にない PSI を入れる
+	head := append([][]byte{packet(0x24, 99999), packet(0x1f0, 99998)}, stream(2000, 1000)...)
+	var buf bytes.Buffer
+	pre, err := st.WritePrefix(1, start, start.Add(25*time.Second), head, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []byte
+	for _, p := range stream(0, 2000) {
+		want = append(want, p...)
+	}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("切り出した TS が違います: %d バイト, 期待 %d バイト", buf.Len(), len(want))
+	}
+	if pre.Bytes != int64(len(want)) {
+		t.Errorf("Bytes = %d", pre.Bytes)
+	}
+	if d := pre.Duration; d < 19*time.Second || d > 21*time.Second {
+		t.Errorf("Duration = %v", d)
+	}
+}
+
+func TestWritePrefixStartsFromProgramStart(t *testing.T) {
+	st, c := newStore(t, 0, time.Hour)
+	start := c.t
+	w, _ := st.Writer(1)
+	feed(t, w, c, stream(0, 4000), 100)
+	w.Close()
+
+	var buf bytes.Buffer
+	// 番組は 12 秒から。チャンクの単位（5 秒）なので 10 秒のチャンクから
+	pre, err := st.WritePrefix(1, start.Add(12*time.Second), start.Add(30*time.Second), stream(3000, 500), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := buf.Bytes()
+	if len(got)%packetSize != 0 || !bytes.Equal(got[len(got)-packetSize:], packet(0x110, 2999)) {
+		t.Fatalf("録画の先頭の直前で切れていません")
+	}
+	first := got[:packetSize]
+	if n := int(first[3]) | int(first[4])<<8; n < 900 || n > 1100 {
+		t.Errorf("先頭のパケットが %d 番目（10 秒ごろのはず）", n)
+	}
+	if !pre.Start.Equal(start.Add(10*time.Second)) && pre.Start.Sub(start) > 11*time.Second {
+		t.Errorf("Start = %v", pre.Start.Sub(start))
+	}
+}
+
+func TestWritePrefixNoOverlap(t *testing.T) {
+	st, c := newStore(t, 0, time.Hour)
+	start := c.t
+	w, _ := st.Writer(1)
+	feed(t, w, c, stream(0, 1000), 100)
+	w.Close()
+	// 受信が録画の前に途切れていた
+	_, err := st.WritePrefix(1, start, start.Add(15*time.Second), stream(5000, 500), io.Discard)
+	if !errors.Is(err, ErrNoOverlap) {
+		t.Fatalf("err = %v", err)
+	}
+	// 残していないチャンネル
+	_, err = st.WritePrefix(2, start, start, stream(0, 500), io.Discard)
+	if !errors.Is(err, ErrNoOverlap) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestWriterOnePerChannel(t *testing.T) {
+	st, _ := newStore(t, 0, time.Hour)
+	w, ok := st.Writer(1)
+	if !ok {
+		t.Fatal("書き始められません")
+	}
+	if _, ok := st.Writer(1); ok {
+		t.Fatal("同じチャンネルを 2 つ書いています")
+	}
+	if _, ok := st.Writer(2); !ok {
+		t.Fatal("別のチャンネルを書けません")
+	}
+	w.Close()
+	if _, ok := st.Writer(1); !ok {
+		t.Fatal("閉じた後に書き始められません")
+	}
+}
+
+func TestPrune(t *testing.T) {
+	st, c := newStore(t, 0, 20*time.Second)
+	w, _ := st.Writer(1)
+	feed(t, w, c, stream(0, 4000), 100) // 40 秒
+	w.Close()
+	st.Prune()
+	ch := st.channel(1, false)
+	if got := ch.chunks[0].start; got.Before(c.t.Add(-25 * time.Second)) {
+		t.Errorf("古いチャンクが残っています: %v", c.t.Sub(got))
+	}
+
+	// 合計の上限
+	st.maxBytes = 1000 * packetSize
+	st.Prune()
+	var total int64
+	for _, k := range ch.chunks {
+		total += k.size
+	}
+	if total > st.maxBytes || len(ch.chunks) == 0 {
+		t.Errorf("合計 %d バイト（上限 %d）、チャンク %d", total, st.maxBytes, len(ch.chunks))
+	}
+}

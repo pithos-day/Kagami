@@ -226,39 +226,3 @@ func TestIngestKeepsBroadcastOrder(t *testing.T) {
 		}
 	}
 }
-
-func TestRunBeforeFindsContiguousRangeEndingAtRecordingStart(t *testing.T) {
-	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.FixedZone("JST", 9*3600))
-	st := newStore(t)
-	st.now = func() time.Time { return base.Add(10 * time.Minute) }
-
-	// 8:00:00 から 3 本見て、間を空けて 8:05:00 から 5 本（8:05:00〜8:05:10）見た
-	first := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base}
-	first.write(3)
-	ingest(t, st, first.dir, 3)
-	second := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base.Add(5 * time.Minute)}
-	second.write(5)
-	ingest(t, st, second.dir, 8)
-	keys := []string{"live:1:1080p:main", "live:1:720p:main"}
-
-	// 番組が 8:05:02 に始まり、録画が 8:05:09 から: 番組の開始より前のセグメントは含めない
-	r, ok := st.RunBefore(keys, base.Add(5*time.Minute+2*time.Second), base.Add(5*time.Minute+9*time.Second), 5*time.Second)
-	if !ok || !r.Start.Equal(base.Add(5*time.Minute+2*time.Second)) || !r.End.Equal(base.Add(5*time.Minute+10*time.Second)) {
-		t.Fatalf("8:05:02〜8:05:10 のはず: %v %v〜%v", ok, r.Start, r.End)
-	}
-	var b strings.Builder
-	if n, err := r.WriteTo(&b); err != nil || n != 4*100 {
-		t.Fatalf("4 本をつなげて書く: %d %v", n, err)
-	}
-
-	// 番組の開始が前の視聴より前でも、切れ目より前はつながっていないので含めない
-	r, ok = st.RunBefore(keys, base, base.Add(5*time.Minute+10*time.Second), 5*time.Second)
-	if !ok || !r.Start.Equal(base.Add(5*time.Minute)) {
-		t.Fatalf("切れ目のあとから: %v %v", ok, r.Start)
-	}
-
-	// 録画の開始の直前まで見ていなければ使わない
-	if _, ok := st.RunBefore(keys, base, base.Add(6*time.Minute), 5*time.Second); ok {
-		t.Fatal("録画の開始と離れた区間は使わない")
-	}
-}

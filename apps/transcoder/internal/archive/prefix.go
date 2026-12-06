@@ -2,63 +2,48 @@ package archive
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 )
 
-// 番組の途中で予約して録画が始まったとき、その番組を視聴していて巻き戻し用のセグメント（タイムシフト）が残っていれば、
-// 録画の前の部分としてそれを保存用の mp4 の先頭につなげる。EPGStation の TS には手を付けない
+// 番組の途中で予約して録画が始まったとき、その番組を視聴していて受信した TS（rawts）が残っていれば、
+// 録画の前の部分としてそれを録画の TS の前につなげ、1 本の TS として保存用の mp4 にエンコードする。
+// 録画と同じ放送をそのまま受信したものなので、映像・音声・副音声・字幕とも録画と同じ条件になる。EPGStation の TS には手を付けない
 const (
 	// 番組の開始からこれ以上遅れて始まった録画だけ、前を足す（普通の録画も数秒は遅れて始まる）
 	prefixLateStart = 30 * time.Second
-	// 巻き戻し用のセグメントの終わりが、録画の開始とこれ以上離れていたら使わない（間が抜けるため）
-	prefixMaxGap = 15 * time.Second
 	// これより短ければ足さない
 	prefixMinLength = 5 * time.Second
 	prefixFile      = "prefix.ts"
+	// 録画の先頭から読むパケットの数（映像の並びを比べる目印）
+	headPackets = 3000
 )
 
-// Prefixes は視聴したときの巻き戻し用のセグメント（timeshift.Store）
+// Prefixes は視聴したときに受信した TS（rawts.Store）
 type Prefixes interface {
-	RunBefore(keys []string, from, to time.Time, maxGap time.Duration) (timeshift.Run, bool)
+	WritePrefix(channelID int64, from, near time.Time, head [][]byte, w io.Writer) (rawts.Prefix, error)
 }
 
-// SetPrefixes は、途中から始まった録画の前に、視聴したときの巻き戻し用のセグメントを足せるようにする
+// SetPrefixes は、途中から始まった録画の前に、視聴したときに受信した TS を足せるようにする
 func (m *Manager) SetPrefixes(p Prefixes) { m.prefixes = p }
 
-// prefix は mp4 の先頭につなげる TS。path が空なら足さない
+// prefix は録画の前につなげる TS。path が空なら足さない
 type prefix struct {
 	path string
-	// 足す長さ（秒）。字幕の時刻もこれだけずらす
+	// 足す長さ（秒、見積もり）。mp4 の長さを確かめるときに足す
 	duration float64
-	// 録画の映像の大きさと画素の縦横比。足す部分をこれに合わせてからつなげる
-	width, height int
-	sar           string
 }
 
 func (p prefix) ok() bool { return p.path != "" }
 
-// liveKeys はチャンネルの巻き戻し用のセグメントのキー（画質ごと。主音声だけ）
-func liveKeys(channelID int64) []string {
-	keys := make([]string, 0, len(media.Qualities))
-	for _, q := range media.Qualities {
-		key, _ := media.Source{Kind: media.Live, ChannelID: channelID}.ShareKey(q.Name)
-		keys = append(keys, key)
-	}
-	return keys
-}
-
-// preparePrefix は録画中のファイルが番組の途中から始まっていれば、その前に視聴した分を dir に書き出す。
-// 足せないとき（視聴していない、間が空いている、調べられない）は空を返し、いつもどおり録画だけをエンコードする
+// preparePrefix は録画中のファイルが番組の途中から始まっていれば、番組の開始から録画の先頭の直前までに受信した TS を dir に書き出す。
+// 足せないとき（視聴していない、録画の開始まで受信が続いていない、調べられない）は空を返し、いつもどおり録画だけをエンコードする
 func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir string) prefix {
 	if m.prefixes == nil || !req.Follow || req.ChannelID <= 0 || req.ProgramStartAt <= 0 {
 		return prefix{}
@@ -69,107 +54,84 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 		log.Info("録画の長さが分からないので、前の部分は足しません", "err", err)
 		return prefix{}
 	}
-	// 録画ファイルの先頭の放送時刻は、いまの長さから見積もる（1〜2 秒ずれることがある）
+	// 録画ファイルの先頭の放送時刻は、いまの長さから見積もる（探す範囲を決めるだけなので数秒ずれてよい）
 	fileStart := m.now().Add(-time.Duration(duration * float64(time.Second)))
 	programStart := time.UnixMilli(req.ProgramStartAt)
 	if fileStart.Sub(programStart) < prefixLateStart {
 		return prefix{}
 	}
-	run, ok := m.prefixes.RunBefore(liveKeys(req.ChannelID), programStart, fileStart, prefixMaxGap)
-	if !ok {
-		log.Info("番組の途中から録画が始まりましたが、その前を視聴した分は残っていません", "fileStart", fileStart)
-		return prefix{}
-	}
-	end := run.End
-	if fileStart.Before(end) {
-		end = fileStart
-	}
-	length := end.Sub(run.Start)
-	if length < prefixMinLength {
-		log.Info("視聴した分が短いので、前の部分は足しません", "seconds", length.Seconds())
-		return prefix{}
-	}
-	width, height, sar, err := m.probeVideo(ctx, videoURL)
+	head, err := readHead(ctx, videoURL)
 	if err != nil {
-		log.Warn("録画の映像を調べられないので、前の部分は足しません", "err", err)
+		log.Info("録画の先頭を読めないので、前の部分は足しません", "err", err)
 		return prefix{}
 	}
 	path := filepath.Join(dir, prefixFile)
-	if err := writeRun(run, path); err != nil {
-		_ = os.Remove(path)
+	f, err := os.Create(path)
+	if err != nil {
 		log.Warn("視聴した分を書き出せないので、前の部分は足しません", "err", err)
 		return prefix{}
 	}
-	log.Info("番組の途中から始まった録画の前に、視聴した分を足します", "from", run.Start, "seconds", length.Seconds())
-	return prefix{path: path, duration: length.Seconds(), width: width, height: height, sar: sar}
-}
-
-func writeRun(run timeshift.Run, path string) error {
-	f, err := os.Create(path)
+	pre, err := m.prefixes.WritePrefix(req.ChannelID, programStart, fileStart, head, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
-		return err
+		_ = os.Remove(path)
+		log.Info("番組の途中から録画が始まりましたが、その前を視聴した分は足せません", "fileStart", fileStart, "err", err)
+		return prefix{}
 	}
-	if _, err := run.WriteTo(f); err != nil {
-		f.Close()
-		return err
+	if pre.Duration < prefixMinLength {
+		_ = os.Remove(path)
+		log.Info("視聴した分が短いので、前の部分は足しません", "seconds", pre.Duration.Seconds())
+		return prefix{}
 	}
-	return f.Close()
+	log.Info("番組の途中から始まった録画の前に、視聴した分を足します", "from", pre.Start, "seconds", pre.Duration.Seconds(), "bytes", pre.Bytes)
+	return prefix{path: path, duration: pre.Duration.Seconds()}
 }
 
-// probeVideo は録画の最初の映像の大きさと画素の縦横比（4:3 など）を調べる
-func (m *Manager) probeVideo(ctx context.Context, url string) (int, int, string, error) {
+// readHead は録画の TS の先頭のパケットを読む
+func readHead(ctx context.Context, videoURL string) ([][]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, m.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "stream=width,height,sample_aspect_ratio", "-of", "json", url).Output()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, videoURL, nil)
 	if err != nil {
-		return 0, 0, "", err
+		return nil, err
 	}
-	return parseVideoProbe(out)
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", (headPackets+1)*188))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
+		return nil, fmt.Errorf("録画を読めません（%d）", res.StatusCode)
+	}
+	return rawts.HeadPackets(io.LimitReader(res.Body, (headPackets+1)*188), headPackets)
 }
 
-func parseVideoProbe(b []byte) (int, int, string, error) {
-	var body struct {
-		Streams []struct {
-			Width  int    `json:"width"`
-			Height int    `json:"height"`
-			SAR    string `json:"sample_aspect_ratio"`
-		} `json:"streams"`
+// withPrefix は録画の入力の前に、足す TS をつなげる。2 つで 1 本の TS になる
+func (p prefix) withPrefix(input io.ReadCloser) (io.ReadCloser, error) {
+	if !p.ok() {
+		return input, nil
 	}
-	if err := json.Unmarshal(b, &body); err != nil {
-		return 0, 0, "", err
+	f, err := os.Open(p.path)
+	if err != nil {
+		return nil, err
 	}
-	if len(body.Streams) == 0 || body.Streams[0].Width <= 0 || body.Streams[0].Height <= 0 {
-		return 0, 0, "", fmt.Errorf("映像がありません")
-	}
-	s := body.Streams[0]
-	// 4:3 は setsar の 4/3 にする。分からなければ正方形の画素とみなす
-	sar := "1"
-	if n, d, ok := strings.Cut(s.SAR, ":"); ok {
-		if a, err := strconv.Atoi(n); err == nil && a > 0 {
-			if b, err := strconv.Atoi(d); err == nil && b > 0 {
-				sar = n + "/" + d
-			}
+	return prefixedInput{Reader: io.MultiReader(f, input), closers: []io.Closer{f, input}}, nil
+}
+
+type prefixedInput struct {
+	io.Reader
+	closers []io.Closer
+}
+
+func (p prefixedInput) Close() error {
+	var first error
+	for _, c := range p.closers {
+		if err := c.Close(); err != nil && first == nil {
+			first = err
 		}
 	}
-	return s.Width, s.Height, sar, nil
-}
-
-// prefixInput は足す TS を、足す長さで切って読む入力（最初の入力 0 になる）
-func (p prefix) input() []string {
-	return []string{"-f", "mpegts", "-t", strconv.FormatFloat(p.duration, 'f', 3, 64), "-i", p.path}
-}
-
-const stereo48k = "aformat=sample_rates=48000:channel_layouts=stereo"
-
-// videoFilter は足す部分（入力 0）を録画の大きさに合わせ、録画（入力 1、インターレース解除）の前につなげる
-func (p prefix) videoFilter() string {
-	return fmt.Sprintf("[0:v:0]scale=%d:%d,setsar=%s[pv];[1:v:0]yadif[mv];"+
-		"[0:a:0]%s[pa];[1:a:0]%s[ma];[pv][pa][mv][ma]concat=n=2:v=1:a=1[v][a]",
-		p.width, p.height, p.sar, stereo48k, stereo48k)
-}
-
-// subAudioFilter は副音声の前に、足す部分の音声（視聴していた音声）をつなげる
-func (p prefix) subAudioFilter() string {
-	return fmt.Sprintf("[0:a:0]%s[pa];[1:a:1]%s[ma];[pa][ma]concat=n=2:v=0:a=1[a]", stereo48k, stereo48k)
+	return first
 }

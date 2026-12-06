@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -373,79 +372,4 @@ func parseTime(s string) time.Time {
 		}
 	}
 	return time.Time{}
-}
-
-// Run は巻き戻し用のセグメントのうち、途切れずにつながった区間
-type Run struct {
-	Start, End time.Time
-	files      []string
-}
-
-// RunBefore は keys のアーカイブから、to の直前（maxGap 以内）まで途切れずにつながっている区間のうち from 以降を探す。
-// いくつかのアーカイブ（画質違いなど）にあれば、いちばん長いものを選ぶ。録画が番組の途中から始まったとき、
-// その前を視聴していた分を録画の前に足すのに使う
-func (st *Store) RunBefore(keys []string, from, to time.Time, maxGap time.Duration) (Run, bool) {
-	var best Run
-	for _, key := range keys {
-		a := st.find(key)
-		if a == nil {
-			continue
-		}
-		if r, ok := a.runBefore(from, to, maxGap); ok && r.End.Sub(r.Start) > best.End.Sub(best.Start) {
-			best = r
-		}
-	}
-	return best, len(best.files) > 0
-}
-
-func (a *archive) runBefore(from, to time.Time, maxGap time.Duration) (Run, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	// to より前に始まる最後のセグメント
-	last := -1
-	for i, s := range a.segs {
-		if !s.start.Before(to) {
-			break
-		}
-		last = i
-	}
-	if last < 0 || to.Sub(a.segs[last].end()) > maxGap {
-		return Run{}, false
-	}
-	// 切れ目（discontinuity）か from に当たるまでさかのぼる
-	first := last
-	for first > 0 && !a.segs[first].discontinuity && !a.segs[first-1].start.Before(from) {
-		first--
-	}
-	// from より前から始まるセグメントは含めない（番組の前の部分を足さないように）
-	if a.segs[first].start.Before(from) {
-		first++
-	}
-	if first > last {
-		return Run{}, false
-	}
-	r := Run{Start: a.segs[first].start, End: a.segs[last].end()}
-	for _, s := range a.segs[first : last+1] {
-		r.files = append(r.files, filepath.Join(a.dir, segmentName(s.seq)))
-	}
-	return r, true
-}
-
-// WriteTo は区間のセグメントをつなげて w に書く。同じ変換が続けて書いた TS なので、つなげれば 1 本の TS になる。
-// 書いている途中で古いセグメントが消されたら失敗する
-func (r Run) WriteTo(w io.Writer) (int64, error) {
-	var total int64
-	for _, name := range r.files {
-		f, err := os.Open(name)
-		if err != nil {
-			return total, err
-		}
-		n, err := io.Copy(w, f)
-		f.Close()
-		total += n
-		if err != nil {
-			return total, err
-		}
-	}
-	return total, nil
 }

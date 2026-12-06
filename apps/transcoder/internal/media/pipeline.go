@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
@@ -38,6 +39,8 @@ type Runtime struct {
 	Logger            *slog.Logger
 	// Timeshift はライブのセグメントを残して巻き戻せるようにする。nil なら残さない
 	Timeshift *timeshift.Store
+	// RawTS はライブで受け取った TS を変換せずに残す（途中から始まった録画の前につなげる）。nil なら残さない
+	RawTS *rawts.Store
 }
 
 // Pipeline は 1 本の ffmpeg による HLS 変換。
@@ -124,6 +127,12 @@ func (rt Runtime) start(src Source, q Quality, dir string, feed *Feed) *Pipeline
 	return p
 }
 
+// teeReadCloser は読んだ分を別の書き先にも書き、Close は元の body を閉じる
+type teeReadCloser struct {
+	io.Reader
+	io.Closer
+}
+
 func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) error {
 	if err := os.MkdirAll(p.dir, 0o755); err != nil {
 		return fmt.Errorf("出力先を作れません: %w", err)
@@ -148,6 +157,12 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 				return err
 			}
 			body = b
+			if rt.RawTS != nil {
+				if w, ok := rt.RawTS.Writer(src.ChannelID); ok {
+					defer w.Close()
+					body = teeReadCloser{Reader: io.TeeReader(b, w), Closer: b}
+				}
+			}
 		case Recorded:
 			b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
 			if err != nil {
