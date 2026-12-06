@@ -58,7 +58,30 @@ export const wallTimeAt = (fragments: readonly Timed[], time: number): number | 
 };
 
 /** ライブの最新からこれ以内なら「ライブ」とみなす */
-export const LIVE_EDGE_MS = 15_000;
+const LIVE_EDGE_MS = 15_000;
+
+/** ライブの先頭（liveSyncPosition、なければ seekable の終わり）からこの秒数以内なら「ライブ」とみなす */
+const LIVE_SYNC_SLACK_SEC = 3;
+
+/**
+ * ライブを再生しているとき、いまの再生位置が「ライブ」か。
+ * 放送時刻 wall が最新から LIVE_EDGE_MS 以内か、再生位置 currentTime がライブの先頭 edge の近くならライブ。
+ * 放送時刻が分からないときもライブとみなす
+ */
+export const isAtLiveEdge = ({
+  wall,
+  now,
+  currentTime,
+  edge,
+}: {
+  wall: number | undefined;
+  now: number;
+  currentTime: number;
+  edge: number;
+}) => wall === undefined || now - wall < LIVE_EDGE_MS || currentTime >= edge - LIVE_SYNC_SLACK_SEC;
+
+/** 変換済みの範囲（seekable の終わり）からこの秒数より先は、変換済みとみなさずに変換し直す */
+export const TRANSCODED_END_MARGIN_SEC = 1;
 
 /**
  * ライブ視聴中に、録画中のファイルから再生できるようにするための情報。
@@ -109,7 +132,8 @@ export const resolveLiveSeek = ({
     if (now - wall < LIVE_EDGE_MS) return { kind: 'live' };
     const position = Math.max(0, (wall - recording.from) / 1000);
     const local = position - recording.offset;
-    if (local >= 0 && local <= seekableEnd - 1) return { kind: 'media', time: local };
+    if (local >= 0 && local <= seekableEnd - TRANSCODED_END_MARGIN_SEC)
+      return { kind: 'media', time: local };
     return { kind: 'recording', position };
   }
   const covering = fragments.find((f) => f.at <= wall && wall < f.at + f.duration * 1000);

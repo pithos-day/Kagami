@@ -40,8 +40,8 @@ import {
   availableRanges,
   chaseWallTime,
   formatProgramTime,
+  isAtLiveEdge,
   isPlayingRecording,
-  LIVE_EDGE_MS,
   type LiveProgram,
   type LiveRecording,
   type LiveSeek,
@@ -52,6 +52,7 @@ import {
   resolveLiveSeek,
   resolveLiveSeekBy,
   type Timed,
+  TRANSCODED_END_MARGIN_SEC,
   wallTimeAt,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
@@ -573,7 +574,8 @@ const seekRecorded = (
 ) => {
   const target = Math.max(0, Math.min(timeline.duration, position));
   const local = target - timeline.offset;
-  if (local >= 0 && local <= seekableEnd(video) - 1) video.currentTime = local;
+  if (local >= 0 && local <= seekableEnd(video) - TRANSCODED_END_MARGIN_SEC)
+    video.currentTime = local;
   else timeline.onSeek(target);
 };
 
@@ -849,8 +851,7 @@ const TimeLabel = ({
     // 録画から再生しているときは、ライブに戻れるようにいつも押せるようにする
     const onLive = isPlayingRecording(timeline.recording) ? timeline.recording.onLive : undefined;
     const atEdge =
-      !onLive &&
-      (at === undefined || Date.now() - at < LIVE_EDGE_MS || video.currentTime >= edge - 3);
+      !onLive && isAtLiveEdge({ wall: at, now: Date.now(), currentTime: video.currentTime, edge });
     return (
       <div className="ml-1 flex items-center gap-2 text-sm">
         <button

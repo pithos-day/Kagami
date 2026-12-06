@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   availableRanges,
   formatProgramTime,
+  isAtLiveEdge,
   isPlayingRecording,
   liveBarRange,
   liveTimeLabel,
@@ -224,6 +225,25 @@ describe('resolveLiveSeekBy', () => {
     expect(
       resolveLiveSeekBy({ ...base, wall: now - 5000, seconds: 60, recording: { from, offset: 0 } }),
     ).toEqual({ kind: 'live' });
+  });
+});
+
+describe('isAtLiveEdge', () => {
+  const now = T + 310_000;
+  const behind = { wall: now - 60_000, now, currentTime: 10, edge: 30 };
+
+  it('最新から 15 秒以内ならライブ', () => {
+    expect(isAtLiveEdge({ ...behind, wall: now - 14_000 })).toBe(true);
+    expect(isAtLiveEdge(behind)).toBe(false);
+  });
+
+  it('再生位置がライブの先頭から 3 秒以内ならライブ', () => {
+    expect(isAtLiveEdge({ ...behind, currentTime: 27 })).toBe(true);
+    expect(isAtLiveEdge({ ...behind, currentTime: 26.9 })).toBe(false);
+  });
+
+  it('放送時刻が分からなければライブとみなす', () => {
+    expect(isAtLiveEdge({ ...behind, wall: undefined })).toBe(true);
   });
 });
 
