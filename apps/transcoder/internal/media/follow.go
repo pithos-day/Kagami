@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -65,11 +66,16 @@ func (f *followReader) Read(p []byte) (int, error) {
 			if n > 0 {
 				return n, nil
 			}
+			if err == nil {
+				continue
+			}
+			if f.ctx.Err() != nil {
+				return 0, f.ctx.Err()
+			}
+			// 読み手がしばらく読まずに接続が切れたときも、読んだところから Range で読み直す
+			// （保存用の mp4 で、録画の前に視聴した分を先にエンコードしている間など）
 			if !errors.Is(err, io.EOF) {
-				if err == nil {
-					continue
-				}
-				return 0, err
+				slog.Debug("録画中のファイルの読み込みが途切れたので、続きから読み直します", "offset", f.offset, "err", err)
 			}
 			body.Close()
 			f.mu.Lock()

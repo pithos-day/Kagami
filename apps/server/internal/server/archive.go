@@ -60,6 +60,7 @@ type archiveVideoFile struct {
 
 type archiveRecorded struct {
 	ID                 int64              `json:"id"`
+	ChannelID          int64              `json:"channelId"`
 	StartAt            int64              `json:"startAt"`
 	IsRecording        bool               `json:"isRecording"`
 	IsEncoding         bool               `json:"isEncoding"`
@@ -190,6 +191,11 @@ func (srv *Server) requestArchive(ctx context.Context, rec archiveRecorded, ts a
 		// 番組情報の音声が二か国語（1/0+1/0）
 		"dualMono": rec.AudioComponentType == 2,
 		"follow":   follow,
+	}
+	// 番組の途中から始まった録画なら、transcoder がその前を視聴した分を足せるように、チャンネルと番組の開始を渡す
+	if follow {
+		body["channelId"] = rec.ChannelID
+		body["programStartAt"] = rec.StartAt
 	}
 	if err := srv.transcoderDo(ctx, http.MethodPost, "/archive/jobs", body, nil); err != nil {
 		return fmt.Errorf("エンコードを始められません: %w", err)

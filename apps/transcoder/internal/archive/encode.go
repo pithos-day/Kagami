@@ -40,6 +40,8 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 		return result{}, err
 	}
 	videoURL := m.epgStationURL + "/api/videos/" + strconv.FormatInt(req.VideoFileID, 10)
+	// 番組の途中から始まった録画なら、その前を視聴した分を先頭につなげる
+	pre := m.preparePrefix(ctx, req, videoURL, dir)
 	input, size, tsDuration, err := m.openInput(ctx, req, videoURL)
 	if err != nil {
 		return result{}, err
@@ -65,8 +67,8 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	if err != nil {
 		return result{}, err
 	}
-	mainCmd, mainErr := m.ffmpeg(runCtx, mainArgs(dir))
-	subCmd, subErr := m.ffmpeg(runCtx, subArgs(dir))
+	mainCmd, mainErr := m.ffmpeg(runCtx, mainArgs(dir, pre))
+	subCmd, subErr := m.ffmpeg(runCtx, subArgs(dir, pre))
 	mainIn, err := mainCmd.StdinPipe()
 	if err != nil {
 		return result{}, err
@@ -135,6 +137,11 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	if !probe.video || !probe.audio {
 		return result{}, permanentError{"mp4 に映像か音声がありません"}
 	}
+	if pre.ok() {
+		// 前に足した分だけ TS より長い
+		_ = os.Remove(pre.path)
+		tsDuration += pre.duration
+	}
 	if !closeDuration(probe.duration, tsDuration) {
 		return result{}, permanentError{fmt.Sprintf("mp4 の長さ（%.0f 秒）が TS（%.0f 秒）と合いません", probe.duration, tsDuration)}
 	}
@@ -154,7 +161,7 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 		return result{}, err
 	}
 
-	captions, err := convertCaptions(dir)
+	captions, err := convertCaptions(dir, pre.duration)
 	if err != nil {
 		return result{}, err
 	}
@@ -203,42 +210,65 @@ func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailBu
 
 // mainArgs は映像と主音声の mp4、字幕のデータの TS を書き出す。
 // 2 つの出力は同じ時間軸になるので、字幕の TS の PTS がそのまま mp4 の再生位置になる
-func mainArgs(dir string) []string {
-	return []string{
-		"-hide_banner", "-loglevel", "error", "-nostdin",
+// （前に足す分があるときは、字幕はその長さだけずれるので convertCaptions で直す）
+func mainArgs(dir string, pre prefix) []string {
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
+	if pre.ok() {
+		args = append(args, pre.input()...)
+	}
+	args = append(args,
 		"-fflags", "+discardcorrupt", "-analyzeduration", "10M", "-probesize", "10M",
 		// 二か国語のときは主音声（左）を使う。デコーダーのオプションなので -i の前に置く
 		"-dual_mono_mode", "main",
 		"-f", "mpegts", "-i", "pipe:0",
-		"-map", "0:v:0", "-map", "0:a:0",
+	)
+	// 録画は入力 0（前に足す分があれば入力 1）
+	in := "0"
+	if pre.ok() {
+		in = "1"
+		args = append(args, "-filter_complex", pre.videoFilter(), "-map", "[v]", "-map", "[a]")
+	} else {
 		// 解像度と画素の縦横比はそのまま（1440x1080 は SAR 4:3 のまま mp4 に入れる）
-		"-vf", "yadif",
+		args = append(args, "-map", "0:v:0", "-map", "0:a:0", "-vf", "yadif")
+	}
+	return append(args,
 		"-c:v", "libx264", "-preset", "medium", "-crf", "23", "-profile:v", "high", "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "192k",
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, videoFile),
-		"-map", "0:d", "-c:d", "copy",
+		"-map", in+":d", "-c:d", "copy",
 		"-muxdelay", "0", "-muxpreload", "0",
 		"-f", "mpegts", filepath.Join(dir, captionsTemp),
-	}
+	)
 }
 
 // subArgs は副音声だけの m4a を書き出す。二か国語のときは副音声（右）を使う。
 // 第 2 音声がない番組では tsreadex が第 1 音声を複製するので、そのときは捨てる
-func subArgs(dir string) []string {
-	return []string{
-		"-hide_banner", "-loglevel", "error", "-nostdin",
+// 前に足す分があるときは、その音声（視聴していた音声）を前につなげて映像と長さをそろえる
+func subArgs(dir string, pre prefix) []string {
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
+	if pre.ok() {
+		args = append(args, pre.input()...)
+	}
+	args = append(args,
 		"-fflags", "+discardcorrupt", "-analyzeduration", "10M", "-probesize", "10M",
 		"-dual_mono_mode", "sub",
 		"-f", "mpegts", "-i", "pipe:0",
-		"-map", "0:a:1",
+	)
+	if pre.ok() {
+		args = append(args, "-filter_complex", pre.subAudioFilter(), "-map", "[a]")
+	} else {
+		args = append(args, "-map", "0:a:1")
+	}
+	return append(args,
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "128k",
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, SubAudioFile),
-	}
+	)
 }
 
-func convertCaptions(dir string) (int, error) {
+// offset は前に足した長さ（秒）。字幕は録画の時間軸のままなので、その分だけ後ろにずらす
+func convertCaptions(dir string, offset float64) (int, error) {
 	src, err := os.Open(filepath.Join(dir, captionsTemp))
 	if err != nil {
 		return 0, err
@@ -247,6 +277,9 @@ func convertCaptions(dir string) (int, error) {
 	captions, err := readCaptions(src)
 	if err != nil {
 		return 0, fmt.Errorf("字幕を読めません: %w", err)
+	}
+	for i := range captions {
+		captions[i].T = math.Round((captions[i].T+offset)*1000) / 1000
 	}
 	dst, err := os.Create(filepath.Join(dir, CaptionsFile))
 	if err != nil {

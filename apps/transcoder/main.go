@@ -98,6 +98,8 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer archives.Close()
+	// 番組の途中から始まった録画は、その前を視聴した分を保存用の mp4 の先頭に足す
+	archives.SetPrefixes(ts)
 	mux := http.NewServeMux()
 	mux.Handle("/archive/", archives.Handler())
 	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする

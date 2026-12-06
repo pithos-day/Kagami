@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // Request は 1 本のエンコードの依頼
@@ -31,6 +32,9 @@ type Request struct {
 	DryRun bool `json:"dryRun"`
 	// Follow は録画中のファイルを、録画が終わるまで追いかけて読む
 	Follow bool `json:"follow"`
+	// 録画のチャンネルと番組の開始時刻（ミリ秒）。番組の途中から録画が始まったとき、その前を視聴した分を足すのに使う
+	ChannelID      int64 `json:"channelId,omitempty"`
+	ProgramStartAt int64 `json:"programStartAt,omitempty"`
 }
 
 // State はジョブの状態
@@ -89,6 +93,9 @@ type Manager struct {
 	epgStationURL string
 	follower      Follower
 	logger        *slog.Logger
+	// prefixes は視聴したときの巻き戻し用のセグメント。nil なら録画の前に足さない
+	prefixes Prefixes
+	now      func() time.Time
 
 	mu   sync.Mutex
 	jobs map[int64]*job
@@ -116,7 +123,7 @@ func New(dir string, tools Tools, epgStationURL string, follower Follower, logge
 			return nil, err
 		}
 	}
-	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, follower: follower, logger: logger, jobs: map[int64]*job{}}, nil
+	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, follower: follower, logger: logger, now: time.Now, jobs: map[int64]*job{}}, nil
 }
 
 // Start はエンコードを始める。同じ録画のジョブが残っていれば（終わっていても）、消すまでは始めない
