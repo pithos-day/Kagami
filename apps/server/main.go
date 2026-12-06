@@ -70,9 +70,10 @@ func run(logger *slog.Logger, dataFile string) error {
 	}
 
 	// アプリ名とアイコン。アイコンはデータのディレクトリからの相対パスでも書ける
+	dataDir := filepath.Dir(dataFile)
 	appIcon := env("APP_ICON", "")
 	if appIcon != "" && !filepath.IsAbs(appIcon) {
-		appIcon = filepath.Join(filepath.Dir(dataFile), appIcon)
+		appIcon = filepath.Join(dataDir, appIcon)
 	}
 	if appIcon != "" {
 		if _, err := os.Stat(appIcon); err != nil {
@@ -96,9 +97,20 @@ func run(logger *slog.Logger, dataFile string) error {
 		return fmt.Errorf("ARCHIVE_TS_RETENTION_HOURS は 0 以上の数: %s", os.Getenv("ARCHIVE_TS_RETENTION_HOURS"))
 	}
 
-	cfg := server.Config{EPGStationURL: epg, TranscoderURL: transcoder, JikkyoURL: jikkyo, AvatarDir: filepath.Join(filepath.Dir(dataFile), "avatars"), CommentsDir: filepath.Join(filepath.Dir(dataFile), "comments"), AppName: env("APP_NAME", ""), AppIcon: appIcon, HideAbout: about == "off", Logger: logger,
-		Archive: archive == "on", ArchiveDir: filepath.Join(filepath.Dir(dataFile), "archive"),
-		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour))}
+	cfg := server.Config{
+		EPGStationURL:      epg,
+		TranscoderURL:      transcoder,
+		JikkyoURL:          jikkyo,
+		AvatarDir:          filepath.Join(dataDir, "avatars"),
+		CommentsDir:        filepath.Join(dataDir, "comments"),
+		AppName:            env("APP_NAME", ""),
+		AppIcon:            appIcon,
+		HideAbout:          about == "off",
+		Archive:            archive == "on",
+		ArchiveDir:         filepath.Join(dataDir, "archive"),
+		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour)),
+		Logger:             logger,
+	}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,
