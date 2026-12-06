@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, RotateCw, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useBroadcasting, useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
 import { useTunerUsage } from '../../api/kagami/tuner.ts';
@@ -327,11 +327,17 @@ const Detail = ({
         </p>
       )}
       {error ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1">
           <p className="error m-0">{error}</p>
           {onRetry && (
-            <button type="button" className="text-sm" onClick={onRetry}>
-              {t('antenna.retry')}
+            <button
+              type="button"
+              className="inline-flex shrink-0 rounded-full border-0 bg-transparent p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label={t('antenna.retry')}
+              title={t('antenna.retry')}
+              onClick={onRetry}
+            >
+              <RotateCw className="size-4" aria-hidden />
             </button>
           )}
         </div>
