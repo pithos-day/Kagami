@@ -187,3 +187,61 @@ func TestPrune(t *testing.T) {
 		t.Errorf("合計 %d バイト（上限 %d）、チャンク %d", total, st.maxBytes, len(ch.chunks))
 	}
 }
+
+func TestWritePrefixFindsHeadAfterChunkIsClosed(t *testing.T) {
+	st, c := newStore(t, 0, time.Hour)
+	start := c.t
+	w, _ := st.Writer(1)
+	feed(t, w, c, stream(0, 1200), 100) // 12 秒。10 秒からのチャンクはまだ書いている途中
+	head := stream(1100, 100)
+	if _, err := st.WritePrefix(1, start, c.t, head, io.Discard); !errors.Is(err, ErrNoOverlap) {
+		t.Fatalf("書いている途中のチャンクは探さない: %v", err)
+	}
+	feed(t, w, c, stream(1200, 400), 100) // 区切られる
+	var buf bytes.Buffer
+	if _, err := st.WritePrefix(1, start, c.t, head, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() != 1100*packetSize {
+		t.Fatalf("%d バイト", buf.Len())
+	}
+	w.Close()
+}
+
+func TestTeeTakesOverAtPacketBoundary(t *testing.T) {
+	st, c := newStore(t, 0, time.Hour)
+	start := c.t
+	first := st.Tee(1)
+	second := st.Tee(1)
+	all := stream(0, 3000)
+	var data []byte
+	for _, p := range all {
+		data = append(data, p...)
+	}
+	// 2 つの変換が同じ TS を受け取る。先の変換は 10 秒で終わる
+	cut := 1000*packetSize + 50
+	step := packetSize*10 + 7
+	for off := 0; off < len(data); off += step {
+		b := data[off:min(off+step, len(data))]
+		if off < cut {
+			first.Write(b)
+		} else if first != nil {
+			first.Close()
+			first = nil
+		}
+		second.Write(b)
+		c.t = c.t.Add(100 * time.Millisecond)
+	}
+	second.Close()
+	if _, ok := st.Writer(1); !ok {
+		t.Fatal("閉じた後に書き始められません")
+	}
+	// 引き継いだ後の TS の中から探せる（パケットの境目がずれていない）
+	var buf bytes.Buffer
+	if _, err := st.WritePrefix(1, start.Add(15*time.Second), start.Add(25*time.Second), stream(2500, 300), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len()%packetSize != 0 || buf.Bytes()[0] != syncByte {
+		t.Fatalf("パケットの境目で始まっていません")
+	}
+}

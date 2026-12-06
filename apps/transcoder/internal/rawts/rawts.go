@@ -99,6 +99,56 @@ func (st *Store) Writer(channelID int64) (io.WriteCloser, bool) {
 	return &writer{st: st, c: c, run: run}, true
 }
 
+// Tee は channelID の TS を受け取るたびに書く書き先。ほかの変換が同じチャンネルを書いていれば書かず、
+// それが終わったら引き継ぐ（画質の切り替えや、先に見ていた人が離れたときも残し続ける）。
+// 渡す TS は先頭がパケットの境目であること（Mirakurun のストリームはそうなっている）
+func (st *Store) Tee(channelID int64) io.WriteCloser {
+	return &tee{st: st, id: channelID}
+}
+
+type tee struct {
+	st      *Store
+	id      int64
+	w       io.WriteCloser
+	total   int64 // これまでに受け取ったバイト数（途中から書くときにパケットの境目を求める）
+	skip    int64 // 書き始めるまでに飛ばすバイト数
+	nextTry time.Time
+}
+
+func (t *tee) Write(p []byte) (int, error) {
+	n := len(p)
+	if t.w == nil {
+		if now := t.st.now(); !now.Before(t.nextTry) {
+			if w, ok := t.st.Writer(t.id); ok {
+				t.w = w
+				t.skip = (packetSize - t.total%packetSize) % packetSize
+			} else {
+				t.nextTry = now.Add(time.Second)
+			}
+		}
+	}
+	t.total += int64(n)
+	if t.w == nil {
+		return n, nil
+	}
+	if t.skip > 0 {
+		k := min(t.skip, int64(len(p)))
+		p = p[k:]
+		t.skip -= k
+	}
+	if len(p) > 0 {
+		_, _ = t.w.Write(p)
+	}
+	return n, nil
+}
+
+func (t *tee) Close() error {
+	if t.w != nil {
+		return t.w.Close()
+	}
+	return nil
+}
+
 // writer はチャンクに分けて書く。チャンクはパケットの境目で切る
 type writer struct {
 	st  *Store

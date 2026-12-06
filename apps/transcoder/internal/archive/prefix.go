@@ -2,6 +2,7 @@ package archive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,7 +72,7 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 		log.Warn("視聴した分を書き出せないので、前の部分は足しません", "err", err)
 		return prefix{}
 	}
-	pre, err := m.prefixes.WritePrefix(req.ChannelID, programStart, fileStart, head, f)
+	pre, err := m.writePrefix(ctx, req.ChannelID, programStart, fileStart, head, f)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -87,6 +88,31 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 	}
 	log.Info("番組の途中から始まった録画の前に、視聴した分を足します", "from", pre.Start, "seconds", pre.Duration.Seconds(), "bytes", pre.Bytes)
 	return prefix{path: path, duration: pre.Duration.Seconds()}
+}
+
+// 受信した TS は数秒ごとのファイルに区切ってから探せるようになるので、録画が始まった直後は見つからないことがある。
+// そのときは区切られるまで待って探し直す
+const prefixRetry = 12 * time.Second
+
+func (m *Manager) writePrefix(ctx context.Context, channelID int64, from, near time.Time, head [][]byte, f *os.File) (rawts.Prefix, error) {
+	deadline := m.now().Add(prefixRetry)
+	for {
+		pre, err := m.prefixes.WritePrefix(channelID, from, near, head, f)
+		if !errors.Is(err, rawts.ErrNoOverlap) || !m.now().Before(deadline) {
+			return pre, err
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return pre, err
+		}
+		if err := f.Truncate(0); err != nil {
+			return pre, err
+		}
+		select {
+		case <-ctx.Done():
+			return pre, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // readHead は録画の TS の先頭のパケットを読む

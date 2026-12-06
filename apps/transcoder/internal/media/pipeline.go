@@ -158,10 +158,9 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 			}
 			body = b
 			if rt.RawTS != nil {
-				if w, ok := rt.RawTS.Writer(src.ChannelID); ok {
-					defer w.Close()
-					body = teeReadCloser{Reader: io.TeeReader(b, w), Closer: b}
-				}
+				w := rt.RawTS.Tee(src.ChannelID)
+				defer w.Close()
+				body = teeReadCloser{Reader: io.TeeReader(b, w), Closer: b}
 			}
 		case Recorded:
 			b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
