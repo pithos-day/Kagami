@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
 import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
@@ -74,6 +75,15 @@ export const useChannels = () =>
     queryFn: async () => unwrap(await epg.GET('/channels')),
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/** チャンネル ID → 名前。チャンネル一覧がまだ取れていなければ空の Map */
+export const useChannelNames = () => {
+  const channels = useChannels();
+  return useMemo(
+    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
+    [channels.data],
+  );
+};
 
 /**
  * 番組表を 1 日ずつ取る。wanted が false の日は取りに行かない（取得済みならキャッシュを返す）。

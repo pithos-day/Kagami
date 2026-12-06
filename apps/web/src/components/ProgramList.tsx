@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Program } from '../api/epgstation/client.ts';
-import { useChannels, useReserveLists } from '../api/epgstation/queries.ts';
+import { useChannelNames, useReserveLists } from '../api/epgstation/queries.ts';
 import { reserveMarksByProgram } from '../features/guide/reserveState.ts';
 import { formatRange } from '../lib/time.ts';
 import { ProgramDialog } from './ProgramDialog.tsx';
@@ -14,11 +14,7 @@ const RESERVE_LABEL = {
 
 /** 番組の一覧。クリックで詳細を開き、そこから予約できる */
 export const ProgramList = ({ programs }: { programs: Program[] }) => {
-  const channels = useChannels();
-  const channelNames = useMemo(
-    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
-    [channels.data],
-  );
+  const channelNames = useChannelNames();
 
   const startAt = Math.min(...programs.map((p) => p.startAt));
   const endAt = Math.max(...programs.map((p) => p.endAt));

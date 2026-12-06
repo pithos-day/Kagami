@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useChannels } from '../../api/epgstation/queries.ts';
+import { useState } from 'react';
+import { useChannelNames } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import {
   type TrashItem,
@@ -19,14 +19,10 @@ export const TrashPage = () => {
   const trash = useTrash();
   const restore = useRestoreTrash();
   const purge = usePurgeTrash();
-  const channels = useChannels();
   const now = useNow();
   // 完全に削除するかを確かめている録画
   const [purging, setPurging] = useState<TrashItem>();
-  const channelNames = useMemo(
-    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
-    [channels.data],
-  );
+  const channelNames = useChannelNames();
   const days = trash.data ? Math.round(trash.data.retentionMs / (24 * 60 * 60 * 1000)) : 7;
   const busy = restore.isPending || purge.isPending;
   const error = trash.error ?? restore.error ?? purge.error;

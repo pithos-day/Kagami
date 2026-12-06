@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { useChannels } from '../../api/epgstation/queries.ts';
+import { useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
 import { useTunerStatus } from '../../api/kagami/tuner.ts';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
@@ -73,7 +73,8 @@ export const AntennaPage = () => {
     const main = mainChannelIds(channels.data ?? []);
     return (channels.data ?? []).filter((c) => main.has(c.id));
   }, [channels.data]);
-  const channelName = (id: number) => channels.data?.find((c) => c.id === id)?.name ?? String(id);
+  const channelNames = useChannelNames();
+  const channelName = (id: number) => channelNames.get(id) ?? String(id);
   const blocked =
     selected === undefined
       ? undefined

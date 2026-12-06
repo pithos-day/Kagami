@@ -1,17 +1,12 @@
-import { useMemo } from 'react';
 import { Link } from 'react-router';
-import { useChannels, useRecordedList } from '../../api/epgstation/queries.ts';
+import { useChannelNames, useRecordedList } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
 import { RecordedThumbnail } from '../recorded/RecordedThumbnail.tsx';
 
 /** 新しい録画から順に並べる */
 export const RecentRecorded = () => {
   const recorded = useRecordedList({ keyword: '', page: 0 });
-  const channels = useChannels();
-  const channelNames = useMemo(
-    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
-    [channels.data],
-  );
+  const channelNames = useChannelNames();
 
   if (recorded.error) return <p className="error">{recorded.error.message}</p>;
   if (recorded.isPending) return <p className="muted">読み込み中…</p>;

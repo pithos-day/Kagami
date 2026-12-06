@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import {
-  useChannels,
+  useChannelNames,
   useDeleteRule,
   useRules,
   useSetRuleEnabled,
@@ -12,15 +12,11 @@ import { ruleConditionLabels } from './ruleForm.ts';
 
 export const RulesPage = () => {
   const rules = useRules();
-  const channels = useChannels();
   const setEnabled = useSetRuleEnabled();
   const deleteRule = useDeleteRule();
   // 削除を確かめているルール
   const [deleting, setDeleting] = useState<{ id: number; label: string }>();
-  const channelNames = useMemo(
-    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
-    [channels.data],
-  );
+  const channelNames = useChannelNames();
 
   if (rules.error) return <p className="page error">{rules.error.message}</p>;
   if (rules.isPending) return <p className="page muted">読み込み中…</p>;

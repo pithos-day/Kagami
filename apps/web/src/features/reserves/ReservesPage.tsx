@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
 import { Link } from 'react-router';
 import {
-  useChannels,
+  useChannelNames,
   useDeleteReserve,
   useReserves,
   useUnskipReserve,
@@ -17,16 +16,12 @@ export const ReservesPage = () => {
   const owners = useOwners();
   const ownersPending = useOwnersPending();
   const isAdmin = useIsAdmin();
-  const channels = useChannels();
   const deleteReserve = useDeleteReserve();
   const unskipReserve = useUnskipReserve();
   const pending = deleteReserve.isPending || unskipReserve.isPending;
   const mutationError = deleteReserve.error ?? unskipReserve.error;
 
-  const channelNames = useMemo(
-    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
-    [channels.data],
-  );
+  const channelNames = useChannelNames();
 
   if (reserves.error) return <p className="page error">{reserves.error.message}</p>;
   if (reserves.isPending) return <p className="page muted">読み込み中…</p>;

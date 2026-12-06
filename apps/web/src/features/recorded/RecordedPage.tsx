@@ -1,5 +1,9 @@
-import { useMemo, useState } from 'react';
-import { RECORDED_PAGE_SIZE, useChannels, useRecordedList } from '../../api/epgstation/queries.ts';
+import { useState } from 'react';
+import {
+  RECORDED_PAGE_SIZE,
+  useChannelNames,
+  useRecordedList,
+} from '../../api/epgstation/queries.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import { RecordedCard } from './RecordedCard.tsx';
 import { RecordedTabs } from './RecordedTabs.tsx';
@@ -11,11 +15,7 @@ export const RecordedPage = () => {
   const keyword = useDebounced(input.trim());
   const [page, setPage] = useState(0);
   const recorded = useRecordedList({ keyword, page });
-  const channels = useChannels();
-  const channelNames = useMemo(
-    () => new Map(channels.data?.map((channel) => [channel.id, channel.name])),
-    [channels.data],
-  );
+  const channelNames = useChannelNames();
   const pageCount = recorded.data ? Math.ceil(recorded.data.total / RECORDED_PAGE_SIZE) : 0;
 
   return (
