@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryClient } from '../../queryClient.ts';
 import { json, request } from './request.ts';
 
 /** 視聴履歴の 1 件（server の store.HistoryEntry）。番組の情報は見たときのものを残す（録画を消しても出せるように） */
@@ -57,27 +58,24 @@ export const historyThumbnailUrl = (entry: HistoryEntry) =>
     ? undefined
     : `/api/kagami/history/${encodeURIComponent(entry.id)}/thumbnail?v=${entry.thumbnail}`;
 
-/** 1 件を削除する。id を渡さなければすべて削除する */
-export const useDeleteHistory = () => {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string | undefined) =>
-      request<void>(
-        id === undefined ? '/api/kagami/history' : `/api/kagami/history/${encodeURIComponent(id)}`,
-        { method: 'DELETE' },
-      ),
-    onSuccess: (_data, id) => {
-      client.setQueryData<HistoryList>(
+/**
+ * 1 件を削除する。ページを離れるときにも送れるように keepalive で送る。
+ * 消せたら一覧から除いて true を返す。消せなかったら一覧を読み直して false を返す
+ */
+export const deleteHistory = (id: string) =>
+  fetch(`/api/kagami/history/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true })
+    .then((res) => {
+      if (!res.ok && res.status !== 404) throw new Error(`${res.status} ${res.statusText}`);
+      queryClient.setQueryData<HistoryList>(
         historyKey,
-        (list) =>
-          list && {
-            ...list,
-            entries: id === undefined ? [] : list.entries.filter((e) => e.id !== id),
-          },
+        (list) => list && { ...list, entries: list.entries.filter((e) => e.id !== id) },
       );
-    },
-  });
-};
+      return true;
+    })
+    .catch(() => {
+      void queryClient.invalidateQueries({ queryKey: historyKey });
+      return false;
+    });
 
 /** 履歴を見たあとで一覧を読み直す（見ている間に増えた分を出す） */
 export const useInvalidateHistory = () => {

@@ -140,15 +140,15 @@ func (srv *Server) historyThumbnail(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// deleteHistory は自分の履歴を 1 件（{id} がなければすべて）消す
+// deleteHistory は自分の履歴を 1 件消す
 func (srv *Server) deleteHistory(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
-	removed, err := srv.store.DeleteHistory(u.ID, r.PathValue("id"))
-	if err != nil {
+	id := r.PathValue("id")
+	if err := srv.store.DeleteHistory(u.ID, id); err != nil {
 		writeHistoryError(w, err)
 		return
 	}
-	srv.removeHistoryThumbnails(u.ID, removed)
+	srv.removeHistoryThumbnails(u.ID, []string{id})
 	w.WriteHeader(http.StatusNoContent)
 }
 

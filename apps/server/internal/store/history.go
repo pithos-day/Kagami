@@ -126,28 +126,22 @@ func (s *Store) SetHistoryThumbnail(userID, id string, version int64) (HistoryEn
 	return list[i], s.saveLocked()
 }
 
-// DeleteHistory は自分の履歴を消す。id が空ならすべて消す。消した履歴の ID を返す
-func (s *Store) DeleteHistory(userID, id string) ([]string, error) {
+// DeleteHistory は自分の履歴を 1 件消す
+func (s *Store) DeleteHistory(userID, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := s.d.History[userID]
-	var removed []string
-	kept := slices.DeleteFunc(slices.Clone(list), func(e HistoryEntry) bool {
-		if id == "" || e.ID == id {
-			removed = append(removed, e.ID)
-			return true
-		}
-		return false
-	})
-	if id != "" && len(removed) == 0 {
-		return nil, ErrHistoryNotFound
+	i := slices.IndexFunc(list, func(e HistoryEntry) bool { return e.ID == id })
+	if i < 0 {
+		return ErrHistoryNotFound
 	}
+	kept := slices.Delete(slices.Clone(list), i, i+1)
 	if len(kept) == 0 {
 		delete(s.d.History, userID)
 	} else {
 		s.d.History[userID] = kept
 	}
-	return removed, s.saveLocked()
+	return s.saveLocked()
 }
 
 // PruneHistory は保持期間を過ぎた履歴を消す。消した履歴をユーザーごとに返す（サムネイルを消すため）

@@ -73,11 +73,11 @@ func TestHistory(t *testing.T) {
 		t.Fatalf("マイナスは断る: %v", err)
 	}
 
-	if _, err := s.DeleteHistory(u.ID, "nope"); !errors.Is(err, ErrHistoryNotFound) {
-		t.Fatalf("ない履歴: %v", err)
+	if err := s.DeleteHistory(u.ID, ""); !errors.Is(err, ErrHistoryNotFound) {
+		t.Fatalf("ID がなければ消さない: %v", err)
 	}
-	if ids, err := s.DeleteHistory(u.ID, ""); err != nil || len(ids) != 1 || len(s.History(u.ID)) != 0 {
-		t.Fatalf("すべて消す: %v %v", ids, err)
+	if err := s.DeleteHistory(u.ID, s.History(u.ID)[0].ID); err != nil || len(s.History(u.ID)) != 0 {
+		t.Fatalf("1 件消す: %v", err)
 	}
 }
 

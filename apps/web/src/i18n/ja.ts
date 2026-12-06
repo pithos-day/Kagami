@@ -58,9 +58,9 @@ export const ja = {
   'history.retention': '{days} 日より前の履歴は、サムネイルごと自動で削除されます。',
   'history.retention.unlimited': '履歴は削除するまで残ります。',
   'history.delete': '履歴から削除',
-  'history.clear': 'すべて削除',
-  'history.clear.title': '視聴履歴をすべて削除しますか？',
-  'history.clear.description': 'サムネイルも削除され、元に戻せません。',
+  'history.menu': 'その他の操作',
+  'history.deleted': '「{name}」を履歴から削除しました',
+  'history.undo': '元に戻す',
 
   'recorded.mine': 'マイ録画',
   'recorded.mine.empty': '自分が予約した録画はありません。',

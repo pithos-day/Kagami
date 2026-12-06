@@ -1,42 +1,30 @@
-import { X } from 'lucide-react';
-import { useState } from 'react';
+import { EllipsisVertical, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router';
+import { type HistoryEntry, historyThumbnailUrl, useHistory } from '../../api/kagami/history.ts';
 import {
-  type HistoryEntry,
-  historyThumbnailUrl,
-  useDeleteHistory,
-  useHistory,
-} from '../../api/kagami/history.ts';
-import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
-import { Button } from '../../components/ui/button.tsx';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu.tsx';
 import { t } from '../../i18n/index.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { ChannelLabel } from '../channels/ChannelLabel.tsx';
+import { usePendingDeletes } from './usePendingDeletes.ts';
 
 /** 視聴履歴。ライブと録画で見た番組を、最後に見た順に並べる */
 export const HistoryPage = () => {
   const history = useHistory();
-  const remove = useDeleteHistory();
-  const [confirmClear, setConfirmClear] = useState(false);
-  const entries = history.data?.entries ?? [];
+  const pending = usePendingDeletes();
+  const entries = (history.data?.entries ?? []).filter((e) => !pending.hidden.has(e.id));
   const days = history.data?.retentionDays;
 
   return (
     <section className="page">
-      <div className="page-header flex flex-wrap items-center gap-3">
+      <div className="page-header">
         <h1>
           {t('history.title')} {history.data && t('history.count', { count: entries.length })}
         </h1>
-        {entries.length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            onClick={() => setConfirmClear(true)}
-          >
-            {t('history.clear')}
-          </Button>
-        )}
       </div>
       {days !== undefined && (
         <p className="muted mb-4 text-sm">
@@ -44,39 +32,55 @@ export const HistoryPage = () => {
         </p>
       )}
       {history.error && <p className="error">{history.error.message}</p>}
-      {remove.error && <p className="error">{remove.error.message}</p>}
       {history.isPending && <p className="muted">{t('common.loading')}</p>}
       {history.data && entries.length === 0 && <p className="muted">{t('history.empty')}</p>}
       <ul className="recorded-grid">
         {entries.map((entry) => (
-          <li key={entry.id} className="relative">
+          // メニューのボタンをサムネイルのすぐ下に置くため、幅から高さを出す（コンテナクエリ）
+          <li key={entry.id} className="relative [container-type:inline-size]">
             <HistoryCard entry={entry} />
-            <button
-              type="button"
-              aria-label={t('history.delete')}
-              title={t('history.delete')}
-              className="absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-full border-0 bg-black/60 p-0 text-white hover:bg-black/80"
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(entry.id)}
-            >
-              <X className="size-4" />
-            </button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger
+                aria-label={t('history.menu')}
+                title={t('history.menu')}
+                className="absolute top-[calc(56.25cqw+0.25rem)] right-0 flex size-8 items-center justify-center rounded-full border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <EllipsisVertical className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => pending.remove(entry)}>
+                  <Trash2 />
+                  {t('history.delete')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </li>
         ))}
       </ul>
-      {confirmClear && (
-        <ConfirmDialog
-          title={t('history.clear.title')}
-          confirmLabel={t('history.clear')}
-          danger
-          onConfirm={() => {
-            setConfirmClear(false);
-            remove.mutate(undefined);
-          }}
-          onCancel={() => setConfirmClear(false)}
+      {pending.last && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 z-50 flex w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg bg-neutral-900 py-2 pr-2 pl-4 text-sm text-white shadow-lg"
         >
-          <p className="program-dialog-meta">{t('history.clear.description')}</p>
-        </ConfirmDialog>
+          <span className="min-w-0 flex-1 truncate">
+            {t('history.deleted', { name: pending.last.name })}
+          </span>
+          <button
+            type="button"
+            className="shrink-0 rounded border-0 bg-transparent px-2 py-1 font-semibold text-sky-300 hover:bg-white/10"
+            onClick={pending.undo}
+          >
+            {t('history.undo')}
+          </button>
+          <button
+            type="button"
+            aria-label={t('common.close')}
+            className="flex size-7 shrink-0 items-center justify-center rounded-full border-0 bg-transparent p-0 text-white/70 hover:bg-white/10"
+            onClick={pending.dismiss}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
       )}
     </section>
   );
@@ -97,16 +101,19 @@ const HistoryCard = ({ entry }: { entry: HistoryEntry }) => {
           </span>
         </div>
       </div>
-      <div className="list-meta">
-        {entry.channelId > 0 && <ChannelLabel channelId={entry.channelId} />}
-        <p>{formatRange(entry.startAt, entry.endAt)}</p>
+      {/* 右端はメニューのボタンの場所 */}
+      <div className="pr-8">
+        <div className="list-meta">
+          {entry.channelId > 0 && <ChannelLabel channelId={entry.channelId} />}
+          <p>{formatRange(entry.startAt, entry.endAt)}</p>
+        </div>
+        <p className="recorded-card-title">{entry.name}</p>
+        <p className="list-meta">
+          {t('history.watchedAt', {
+            time: `${formatDate(entry.watchedAt)} ${formatTime(entry.watchedAt)}`,
+          })}
+        </p>
       </div>
-      <p className="recorded-card-title">{entry.name}</p>
-      <p className="list-meta">
-        {t('history.watchedAt', {
-          time: `${formatDate(entry.watchedAt)} ${formatTime(entry.watchedAt)}`,
-        })}
-      </p>
     </Link>
   );
 };
