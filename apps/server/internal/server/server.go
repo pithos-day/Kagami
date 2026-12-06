@@ -90,7 +90,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 				r.Out.Header.Del("Accept-Encoding")
 			}
 		},
-		ModifyResponse: srv.recordOwner,
+		ModifyResponse: srv.modifyEPGResponse,
 	}
 	srv.socket = &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(cfg.EPGStationURL)
@@ -215,15 +215,22 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// recordOwner は予約とルールを作ったユーザーを記録し、録画一覧からゴミ箱の録画を除く
+// modifyEPGResponse は EPGStation の返事を読んで、Kagami 側の記録や返事を直す。
+// 録画一覧からはゴミ箱の録画を除き、予約・ルールを作ったときは作ったユーザーを記録する
+func (srv *Server) modifyEPGResponse(res *http.Response) error {
+	req := res.Request
+	switch {
+	case req.Method == http.MethodGet && req.URL.Path == "/api/recorded" && res.StatusCode == http.StatusOK:
+		return srv.hideTrashedList(res)
+	case req.Method == http.MethodPost && res.StatusCode/100 == 2:
+		return srv.recordOwner(res)
+	}
+	return nil
+}
+
+// recordOwner は作った予約・ルールの ID を返事から読んで、作ったユーザーを記録する
 func (srv *Server) recordOwner(res *http.Response) error {
 	req := res.Request
-	if req.Method == http.MethodGet && req.URL.Path == "/api/recorded" && res.StatusCode == http.StatusOK {
-		return srv.hideTrashedList(res)
-	}
-	if req.Method != http.MethodPost || res.StatusCode/100 != 2 {
-		return nil
-	}
 	p := req.URL.Path
 	if p != "/api/reserves" && p != "/api/rules" {
 		return nil
