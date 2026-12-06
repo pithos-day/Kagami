@@ -44,9 +44,10 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const now = Date.now();
   const isPast = program.endAt <= now;
   const isOnAir = program.startAt <= now && !isPast;
-  const conflicts = useConflicts(program, mark === undefined && !isPast);
+  const canReserve = mark === undefined && !isPast;
+  const conflicts = useConflicts(program, canReserve);
   const storage = useStorageStatus();
-  const blocked = mark === undefined && !isPast ? reserveBlockedReason(storage.data) : undefined;
+  const blocked = canReserve ? reserveBlockedReason(storage.data) : undefined;
 
   useEffect(() => {
     ref.current?.showModal();
@@ -86,33 +87,15 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
             視聴する
           </Link>
         )}
-        {mark === undefined ? (
-          <button
-            type="button"
-            className="primary"
-            disabled={pending || isPast || conflicts.length > 0 || blocked !== undefined}
-            onClick={() => addReserve.mutate(program.id)}
-          >
-            予約する
-          </button>
-        ) : !isAdmin ? null : mark.state === 'skip' ? (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => unskipReserve.mutate(mark.reserveId)}
-          >
-            除外を解除
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="danger"
-            disabled={pending}
-            onClick={() => deleteReserve.mutate(mark.reserveId)}
-          >
-            {mark.ruleId !== undefined ? 'ルールの予約から除外する' : '予約を取り消す'}
-          </button>
-        )}
+        <ReserveAction
+          mark={mark}
+          isAdmin={isAdmin}
+          pending={pending}
+          reserveDisabled={isPast || conflicts.length > 0 || blocked !== undefined}
+          onReserve={() => addReserve.mutate(program.id)}
+          onUnskip={(reserveId) => unskipReserve.mutate(reserveId)}
+          onDelete={(reserveId) => deleteReserve.mutate(reserveId)}
+        />
         {isAdmin && (
           <Link
             to={`/reserves/rules/new?keyword=${encodeURIComponent(ruleKeyword(program.name))}`}
@@ -126,6 +109,60 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         </button>
       </footer>
     </dialog>
+  );
+};
+
+/**
+ * 予約のボタン。予約していなければ予約する。予約済みなら管理者だけが、除外を解除するか、予約を取り消す
+ * （ルールの予約なら除外する）
+ */
+const ReserveAction = ({
+  mark,
+  isAdmin,
+  pending,
+  reserveDisabled,
+  onReserve,
+  onUnskip,
+  onDelete,
+}: {
+  mark: ReserveMark | undefined;
+  isAdmin: boolean;
+  pending: boolean;
+  /** 予約できない（放送済み、チューナーが足りない、容量が足りないなど） */
+  reserveDisabled: boolean;
+  onReserve: () => void;
+  onUnskip: (reserveId: number) => void;
+  onDelete: (reserveId: number) => void;
+}) => {
+  if (mark === undefined) {
+    return (
+      <button
+        type="button"
+        className="primary"
+        disabled={pending || reserveDisabled}
+        onClick={onReserve}
+      >
+        予約する
+      </button>
+    );
+  }
+  if (!isAdmin) return null;
+  if (mark.state === 'skip') {
+    return (
+      <button type="button" disabled={pending} onClick={() => onUnskip(mark.reserveId)}>
+        除外を解除
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="danger"
+      disabled={pending}
+      onClick={() => onDelete(mark.reserveId)}
+    >
+      {mark.ruleId !== undefined ? 'ルールの予約から除外する' : '予約を取り消す'}
+    </button>
   );
 };
 
