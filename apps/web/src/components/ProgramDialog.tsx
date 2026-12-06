@@ -18,6 +18,7 @@ import {
 import { useIsAdmin } from '../features/auth/currentUser.ts';
 import type { ReserveMark } from '../features/guide/reserveState.ts';
 import { useTuners } from '../features/player/backend.ts';
+import { useBranding } from '../lib/branding.ts';
 import { ruleKeyword } from '../lib/programName.ts';
 import { conflictingReserves } from '../lib/reserveConflict.ts';
 import { formatRange } from '../lib/time.ts';
@@ -36,6 +37,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const isAdmin = useIsAdmin();
   const owners = useOwners();
   const ownersPending = useOwnersPending();
+  const branding = useBranding();
   const owner = mark
     ? reserveOwner(owners.data, { id: mark.reserveId, ruleId: mark.ruleId })
     : undefined;
@@ -68,7 +70,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
           {mark.ruleId !== undefined ? 'ルールで予約' : '予約'}：
           <PersonLabel
             userId={owner}
-            unknownLabel="不明（Kagami 以外で予約）"
+            unknownLabel={branding.name ? `不明（${branding.name} 以外で予約）` : '不明'}
             pending={ownersPending}
           />
         </p>

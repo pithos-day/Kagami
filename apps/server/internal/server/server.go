@@ -186,7 +186,7 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 	allowed, found := epgAccess(r.Method, epgPath(r.URL.Path), userFrom(r.Context()))
 	switch {
 	case !found:
-		writeError(w, http.StatusNotFound, "この操作は Kagami からは使えません")
+		writeError(w, http.StatusNotFound, "この操作は "+srv.appName()+" からは使えません")
 	case !allowed:
 		writeError(w, http.StatusForbidden, "この操作は管理者だけができます")
 	default:

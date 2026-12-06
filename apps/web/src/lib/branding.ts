@@ -7,13 +7,13 @@ import { request } from '../api/kagami/auth.ts';
  * サーバーの設定（APP_NAME・APP_ICON・APP_ABOUT）で変えられる
  */
 export type Branding = {
+  /** 読み込み中は空文字（既定の名前を一瞬出さないように） */
   name: string;
   iconUrl: string | undefined;
   /** 「このアプリについて」のページを出すか。読み込み中は undefined */
   about: boolean | undefined;
 };
 
-const DEFAULT_NAME = 'Kagami';
 const ICON_URL = '/api/kagami/branding/icon';
 
 export const useBranding = (): Branding => {
@@ -24,7 +24,7 @@ export const useBranding = (): Branding => {
     staleTime: Number.POSITIVE_INFINITY,
   });
   return {
-    name: query.data?.name || DEFAULT_NAME,
+    name: query.data?.name ?? '',
     iconUrl: query.data?.customIcon ? ICON_URL : undefined,
     about: query.data?.about,
   };
@@ -34,7 +34,7 @@ export const useBranding = (): Branding => {
 export const useApplyBranding = () => {
   const { name, iconUrl } = useBranding();
   useEffect(() => {
-    document.title = name;
+    if (name) document.title = name;
   }, [name]);
   useEffect(() => {
     if (!iconUrl) return;
