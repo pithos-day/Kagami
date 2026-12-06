@@ -294,11 +294,7 @@ func (rt Runtime) openLive(ctx context.Context, channelID int64) (io.ReadCloser,
 // OpenService は Mirakurun からサービスのストリームを受け取る。応答ヘッダーが返るまでが選局待ち。
 // decode が false ならスクランブルを解除しない（受信状況を測るだけのとき）
 func (rt Runtime) OpenService(ctx context.Context, channelID int64, decode bool) (io.ReadCloser, error) {
-	d := "0"
-	if decode {
-		d = "1"
-	}
-	url := rt.MirakurunURL + "/api/services/" + strconv.FormatInt(channelID, 10) + "/stream?decode=" + d
+	url := rt.MirakurunURL + servicePath(channelID, decode)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -326,6 +322,16 @@ func (rt Runtime) OpenService(ctx context.Context, channelID int64, decode bool)
 		return nil, fmt.Errorf("Mirakurun がエラーを返しました（%d）: %s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return res.Body, nil
+}
+
+// servicePath は Mirakurun のサービスのストリームのパス。
+// ServiceUsage は /api/tuners の users[].url とこれを完全一致で突き合わせるので、書式はここでだけ決める
+func servicePath(channelID int64, decode bool) string {
+	d := "0"
+	if decode {
+		d = "1"
+	}
+	return "/api/services/" + strconv.FormatInt(channelID, 10) + "/stream?decode=" + d
 }
 
 // MinReadySegments は再生を始めてよいとみなすセグメント数
@@ -472,7 +478,7 @@ func (rt Runtime) ServiceUsage(ctx context.Context, channelID int64) (ServiceUsa
 	if res.StatusCode != http.StatusOK {
 		return ServiceUsage{}, false
 	}
-	return parseServiceUsage(res.Body, "/api/services/"+strconv.FormatInt(channelID, 10)+"/stream?decode=0")
+	return parseServiceUsage(res.Body, servicePath(channelID, false))
 }
 
 func parseServiceUsage(r io.Reader, url string) (ServiceUsage, bool) {
