@@ -39,7 +39,7 @@ type trashRecordedInfo struct {
 }
 
 func (srv *Server) fetchTrashRecorded(ctx context.Context, id int64) (trashRecordedInfo, error) {
-	u := srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10))
+	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))
 	u.RawQuery = "isHalfWidth=true"
 	var rec trashRecordedInfo
 	err := srv.getJSON(ctx, u, &rec)
@@ -49,7 +49,12 @@ func (srv *Server) fetchTrashRecorded(ctx context.Context, id int64) (trashRecor
 	return rec, err
 }
 
-// recordedPathID は EPGStation の /api/recorded/{id} から録画 ID を取り出す
+// recordedAPIPath は EPGStation の録画の API のパス（/api/recorded/{id}）
+func recordedAPIPath(id int64) string {
+	return "/api/recorded/" + strconv.FormatInt(id, 10)
+}
+
+// recordedPathID は EPGStation の /api/recorded/{id} から録画 ID を取り出す（recordedAPIPath の逆）
 func recordedPathID(p string) (int64, bool) {
 	rest, ok := strings.CutPrefix(p, "/api/recorded/")
 	if !ok {
@@ -83,7 +88,7 @@ func (srv *Server) trashRecorded(w http.ResponseWriter, r *http.Request, id int6
 		writeError(w, http.StatusConflict, "保護を外すと削除できます")
 		return
 	}
-	path := "/api/recorded/" + strconv.FormatInt(id, 10)
+	path := recordedAPIPath(id)
 	if err := srv.epgDo(ctx, http.MethodPut, path+"/protect"); err != nil {
 		srv.cfg.Logger.Warn("ゴミ箱に入れる録画を保護できません", "recordedId", id, "err", err)
 		writeError(w, http.StatusBadGateway, "録画を保護できないので、ゴミ箱に入れられません")
@@ -138,7 +143,7 @@ func (srv *Server) restoreTrash(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "ゴミ箱にない録画です")
 		return
 	}
-	path := "/api/recorded/" + strconv.FormatInt(id, 10)
+	path := recordedAPIPath(id)
 	if _, err := srv.fetchTrashRecorded(r.Context(), id); errors.Is(err, errRecordedNotFound) {
 		srv.forgetRecorded(id)
 		writeError(w, http.StatusNotFound, "録画はもうありません")
@@ -194,7 +199,7 @@ func (srv *Server) purgeTrashed(ctx context.Context, id int64, t store.Trashed) 
 	if rec.IsRecording {
 		return fmt.Errorf("録画 %d は録画中です", id)
 	}
-	path := "/api/recorded/" + strconv.FormatInt(id, 10)
+	path := recordedAPIPath(id)
 	if rec.IsProtected {
 		if err := srv.epgDo(ctx, http.MethodPut, path+"/unprotect"); err != nil {
 			return fmt.Errorf("保護を外せません: %w", err)

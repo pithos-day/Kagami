@@ -388,7 +388,7 @@ func (srv *Server) deleteArchivedTS(ctx context.Context) error {
 var errRecordedNotFound = errors.New("録画がありません")
 
 func (srv *Server) archiveRecordedByID(ctx context.Context, id int64) (archiveRecorded, error) {
-	u := srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10))
+	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))
 	u.RawQuery = "isHalfWidth=true"
 	var rec archiveRecorded
 	err := srv.getJSON(ctx, u, &rec)

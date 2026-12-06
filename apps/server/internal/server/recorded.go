@@ -143,7 +143,7 @@ func (srv *Server) cleanupRecorded(ctx context.Context) error {
 // recordedExists は EPGStation に録画がまだあるか。404 のときだけ「ない」とし、
 // ほかの失敗の返事は「ある」として扱う（一時的な失敗で記録を片付けないため）
 func (srv *Server) recordedExists(ctx context.Context, id int64) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10)).String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id)).String(), nil)
 	if err != nil {
 		return false, err
 	}

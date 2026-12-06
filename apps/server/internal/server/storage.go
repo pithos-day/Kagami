@@ -247,7 +247,7 @@ func (srv *Server) removeOldest(ctx context.Context, usage storageUsage, limit i
 		if _, ok := trash[f.ID]; ok || f.IsProtected || f.IsRecording {
 			continue
 		}
-		if err := srv.deleteEPG(ctx, "/api/recorded/"+strconv.FormatInt(f.ID, 10)); err != nil {
+		if err := srv.deleteEPG(ctx, recordedAPIPath(f.ID)); err != nil {
 			errs = append(errs, err)
 			continue
 		}
