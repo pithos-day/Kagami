@@ -892,7 +892,7 @@ const TimeLabel = ({
   return (
     <span className="ml-2 text-sm tabular-nums">
       {formatProgramTime(offset + video.currentTime - (timeline.program?.start ?? 0))}
-      {Number.isFinite(duration) && duration > 0 && ` / ${formatDuration(duration)}`}
+      {Number.isFinite(duration) && duration > 0 && ` / ${formatProgramTime(duration)}`}
     </span>
   );
 };
@@ -998,10 +998,4 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const formatClock = (ms: number) => {
   const d = new Date(ms);
   return `${formatTime(ms)}:${pad(d.getSeconds())}`;
-};
-
-/** 先頭からの時間（時:分:秒） */
-const formatDuration = (seconds: number) => {
-  const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 };
