@@ -3,6 +3,7 @@
  * または保存用の mp4 と別に残した同じデータを、aribb24.js で canvas に描く
  */
 import { t } from '../../i18n/index.ts';
+import { attachNativeCaptions } from './nativeCaptions.ts';
 
 export type Captions = {
   setVisible: (visible: boolean) => void;
@@ -32,6 +33,12 @@ const attachLayers = async (
     if (feeder instanceof aribb24.HLSFeeder) feeder.attachMedia(video);
     return { controller, feeder, renderer };
   });
+  // iPhone の video の全画面では canvas が消えるので、同じ字幕を文字だけで TextTrack にも載せる
+  const native = attachNativeCaptions(
+    video,
+    layers.map(({ feeder }) => feeder),
+    () => new aribb24.TextRenderer(),
+  );
 
   return {
     setVisible: (visible) => {
@@ -39,8 +46,10 @@ const attachLayers = async (
         if (visible) controller.show();
         else controller.hide();
       }
+      native.setVisible(visible);
     },
     destroy: () => {
+      native.destroy();
       for (const { controller, feeder, renderer } of layers) {
         feeder.destroy();
         controller.detachMedia();

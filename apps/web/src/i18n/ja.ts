@@ -298,6 +298,7 @@ export const ja = {
   'player.captions.show': '字幕を出す',
   'player.captions.hide': '字幕を消す',
   'player.captions.loadFailed': '字幕を読めません（{status}）',
+  'player.captions.trackLabel': '字幕',
   'player.settings': '設定',
   'player.audio': '音声',
   'player.audio.main': '主音声',
