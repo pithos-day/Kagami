@@ -33,9 +33,9 @@ export const pipUnavailableReason = (env: {
   hasDocumentPip: boolean;
   hasVideoPip: boolean;
 }) => {
-  if (!env.isSecureContext) return t('player.pip.insecure');
-  if (!env.hasDocumentPip && !env.hasVideoPip) return t('player.pip.unsupported');
-  return undefined;
+  // 映像だけの PiP は HTTP でも使える。Document Picture-in-Picture は HTTPS のときだけある
+  if (env.hasDocumentPip || env.hasVideoPip) return undefined;
+  return env.isSecureContext ? t('player.pip.unsupported') : t('player.pip.insecure');
 };
 
 const currentPipUnavailable = () =>

@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { pipUnavailableReason } from './pip.tsx';
 
 describe('pipUnavailableReason', () => {
-  it('HTTPS でなければ使えない', () => {
+  it('HTTPS でなく映像だけの PiP もなければ、HTTPS が要ると出す', () => {
     expect(
-      pipUnavailableReason({ isSecureContext: false, hasDocumentPip: true, hasVideoPip: true }),
+      pipUnavailableReason({ isSecureContext: false, hasDocumentPip: false, hasVideoPip: false }),
     ).toContain('HTTPS');
+    expect(
+      pipUnavailableReason({ isSecureContext: false, hasDocumentPip: false, hasVideoPip: true }),
+    ).toBeUndefined();
   });
 
   it('どちらの PiP もなければ使えない', () => {

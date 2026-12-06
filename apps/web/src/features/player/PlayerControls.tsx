@@ -343,9 +343,11 @@ export const PlayerControls = ({
 
   // キーボード操作（プレイヤーにフォーカスがあるとき）
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    // 小窓（PiP）の中の要素は別の window のものなので、instanceof ではなく tagName で見る
+    const target = e.target as Element;
+    if (target.tagName === 'INPUT' || target.tagName === 'SELECT') return;
     // 設定のスライダーは矢印キーで動かすので、シークにしない
-    if (e.target instanceof HTMLElement && e.target.closest('[role="slider"]')) return;
+    if (target.closest?.('[role="slider"]')) return;
     // 字幕がない・実況コメントを出せないときは、そのキーを奪わずにほかへ渡す
     const keys: [string, (() => void) | undefined][] = [
       [' ', togglePlay],
