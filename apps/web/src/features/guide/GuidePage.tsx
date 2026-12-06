@@ -150,7 +150,8 @@ export const GuidePage = () => {
           day={currentDay}
           first={days[0]}
           last={days[days.length - 1]}
-          onJump={(day) => setJump({ time: day + (JUMP_OFFSET_PX / PX_PER_MINUTE) * 60 * 1000 })}
+          // ジャンプは JUMP_OFFSET_PX だけ上を空けるので、そのぶん先の時刻を渡して日の始まりを上端に合わせる
+          onJump={(day) => setJump({ time: timeAt(JUMP_OFFSET_PX, day) })}
         />
         <label className="guide-sub-toggle">
           <input type="checkbox" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} />
