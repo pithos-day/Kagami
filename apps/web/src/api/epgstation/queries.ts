@@ -10,6 +10,7 @@ import { HOUR_MS } from '../../lib/time.ts';
 import { trashKey } from '../kagami/keys.ts';
 import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
 import { epg, type ReserveLists } from './client';
+import { epgErrorMessage } from './errors.ts';
 import type { components } from './schema';
 
 type RuleOption = components['schemas']['AddRuleOption'];
@@ -20,26 +21,17 @@ type Broadcast = components['schemas']['Config']['broadcast'];
 /** 一覧 API の既定の件数は 24 件なので、まとめて取る件数を明示する */
 const LIST_LIMIT = 1000;
 
-/** エラーの本文からメッセージを取り出す。EPGStation は message、Kagami の server（権限エラーなど）は error で返す */
-const errorMessage = (error: unknown, response: Response): string => {
-  const body = typeof error === 'object' && error !== null ? error : {};
-  if ('message' in body) return String(body.message);
-  if ('error' in body) return String(body.error);
-  return `${response.status} ${response.statusText}`;
-};
-
 /** openapi-fetch の結果からエラーを例外にして data を取り出す */
 const unwrap = <T>(result: { data?: T; error?: unknown; response: Response }): T => {
   if (result.error !== undefined || result.data === undefined) {
-    throw new Error(`EPGStation: ${errorMessage(result.error, result.response)}`);
+    throw new Error(epgErrorMessage(result.error, result.response));
   }
   return result.data;
 };
 
 /** 本文を返さない API（PUT / DELETE）の成否を確かめる */
-const ensureOk = (response: Response) => {
-  if (response.status === 403) throw new Error('この操作は管理者だけができます');
-  if (!response.ok) throw new Error(`EPGStation: ${response.status} ${response.statusText}`);
+const ensureOk = (result: { error?: unknown; response: Response }) => {
+  if (!result.response.ok) throw new Error(epgErrorMessage(result.error, result.response));
 };
 
 export const queryKeys = {
@@ -175,7 +167,7 @@ export const useDeleteReserve = () => {
       const result = await epg.DELETE('/reserves/{reserveId}', {
         params: { path: { reserveId } },
       });
-      ensureOk(result.response);
+      ensureOk(result);
     },
     onSettled: invalidate,
   });
@@ -204,10 +196,10 @@ export const useUnskipReserve = () => {
   const invalidate = useInvalidateReserves();
   return useMutation({
     mutationFn: async (reserveId: number) => {
-      const { response } = await epg.DELETE('/reserves/{reserveId}/skip', {
+      const result = await epg.DELETE('/reserves/{reserveId}/skip', {
         params: { path: { reserveId } },
       });
-      ensureOk(response);
+      ensureOk(result);
     },
     onSettled: invalidate,
   });
@@ -248,11 +240,11 @@ export const useSaveRule = () => {
         rememberOwner('rules', created);
         return created;
       }
-      const { response } = await epg.PUT('/rules/{ruleId}', {
+      const result = await epg.PUT('/rules/{ruleId}', {
         params: { path: { ruleId } },
         body: rule,
       });
-      ensureOk(response);
+      ensureOk(result);
       return ruleId;
     },
     onSettled: invalidate,
@@ -264,10 +256,10 @@ export const useSetRuleEnabled = () => {
   return useMutation({
     mutationFn: async ({ ruleId, enable }: { ruleId: number; enable: boolean }) => {
       const params = { params: { path: { ruleId } } };
-      const { response } = enable
+      const result = enable
         ? await epg.PUT('/rules/{ruleId}/enable', params)
         : await epg.PUT('/rules/{ruleId}/disable', params);
-      ensureOk(response);
+      ensureOk(result);
     },
     onSettled: invalidate,
   });
@@ -277,8 +269,8 @@ export const useDeleteRule = () => {
   const invalidate = useInvalidateRules();
   return useMutation({
     mutationFn: async (ruleId: number) => {
-      const { response } = await epg.DELETE('/rules/{ruleId}', { params: { path: { ruleId } } });
-      ensureOk(response);
+      const result = await epg.DELETE('/rules/{ruleId}', { params: { path: { ruleId } } });
+      ensureOk(result);
     },
     onSettled: invalidate,
   });
@@ -354,10 +346,10 @@ export const useSetRecordedProtected = () => {
   return useMutation({
     mutationFn: async ({ recordedId, protect }: { recordedId: number; protect: boolean }) => {
       const params = { params: { path: { recordedId } } };
-      const { response } = protect
+      const result = protect
         ? await epg.PUT('/recorded/{recordedId}/protect', params)
         : await epg.PUT('/recorded/{recordedId}/unprotect', params);
-      ensureOk(response);
+      ensureOk(result);
     },
     onSettled: invalidate,
   });
@@ -369,10 +361,10 @@ export const useDeleteRecorded = () => {
   const invalidate = useInvalidateRecorded();
   return useMutation({
     mutationFn: async (recordedId: number) => {
-      const { response } = await epg.DELETE('/recorded/{recordedId}', {
+      const result = await epg.DELETE('/recorded/{recordedId}', {
         params: { path: { recordedId } },
       });
-      ensureOk(response);
+      ensureOk(result);
     },
     // 消した録画は取り直さない（404 のリトライで、呼び出し側の onSuccess が数秒遅れる）
     onSuccess: (_, recordedId) =>
