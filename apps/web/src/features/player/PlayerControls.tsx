@@ -34,7 +34,9 @@ import {
   clipboardImageUnavailable,
   copyImage,
   downloadImage,
+  type ScreenshotStep,
   screenshotFileName,
+  screenshotMessage,
 } from './screenshot.ts';
 import type { AudioTrack } from './session.ts';
 import {
@@ -231,20 +233,22 @@ export const PlayerControls = ({
     const copy = screenshotClipboardEnabled();
     const unavailable = copy ? clipboardImageUnavailable() : undefined;
     // クリップボードへの書き込みは押した操作の中で始める
-    const copied = copy && !unavailable ? copyImage(image) : undefined;
+    const copying = copy && !unavailable ? copyImage(image) : undefined;
+    // 保存とコピーは別々に終わるので、それぞれの結果でメッセージを出す
+    const report = (step: ScreenshotStep) => {
+      const message = screenshotMessage(step);
+      if (message) flash(message);
+    };
     image.then(
       (blob) => {
         downloadImage(blob, name);
-        if (unavailable)
-          flash(`スクリーンショットを保存しました（コピーできません: ${unavailable}）`);
-        else if (!copied) flash('スクリーンショットを保存しました');
+        report({ step: 'saved', copying: copying !== undefined, unavailable });
       },
-      (error: unknown) =>
-        flash(`スクリーンショットを撮れません: ${error instanceof Error ? error.message : error}`),
+      (error: unknown) => report({ step: 'captureFailed', error }),
     );
-    copied?.then(
-      () => flash('スクリーンショットを保存し、クリップボードにコピーしました'),
-      () => flash('スクリーンショットを保存しました（クリップボードにはコピーできませんでした）'),
+    copying?.then(
+      () => report({ step: 'copied' }),
+      () => report({ step: 'copyFailed' }),
     );
   };
   const goFullscreen = () => {

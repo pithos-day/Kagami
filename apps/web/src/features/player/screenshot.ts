@@ -10,6 +10,34 @@ export const screenshotFileName = (at: Date) =>
   `screenshot-${at.getFullYear()}${pad2(at.getMonth() + 1)}${pad2(at.getDate())}-${pad2(at.getHours())}${pad2(at.getMinutes())}${pad2(at.getSeconds())}.png`;
 
 /**
+ * スクリーンショットの途中経過。保存（画像ができたとき）とコピーの結果は別々に届く。
+ * - saved: 画像ができて保存した。copying はクリップボードへのコピーも始めたか、unavailable はコピーできない理由
+ * - captureFailed: 画像を作れなかった
+ * - copied / copyFailed: クリップボードへのコピーの結果
+ */
+export type ScreenshotStep =
+  | { step: 'saved'; copying: boolean; unavailable?: string }
+  | { step: 'captureFailed'; error: unknown }
+  | { step: 'copied' }
+  | { step: 'copyFailed' };
+
+/** 途中経過ごとに出すメッセージ。コピーも始めたときは、保存では出さずにコピーの結果で出す（undefined） */
+export const screenshotMessage = (s: ScreenshotStep): string | undefined => {
+  switch (s.step) {
+    case 'saved':
+      if (s.unavailable)
+        return `スクリーンショットを保存しました（コピーできません: ${s.unavailable}）`;
+      return s.copying ? undefined : 'スクリーンショットを保存しました';
+    case 'captureFailed':
+      return `スクリーンショットを撮れません: ${s.error instanceof Error ? s.error.message : s.error}`;
+    case 'copied':
+      return 'スクリーンショットを保存し、クリップボードにコピーしました';
+    case 'copyFailed':
+      return 'スクリーンショットを保存しました（クリップボードにはコピーできませんでした）';
+  }
+};
+
+/**
  * 画像をクリップボードにコピーできないときの理由。コピーできれば undefined。
  * Clipboard API の画像の書き込みは、HTTPS（か localhost）で開いたときだけ使える
  */
