@@ -25,8 +25,6 @@ import (
 
 const (
 	commentsInterval = time.Minute
-	// 録画が見つからなくなったコメントを消す間隔
-	commentsCleanupInterval = time.Hour
 	// 保存に失敗し続けたらあきらめる（NX-Jikkyo が長く止まっているなど）
 	commentsGiveUp = 48 * time.Hour
 	// 1 日分のスレッドは数十 MB になることがある
@@ -96,16 +94,9 @@ func KeepRecordingComments(ctx context.Context, cfg Config, s *store.Store) {
 		return
 	}
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
-	var lastCleanup time.Time
 	runEvery(ctx, commentsInterval, func() {
 		if err := srv.stepComments(ctx, time.Now()); err != nil {
 			cfg.Logger.Warn("録画のコメントを保存できません", "err", err)
-		}
-		if time.Since(lastCleanup) >= commentsCleanupInterval {
-			lastCleanup = time.Now()
-			if err := srv.cleanupComments(ctx); err != nil {
-				cfg.Logger.Warn("消えた録画のコメントを片付けられません", "err", err)
-			}
 		}
 	})
 }
@@ -293,33 +284,32 @@ func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadCommen
 	return out, nil
 }
 
-// cleanupComments はコメントを保存した録画のうち、EPGStation で消されたものを forgetRecorded で片付ける（コメント以外の記録も消す）
-func (srv *Server) cleanupComments(ctx context.Context) error {
+// commentRecordedIDs はコメントのファイル（保存済みと録画中に決めたもの）がある録画の ID。
+// 消えた録画の片付け（cleanupRecorded）で、store に記録のない録画のコメントも消すために使う
+func (srv *Server) commentRecordedIDs() ([]int64, error) {
+	if srv.cfg.CommentsDir == "" {
+		return nil, nil
+	}
 	entries, err := os.ReadDir(srv.cfg.CommentsDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var ids []int64
 	for _, e := range entries {
-		name := e.Name()
-		if strings.HasSuffix(name, ".pending.json") || !strings.HasSuffix(name, ".json") {
+		name, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
 			continue
 		}
-		id, err := strconv.ParseInt(strings.TrimSuffix(name, ".json"), 10, 64)
+		id, err := strconv.ParseInt(strings.TrimSuffix(name, ".pending"), 10, 64)
 		if err != nil {
 			continue
 		}
-		found, err := srv.recordedExists(ctx, id)
-		if err != nil {
-			return err
-		}
-		if !found {
-			srv.forgetRecorded(id)
-		}
+		ids = append(ids, id)
 	}
-	return nil
+	return ids, nil
 }
 
 // recordedComments は録画の実況コメント。status は saved（保存済み）・pending（録画が終わったら保存する）・none（ない）

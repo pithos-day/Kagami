@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -19,7 +20,8 @@ const (
 )
 
 // KeepRecordedOwners は ctx が終わるまで、録画中の番組を予約と突き合わせて、予約した人を録画に記録する。
-// EPGStation の録画には予約の ID が残らないので、予約がまだある録画中に決める
+// EPGStation の録画には予約の ID が残らないので、予約がまだある録画中に決める。
+// 1 時間ごとに、EPGStation で消された録画の記録とファイル（コメントを含む）も片付ける
 func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
 	var lastCleanup time.Time
@@ -30,7 +32,7 @@ func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
 		if time.Since(lastCleanup) >= ownersCleanupInterval {
 			lastCleanup = time.Now()
 			if err := srv.cleanupRecorded(ctx); err != nil {
-				cfg.Logger.Warn("消えた録画の記録を片付けられません", "err", err)
+				cfg.Logger.Warn("消えた録画の記録とファイルを片付けられません", "err", err)
 			}
 		}
 	})
@@ -130,22 +132,22 @@ func (srv *Server) forgetRecorded(id int64) {
 	}
 }
 
-// cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置・エンコードの記録）と字幕・副音声を消す。
-// コメントのファイルはここでは消さず、cleanupComments が片付ける
+// cleanupRecorded は EPGStation で消された録画の、Kagami 側の記録とファイルを forgetRecorded で全部消す。
+// 調べるのは store に記録がある録画と、コメントのファイルがある録画（実況の設定がなくても片付ける）
 func (srv *Server) cleanupRecorded(ctx context.Context) error {
-	for _, id := range srv.store.KnownRecorded() {
+	commentIDs, listErr := srv.commentRecordedIDs()
+	ids := append(srv.store.KnownRecorded(), commentIDs...)
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
 		found, err := srv.recordedExists(ctx, id)
 		if err != nil {
 			return err
 		}
 		if !found {
-			srv.removeArchiveFiles(id)
-			if err := srv.store.ForgetRecorded(id); err != nil {
-				return err
-			}
+			srv.forgetRecorded(id)
 		}
 	}
-	return nil
+	return listErr
 }
 
 // recordedExists は EPGStation に録画がまだあるか。404 のときだけ「ない」とし、

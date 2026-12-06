@@ -2,8 +2,14 @@ package server
 
 import (
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRecordedFavoriteAndProgress(t *testing.T) {
@@ -57,5 +63,61 @@ func TestMatchOwners(t *testing.T) {
 	m := e.store.RecordedMeta(a.ID)
 	if m.Owners["1"] != a.ID || m.Owners["2"] != b.ID || len(m.Owners) != 2 {
 		t.Fatalf("予約した人・ルールを作った人: %+v", m.Owners)
+	}
+}
+
+// TestCleanupRecorded は EPGStation で消された録画（404）の記録とコメントを、実況の設定がなくても全部消すことを確かめる
+func TestCleanupRecorded(t *testing.T) {
+	// 1: store の記録とコメントがある・消えた。2: コメントだけある・消えた。3: 録画中に決めた実況だけある・消えた。
+	// 4: store の記録とコメントがある・まだある。5: store の記録がある・EPGStation が失敗する
+	status := map[string]int{"/api/recorded/1": 404, "/api/recorded/2": 404, "/api/recorded/3": 404, "/api/recorded/5": 500}
+	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if code, ok := status[r.URL.Path]; ok {
+			w.WriteHeader(code)
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(epg.Close)
+	epgURL, _ := url.Parse(epg.URL)
+
+	s := newTestStore(t)
+	u, _ := s.Setup("alice", "password1")
+	for _, id := range []int64{1, 4, 5} {
+		if err := s.SetFavorite(id, u.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	// JikkyoURL がない（実況のループが動かない）設定でも片付ける
+	srv := &Server{store: s, client: &http.Client{Timeout: 10 * time.Second}, cfg: Config{EPGStationURL: epgURL, CommentsDir: dir, Logger: slog.New(slog.DiscardHandler)}}
+	for _, name := range []string{"1.json", "2.json", "3.pending.json", "4.json", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := srv.cleanupRecorded(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"1.json", "2.json", "3.pending.json"} {
+		if exists(filepath.Join(dir, name)) {
+			t.Errorf("消えた録画のコメントは消す: %s", name)
+		}
+	}
+	for _, name := range []string{"4.json", "notes.txt"} {
+		if !exists(filepath.Join(dir, name)) {
+			t.Errorf("まだある録画のコメントとほかのファイルは残す: %s", name)
+		}
+	}
+	favs := s.RecordedMeta(u.ID).Favorites
+	if _, ok := favs["1"]; ok {
+		t.Errorf("消えた録画の記録は消す: %+v", favs)
+	}
+	if _, ok := favs["4"]; !ok {
+		t.Errorf("まだある録画の記録は残す: %+v", favs)
+	}
+	if _, ok := favs["5"]; !ok {
+		t.Errorf("EPGStation が 404 以外で失敗した録画の記録は残す: %+v", favs)
 	}
 }
