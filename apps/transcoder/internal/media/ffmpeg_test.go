@@ -10,7 +10,7 @@ func indexOf(args []string, v string) int { return slices.Index(args, v) }
 
 func TestArgsVAAPILive(t *testing.T) {
 	q, _ := FindQuality("720p")
-	args := Encoder{HWAccel: "vaapi", VAAPIDevice: "/dev/dri/renderD128"}.Args(Source{Kind: Live, ChannelID: 1}, q)
+	args := Encoder{HWAccel: "vaapi", VAAPIDevice: "/dev/dri/renderD128"}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0])
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -18,8 +18,11 @@ func TestArgsVAAPILive(t *testing.T) {
 		"-f mpegts -i pipe:0",
 		"scale_vaapi=w=1280:h=720",
 		"-c:v h264_vaapi",
+		"-analyzeduration 1M -probesize 1M",
 		"-g 60 -keyint_min 60",
-		"-hls_list_size 0",
+		// 最初は 0.5 秒ごとにキーフレームを入れて短く切る（-hls_list_size 0 では短く切れない）
+		"-force_key_frames 0,0.5,1,1.5,2,2.5,3,3.5,4",
+		"-hls_init_time 0.5 -hls_list_size 6",
 		"program_date_time",
 		"-map 0:d? ",
 		"-c:d copy -f hls",
@@ -40,7 +43,7 @@ func TestArgsVAAPILive(t *testing.T) {
 
 func TestArgsSoftwareRecorded(t *testing.T) {
 	q, _ := FindQuality("480p")
-	args := Encoder{HWAccel: "software"}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q)
+	args := Encoder{HWAccel: "software"}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, Probes[1])
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -49,6 +52,7 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 		"-c:v libx264",
 		"scale=854:480",
 		"-hls_segment_type mpegts",
+		"-analyzeduration 3M -probesize 4M",
 		"-hls_playlist_type event",
 		"-hls_list_size 0",
 	} {
@@ -57,6 +61,9 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 		}
 	}
 	// 位置は Range で合わせるので、ffmpeg ではシークしない
+	if strings.Contains(joined, "-hls_init_time") || strings.Contains(joined, "-force_key_frames") {
+		t.Errorf("録画はシークできるように全部のセグメントを残すので、最初を短く切らない: %s", joined)
+	}
 	if strings.Contains(joined, "vaapi") || strings.Contains(joined, "-ss") {
 		t.Errorf("ソフトウェアの録画に vaapi や -ss は付けない: %s", joined)
 	}
@@ -64,11 +71,11 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 
 func TestArgsSubAudio(t *testing.T) {
 	q, _ := FindQuality("720p")
-	joined := strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q), " ")
+	joined := strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q, Probes[0]), " ")
 	if !strings.Contains(joined, "-dual_mono_mode sub") || !strings.Contains(joined, "-map 0:a:1") {
 		t.Errorf("副音声は第 2 音声の右: %s", joined)
 	}
-	joined = strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1}, q), " ")
+	joined = strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
 	if !strings.Contains(joined, "-dual_mono_mode main") || !strings.Contains(joined, "-map 0:a:0") {
 		t.Errorf("既定は主音声: %s", joined)
 	}

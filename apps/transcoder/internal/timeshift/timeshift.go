@@ -23,8 +23,10 @@ import (
 )
 
 const (
-	pollInterval = 500 * time.Millisecond
-	// 前のセグメントとこれ以内しか先へ伸びないセグメントは、重なっているとみなして捨てる
+	// ライブの変換はプレイリストに直近の数本しか残さないので、外れる前に取り込めるよう短めにする
+	pollInterval = 100 * time.Millisecond
+	// 前のセグメントとこれ以内しか先へ伸びないセグメントは、重なっているとみなして捨てる。
+	// 短いセグメント（ライブの最初の 0.5 秒など）は、その長さの半分まで
 	overlapTolerance = 500 * time.Millisecond
 	// 差分のプレイリストで省いてよい範囲（最後からこれより前のセグメント）。HLS の決まりでセグメント長の 6 倍以上にする
 	canSkipUntil = 60 * time.Second
@@ -101,7 +103,8 @@ func (st *Store) find(key string) *archive {
 }
 
 // Ingest は ctx が終わるまで、dir に ffmpeg が書いたセグメントをアーカイブに移し続ける。
-// ffmpeg は -hls_list_size 0（セグメントを消さない）と program_date_time で動かす。
+// ffmpeg は program_date_time で動かし、セグメントを消さない（delete_segments を付けない）。
+// プレイリストは直近の数本だけでもよく、EXT-X-MEDIA-SEQUENCE から数えてまだ取り込んでいないものを移す。
 // base があれば、ffmpeg の時刻（書いた時刻）の代わりに base からの長さで放送時刻を付ける
 // （録画ファイルから変換するときは、実際の時間より速く書くことがあるため）
 func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.Time) {
@@ -121,7 +124,8 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.T
 	}()
 
 	playlist := filepath.Join(dir, "index.m3u8")
-	consumed := 0
+	// 次に取り込むセグメントの番号（EXT-X-MEDIA-SEQUENCE から数える）
+	next := int64(0)
 	t := time.NewTicker(pollInterval)
 	defer t.Stop()
 	for {
@@ -134,9 +138,17 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.T
 		if err != nil {
 			continue
 		}
-		entries := parsePlaylist(b)
-		for ; consumed < len(entries); consumed++ {
-			e := entries[consumed]
+		first, entries := parsePlaylist(b)
+		if first > next {
+			// 取り込む前にプレイリストから外れた。抜けた区間の前後はつながっていない
+			st.logger.Warn("取り込む前にプレイリストから外れたセグメントがあります", "key", key, "missed", first-next)
+			a.mu.Lock()
+			a.pendingGap = len(a.segs) > 0
+			a.mu.Unlock()
+			next = first
+		}
+		for ; next < first+int64(len(entries)); next++ {
+			e := entries[next-first]
 			if !base.IsZero() {
 				e.start = base
 				base = base.Add(time.Duration(e.duration * float64(time.Second)))
@@ -157,7 +169,8 @@ func (a *archive) add(src string, e entry) error {
 	// 録画からの変換とライブの変換を切り替えたときに、同じ時間を両方が書いたら後から来た方を捨てる
 	if len(a.segs) > 0 {
 		last := a.segs[len(a.segs)-1].end()
-		if !s.start.IsZero() && !s.end().After(last.Add(overlapTolerance)) {
+		tolerance := min(overlapTolerance, time.Duration(s.duration*float64(time.Second)/2))
+		if !s.start.IsZero() && !s.end().After(last.Add(tolerance)) {
 			return os.Remove(src)
 		}
 		if s.start.IsZero() || s.start.Before(last) {
@@ -341,14 +354,17 @@ type entry struct {
 	start    time.Time
 }
 
-// parsePlaylist は ffmpeg が書いたプレイリストのセグメント
-func parsePlaylist(b []byte) []entry {
+// parsePlaylist は ffmpeg が書いたプレイリストの先頭のセグメントの番号（EXT-X-MEDIA-SEQUENCE）と、セグメント
+func parsePlaylist(b []byte) (int64, []entry) {
+	var first int64
 	var entries []entry
 	var cur entry
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		switch {
+		case strings.HasPrefix(line, "#EXT-X-MEDIA-SEQUENCE:"):
+			first, _ = strconv.ParseInt(strings.TrimPrefix(line, "#EXT-X-MEDIA-SEQUENCE:"), 10, 64)
 		case strings.HasPrefix(line, "#EXT-X-PROGRAM-DATE-TIME:"):
 			cur.start = parseTime(strings.TrimPrefix(line, "#EXT-X-PROGRAM-DATE-TIME:"))
 		case strings.HasPrefix(line, "#EXTINF:"):
@@ -361,7 +377,7 @@ func parsePlaylist(b []byte) []entry {
 			cur = entry{}
 		}
 	}
-	return entries
+	return first, entries
 }
 
 func parseTime(s string) time.Time {

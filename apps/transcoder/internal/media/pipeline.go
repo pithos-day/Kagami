@@ -45,12 +45,16 @@ type Runtime struct {
 	RawTS *rawts.Store
 }
 
+// errRetry は準備ができる前に ffmpeg が止まったとき。入力の解析を長くしてやり直す
+var errRetry = errors.New("準備ができる前に ffmpeg が止まりました")
+
 // Pipeline は 1 本の ffmpeg による HLS 変換。
 type Pipeline struct {
-	dir    string
-	ready  chan struct{}
-	done   chan struct{}
-	cancel context.CancelFunc
+	dir       string
+	ready     chan struct{}
+	readyOnce sync.Once
+	done      chan struct{}
+	cancel    context.CancelFunc
 
 	// signal はライブの受信状況。録画では nil
 	signal *SignalMeter
@@ -64,9 +68,18 @@ type Pipeline struct {
 
 func (p *Pipeline) Dir() string            { return p.dir }
 func (p *Pipeline) Ready() <-chan struct{} { return p.ready }
-func (p *Pipeline) Done() <-chan struct{}  { return p.done }
-func (p *Pipeline) Err() error             { p.mu.Lock(); defer p.mu.Unlock(); return p.err }
-func (p *Pipeline) setErr(err error)       { p.mu.Lock(); p.err = err; p.mu.Unlock() }
+func (p *Pipeline) markReady()             { p.readyOnce.Do(func() { close(p.ready) }) }
+func (p *Pipeline) isReady() bool {
+	select {
+	case <-p.ready:
+		return true
+	default:
+		return false
+	}
+}
+func (p *Pipeline) Done() <-chan struct{} { return p.done }
+func (p *Pipeline) Err() error            { p.mu.Lock(); defer p.mu.Unlock(); return p.err }
+func (p *Pipeline) setErr(err error)      { p.mu.Lock(); p.err = err; p.mu.Unlock() }
 
 // StartPosition は録画の実際の開始位置（秒）。バイト位置で読み始めるので、指定した位置と少しずれる
 func (p *Pipeline) StartPosition() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.start }
@@ -121,9 +134,17 @@ func (rt Runtime) start(src Source, q Quality, dir string, feed *Feed) *Pipeline
 	go func() {
 		defer close(p.done)
 		defer cancel()
-		if err := rt.run(ctx, p, src, q); err != nil && ctx.Err() == nil {
-			rt.Logger.Warn("変換が失敗しました", "dir", filepath.Base(dir), "err", err)
-			p.setErr(err)
+		for attempt := range Probes {
+			err := rt.run(ctx, p, src, q, attempt)
+			if errors.Is(err, errRetry) && ctx.Err() == nil {
+				rt.Logger.Info("入力の解析を長くしてやり直します", "dir", filepath.Base(dir), "analyzeduration", Probes[attempt+1].Duration)
+				continue
+			}
+			if err != nil && ctx.Err() == nil {
+				rt.Logger.Warn("変換が失敗しました", "dir", filepath.Base(dir), "err", err)
+				p.setErr(err)
+			}
+			return
 		}
 	}()
 	return p
@@ -135,7 +156,16 @@ type teeReadCloser struct {
 	io.Closer
 }
 
-func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) error {
+// run は attempt 番目の解析の長さ（Probes）で変換する。
+// 準備ができる前に ffmpeg が止まり、まだ長くできるなら errRetry を返す
+func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality, attempt int) error {
+	// やり直すときに、前の回の tsreadex・準備の確認・取り込みを止める
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	if attempt > 0 {
+		// 前の回のプレイリストが残っていると、準備ができたと誤って判断する
+		_ = os.RemoveAll(p.dir)
+	}
 	if err := os.MkdirAll(p.dir, 0o755); err != nil {
 		return fmt.Errorf("出力先を作れません: %w", err)
 	}
@@ -156,7 +186,7 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	defer rt.waitFilter(ctx, filter, body, filterStderr)
 
 	stderr := tailbuf.New(4096)
-	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q)...)
+	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt])...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr
@@ -169,7 +199,7 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 		return fmt.Errorf("ffmpeg を起動できません: %w", err)
 	}
 
-	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.ready)
+	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.markReady)
 	if src.Kind == Live && rt.Timeshift != nil {
 		key, _ := src.ShareKey(q.Name)
 		go rt.Timeshift.Ingest(ctx, key, p.dir, time.Time{})
@@ -179,11 +209,14 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	}
 
 	err = cmd.Wait()
-	if ctx.Err() != nil {
+	if parent.Err() != nil {
 		return nil // Stop された
 	}
 	if err != nil {
 		rt.Logger.Warn("ffmpeg が異常終了しました", "err", err, "stderr", stderr.String(), "tsreadex", filterStderr.String())
+		if !p.isReady() && attempt < len(Probes)-1 {
+			return errRetry
+		}
 		if src.Kind == Live {
 			return ErrLiveInterrupted
 		}
@@ -334,21 +367,38 @@ func (rt Runtime) OpenService(ctx context.Context, channelID int64, decode bool)
 	return res.Body, nil
 }
 
-// MinReadySegments は再生を始めてよいとみなすセグメント数
-const MinReadySegments = 2
+// MinReadySeconds は再生を始めてよいとみなす、変換済みの長さ（秒）。
+// ライブは最初の 0.5 秒のセグメント 2 本、録画は 2 秒のセグメント 1 本で始められる
+const MinReadySeconds = 1.0
 
-func watchReady(ctx context.Context, playlist string, ready chan<- struct{}) {
-	t := time.NewTicker(200 * time.Millisecond)
+func watchReady(ctx context.Context, playlist string, ready func()) {
+	t := time.NewTicker(50 * time.Millisecond)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if b, err := os.ReadFile(playlist); err == nil && bytes.Count(b, []byte("#EXTINF")) >= MinReadySegments {
-				close(ready)
+			if b, err := os.ReadFile(playlist); err == nil && playlistSeconds(b) >= MinReadySeconds {
+				ready()
 				return
 			}
 		}
 	}
+}
+
+// playlistSeconds は ffmpeg が書いたプレイリストにあるセグメントの長さの合計（秒）
+func playlistSeconds(b []byte) float64 {
+	total := 0.0
+	for line := range bytes.Lines(b) {
+		v, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("#EXTINF:"))
+		if !ok {
+			continue
+		}
+		v, _, _ = bytes.Cut(v, []byte(","))
+		if d, err := strconv.ParseFloat(string(v), 64); err == nil {
+			total += d
+		}
+	}
+	return total
 }

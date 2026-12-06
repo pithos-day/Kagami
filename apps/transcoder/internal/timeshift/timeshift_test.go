@@ -19,22 +19,39 @@ type fakeFFmpeg struct {
 	start time.Time
 	n     int
 	lines []string
+	// window はプレイリストに残す本数（-hls_list_size）。0 なら全部
+	window int
+	// seconds はセグメントの長さ。0 なら 2 秒
+	seconds float64
+	at      time.Time
 }
 
 func (f *fakeFFmpeg) write(count int) {
 	f.t.Helper()
+	seconds := f.seconds
+	if seconds == 0 {
+		seconds = 2
+	}
+	if f.at.IsZero() {
+		f.at = f.start
+	}
 	for range count {
 		name := fmt.Sprintf("seg%06d.ts", f.n)
 		if err := os.WriteFile(filepath.Join(f.dir, name), make([]byte, 100), 0o644); err != nil {
 			f.t.Fatal(err)
 		}
-		at := f.start.Add(time.Duration(f.n*2) * time.Second)
 		f.lines = append(f.lines,
-			"#EXT-X-PROGRAM-DATE-TIME:"+at.Format("2006-01-02T15:04:05.000-0700"),
-			"#EXTINF:2.000000,", name)
+			"#EXT-X-PROGRAM-DATE-TIME:"+f.at.Format("2006-01-02T15:04:05.000-0700"),
+			fmt.Sprintf("#EXTINF:%f,", seconds), name)
+		f.at = f.at.Add(time.Duration(seconds * float64(time.Second)))
 		f.n++
 	}
-	body := "#EXTM3U\n#EXT-X-VERSION:3\n" + strings.Join(f.lines, "\n") + "\n"
+	lines, first := f.lines, 0
+	if f.window > 0 && f.n > f.window {
+		first = f.n - f.window
+		lines = lines[first*3:]
+	}
+	body := fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:%d\n", first) + strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(f.dir, "index.m3u8"), []byte(body), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
@@ -225,4 +242,68 @@ func TestIngestKeepsBroadcastOrder(t *testing.T) {
 			t.Fatalf("時刻の順に並ぶ: %v の後に %v", a.segs[i-1].start, a.segs[i].start)
 		}
 	}
+}
+
+// ライブの変換はプレイリストに直近の数本しか残さない。番号で数えて、外れた分は切れ目にする
+func TestIngestSlidingPlaylist(t *testing.T) {
+	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
+	st := newStore(t)
+	st.now = func() time.Time { return base.Add(time.Minute) }
+	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base, window: 2}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		st.Ingest(ctx, "live:1:720p:main", f.dir, time.Time{})
+		close(done)
+	}()
+	count := func() int {
+		a := st.find("live:1:720p:main")
+		if a == nil {
+			return 0
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.segs)
+	}
+	waitFor := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for count() < want {
+			if time.Now().After(deadline) {
+				t.Fatalf("取り込みが終わらない（%d 件のはず、%d 件）", want, count())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	f.write(3) // 窓は 1, 2 番。0 番は取り込む前に外れた
+	waitFor(2)
+	f.write(1) // 窓は 2, 3 番。2 番はもう取り込んだ
+	waitFor(3)
+	cancel()
+	<-done
+
+	a := st.find("live:1:720p:main")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.segs) != 3 {
+		t.Fatalf("取り込んだ分を二重に入れない: %d 本", len(a.segs))
+	}
+	if !a.segs[0].start.Equal(base.Add(2 * time.Second)) {
+		t.Errorf("窓の先頭から取り込む: %v", a.segs[0].start)
+	}
+	if a.segs[1].discontinuity || a.segs[2].discontinuity {
+		t.Errorf("続けて取り込んだ分に切れ目は入れない")
+	}
+}
+
+// 0.5 秒のセグメントが前とつながっているときは、重なりとみなして捨てない
+func TestIngestKeepsShortSegments(t *testing.T) {
+	base := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
+	st := newStore(t)
+	st.now = func() time.Time { return base.Add(time.Minute) }
+	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base, seconds: 0.5005}
+	f.write(4)
+	ingest(t, st, f.dir, 4)
 }

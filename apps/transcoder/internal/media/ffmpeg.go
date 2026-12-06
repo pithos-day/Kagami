@@ -2,10 +2,43 @@ package media
 
 import (
 	"strconv"
+	"strings"
 )
 
 // SegmentSeconds は HLS のセグメント長。GOP もこれに合わせて、各セグメントをキーフレームから始める
 const SegmentSeconds = 2
+
+// ライブは最初の数本を短く切って、早く再生を始められるようにする。
+// ffmpeg は最初の hls_list_size 本ほどを -hls_init_time の長さで切る（-hls_list_size 0 だと無視する）ので、
+// プレイリストには直近の liveListSize 本だけを残す。セグメントは消さず、timeshift が番号で数えて取り込む
+const (
+	initSegmentSeconds = 0.5
+	liveListSize       = 6
+)
+
+// initKeyFrames は最初の短いセグメントを切れるように入れるキーフレームの時刻（秒）。
+// ffmpeg が短く切る本数は liveListSize 前後なので、少し多めに入れる
+func initKeyFrames() string {
+	var times []string
+	for i := range liveListSize + 3 {
+		times = append(times, strconv.FormatFloat(float64(i)*initSegmentSeconds, 'f', -1, 64))
+	}
+	return strings.Join(times, ",")
+}
+
+// Probe は ffmpeg が入力を解析する長さ（-analyzeduration はマイクロ秒、-probesize はバイト）。
+// 短いほど早く始まるが、放送の TS は先頭が壊れていることが多く、短すぎると解析しきれずに止まることがある
+type Probe struct {
+	Duration string
+	Size     string
+}
+
+// Probes は短い順。解析しきれずに準備ができる前に ffmpeg が止まったら、次の長さでやり直す
+// （3M・4M は以前の固定の値で、実測で決めたもの）
+var Probes = []Probe{
+	{Duration: "1M", Size: "1M"},
+	{Duration: "3M", Size: "4M"},
+}
 
 // PlaylistName は出力するプレイリストのファイル名
 const PlaylistName = "index.m3u8"
@@ -16,11 +49,10 @@ type Encoder struct {
 }
 
 // Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
-func (e Encoder) Args(src Source, q Quality) []string {
+func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
-	// 放送の TS は先頭が壊れていることが多い。解析の窓を広げ過ぎると開始が遅れるので、実測で決めた値にする
-	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", "3M", "-probesize", "4M")
+	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", probe.Duration, "-probesize", probe.Size)
 	if e.HWAccel == "vaapi" {
 		args = append(args,
 			"-hwaccel", "vaapi",
@@ -61,6 +93,11 @@ func (e Encoder) Args(src Source, q Quality) []string {
 	args = append(args,
 		"-b:v", vb, "-maxrate", maxrate, "-bufsize", bufsize,
 		"-g", gop, "-keyint_min", gop,
+	)
+	if src.Kind == Live {
+		args = append(args, "-force_key_frames", initKeyFrames())
+	}
+	args = append(args,
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(q.AudioBitrate)+"k",
 	)
 
@@ -75,7 +112,11 @@ func (e Encoder) Args(src Source, q Quality) []string {
 	if src.Kind == Live {
 		// ライブはセグメントを消さずに書き続け、timeshift が取り込んで巻き戻せるように残す。
 		// 時刻（PROGRAM-DATE-TIME）を付けて、どの放送時刻のセグメントかを分かるようにする
-		args = append(args, "-hls_list_size", "0", "-hls_flags", "independent_segments+program_date_time")
+		args = append(args,
+			"-hls_init_time", strconv.FormatFloat(initSegmentSeconds, 'f', -1, 64),
+			"-hls_list_size", strconv.Itoa(liveListSize),
+			"-hls_flags", "independent_segments+program_date_time",
+		)
 	} else {
 		// 録画は変換済みの範囲を全部残して、その範囲ならシークできるようにする
 		args = append(args, "-hls_list_size", "0", "-hls_playlist_type", "event", "-hls_flags", "independent_segments")
