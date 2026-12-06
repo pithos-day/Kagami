@@ -276,15 +276,10 @@ func (p *Prober) stateOf(pr *probe) State {
 	samples := append([]dropSample(nil), pr.samples...)
 	cn, cnAt, cnTried := pr.cn, pr.cnAt, pr.cnTried
 	pr.mu.Unlock()
-	s := State{ChannelID: pr.channelID, Status: Tuning, CNStatus: CNOff}
-	if p.cn != nil {
-		s.CNStatus = CNUnavailable
-		if !cnTried {
-			s.CNStatus = CNPending
-		}
-		if !cnAt.IsZero() && p.now().Sub(cnAt) < cnStale {
-			s.CNStatus, s.CN = CNOK, &cn
-		}
+	cnFresh := p.cn != nil && !cnAt.IsZero() && p.now().Sub(cnAt) < cnStale
+	s := State{ChannelID: pr.channelID, Status: Tuning, CNStatus: cnStatus(p.cn != nil, cnTried, cnFresh)}
+	if s.CNStatus == CNOK {
+		s.CN = &cn
 	}
 	switch {
 	case err != nil:
@@ -303,6 +298,20 @@ func (p *Prober) stateOf(pr *probe) State {
 		s.Total.Packets, s.Total.Errors = mergeErrors(s.Total.Packets, s.Total.Errors, s.Total.TEI)
 	}
 	return s
+}
+
+// cnStatus は C/N を出せるかどうか。configured は C/N を読む先があるか、tried は測ってみたか、fresh は直近 cnStale 以内に測れたか
+func cnStatus(configured, tried, fresh bool) CNStatus {
+	switch {
+	case !configured:
+		return CNOff
+	case fresh:
+		return CNOK
+	case !tried:
+		return CNPending
+	default:
+		return CNUnavailable
+	}
 }
 
 // mergeErrors は受け取った TS の欠け（連続性カウンタの飛び）と TEI を 1 つのエラーの数にまとめる。
