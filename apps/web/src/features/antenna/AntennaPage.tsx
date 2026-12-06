@@ -121,7 +121,7 @@ export const AntennaPage = () => {
         {selected !== undefined && (
           <Detail
             name={channelName(selected)}
-            state={current?.channelId === selected ? current : undefined}
+            state={current}
             error={blocked ?? antenna.error?.message ?? current?.error}
             onStop={() => setSelected(undefined)}
           />
