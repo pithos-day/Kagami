@@ -22,10 +22,8 @@ const (
 // EPGStation の録画には予約の ID が残らないので、予約がまだある録画中に決める
 func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
-	t := time.NewTicker(ownersInterval)
-	defer t.Stop()
 	var lastCleanup time.Time
-	for {
+	runEvery(ctx, ownersInterval, func() {
 		if err := srv.stepOwners(ctx); err != nil {
 			cfg.Logger.Warn("録画を予約した人を決められません", "err", err)
 		}
@@ -35,6 +33,16 @@ func KeepRecordedOwners(ctx context.Context, cfg Config, s *store.Store) {
 				cfg.Logger.Warn("消えた録画の記録を片付けられません", "err", err)
 			}
 		}
+	})
+}
+
+// runEvery は tick をすぐに 1 回呼び、そのあと ctx が終わるまで interval ごとに呼ぶ。
+// エラーのログは tick の中で出す（止めたときのエラーを出さないかどうかはループごとに違う）
+func runEvery(ctx context.Context, interval time.Duration, tick func()) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		tick()
 		select {
 		case <-ctx.Done():
 			return

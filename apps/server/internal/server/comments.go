@@ -94,10 +94,8 @@ func KeepRecordingComments(ctx context.Context, cfg Config, s *store.Store) {
 		return
 	}
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
-	t := time.NewTicker(commentsInterval)
-	defer t.Stop()
 	var lastCleanup time.Time
-	for {
+	runEvery(ctx, commentsInterval, func() {
 		if err := srv.stepComments(ctx, time.Now()); err != nil {
 			cfg.Logger.Warn("録画のコメントを保存できません", "err", err)
 		}
@@ -107,12 +105,7 @@ func KeepRecordingComments(ctx context.Context, cfg Config, s *store.Store) {
 				cfg.Logger.Warn("消えた録画のコメントを片付けられません", "err", err)
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	})
 }
 
 type recordingProgram struct {

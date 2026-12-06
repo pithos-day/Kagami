@@ -91,21 +91,14 @@ func KeepArchive(ctx context.Context, cfg Config, s *store.Store) {
 		return
 	}
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
-	t := time.NewTicker(archiveInterval)
-	defer t.Stop()
-	for {
+	runEvery(ctx, archiveInterval, func() {
 		if err := srv.stepArchive(ctx); err != nil && ctx.Err() == nil {
 			cfg.Logger.Warn("録画のエンコードを進められません", "err", err)
 		}
 		if err := srv.deleteArchivedTS(ctx); err != nil && ctx.Err() == nil {
 			cfg.Logger.Warn("エンコードした録画の TS を消せません", "err", err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	})
 }
 
 func (srv *Server) stepArchive(ctx context.Context) error {

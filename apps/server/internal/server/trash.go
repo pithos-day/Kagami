@@ -217,18 +217,11 @@ func (srv *Server) purgeTrashed(ctx context.Context, id int64, t store.Trashed) 
 // KeepTrash は ctx が終わるまで、ゴミ箱に入れてから期限が過ぎた録画を消す
 func KeepTrash(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
-	t := time.NewTicker(trashInterval)
-	defer t.Stop()
-	for {
+	runEvery(ctx, trashInterval, func() {
 		if err := srv.purgeExpiredTrash(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			cfg.Logger.Warn("ゴミ箱の録画を消せません", "err", err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	})
 }
 
 func (srv *Server) purgeExpiredTrash(ctx context.Context, now time.Time) error {
