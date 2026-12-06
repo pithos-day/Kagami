@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { io } from 'socket.io-client';
+import { ownersKey } from '../kagami/auth.ts';
 import { queryKeys } from './queries.ts';
 
 /**
@@ -15,6 +16,8 @@ export const useEpgEvents = () => {
     socket.on('updateStatus', () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.reserves });
       void queryClient.invalidateQueries({ queryKey: queryKeys.reserveLists });
+      // 予約やルールが増えたら、作成者も取り直す（server が記録するのは EPGStation が応答してから）
+      void queryClient.invalidateQueries({ queryKey: ownersKey });
       void queryClient.invalidateQueries({ queryKey: queryKeys.rules });
       void queryClient.invalidateQueries({ queryKey: queryKeys.recorded });
       void queryClient.invalidateQueries({ queryKey: queryKeys.storages });

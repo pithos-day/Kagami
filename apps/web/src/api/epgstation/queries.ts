@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { createReserveKey, rememberOwner } from '../kagami/auth.ts';
 import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
 
@@ -137,8 +138,10 @@ const useInvalidateReserves = () => {
 export const useAddReserve = () => {
   const invalidate = useInvalidateReserves();
   return useMutation({
+    mutationKey: createReserveKey,
     mutationFn: async (programId: number) =>
       unwrap(await epg.POST('/reserves', { body: { programId, allowEndLack: true } })),
+    onSuccess: ({ reserveId }) => rememberOwner('reserves', reserveId),
     onSettled: invalidate,
   });
 };
@@ -219,9 +222,12 @@ const useInvalidateRules = () => {
 export const useSaveRule = () => {
   const invalidate = useInvalidateRules();
   return useMutation({
+    mutationKey: createReserveKey,
     mutationFn: async ({ ruleId, rule }: { ruleId?: number; rule: RuleOption }) => {
       if (ruleId === undefined) {
-        return unwrap(await epg.POST('/rules', { body: rule })).ruleId;
+        const created = unwrap(await epg.POST('/rules', { body: rule })).ruleId;
+        rememberOwner('rules', created);
+        return created;
       }
       const { response } = await epg.PUT('/rules/{ruleId}', {
         params: { path: { ruleId } },

@@ -12,6 +12,7 @@ import {
   reserveBlockedReason,
   reserveOwner,
   useOwners,
+  useOwnersPending,
   useStorageStatus,
 } from '../api/kagami/auth.ts';
 import { useIsAdmin } from '../features/auth/currentUser.ts';
@@ -34,6 +35,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
   const ref = useRef<HTMLDialogElement>(null);
   const isAdmin = useIsAdmin();
   const owners = useOwners();
+  const ownersPending = useOwnersPending();
   const owner = mark
     ? reserveOwner(owners.data, { id: mark.reserveId, ruleId: mark.ruleId })
     : undefined;
@@ -64,7 +66,11 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
       {mark && mark.state !== 'skip' && (
         <p className="program-dialog-meta flex items-center">
           {mark.ruleId !== undefined ? 'ルールで予約' : '予約'}：
-          <PersonLabel userId={owner} unknownLabel="不明（Kagami 以外で予約）" />
+          <PersonLabel
+            userId={owner}
+            unknownLabel="不明（Kagami 以外で予約）"
+            pending={ownersPending}
+          />
         </p>
       )}
       {program.description && <p>{program.description}</p>}

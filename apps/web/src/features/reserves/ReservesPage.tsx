@@ -6,7 +6,7 @@ import {
   useReserves,
   useUnskipReserve,
 } from '../../api/epgstation/queries.ts';
-import { reserveOwner, useOwners } from '../../api/kagami/auth.ts';
+import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/auth.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatRange } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
@@ -15,6 +15,7 @@ import { ReservesTabs } from './ReservesTabs.tsx';
 export const ReservesPage = () => {
   const reserves = useReserves();
   const owners = useOwners();
+  const ownersPending = useOwnersPending();
   const isAdmin = useIsAdmin();
   const channels = useChannels();
   const deleteReserve = useDeleteReserve();
@@ -70,7 +71,10 @@ export const ReservesPage = () => {
                 {/* アイコンが行の高さより大きいので、行ごと中央にそろえる（上下の行に被らないように） */}
                 <p className="list-meta mt-0.5 flex items-center">
                   {reserve.ruleId !== undefined ? 'ルールで予約' : '予約'}：
-                  <PersonLabel userId={reserveOwner(owners.data, reserve)} />
+                  <PersonLabel
+                    userId={reserveOwner(owners.data, reserve)}
+                    pending={ownersPending}
+                  />
                 </p>
               </div>
               {!isAdmin ? null : reserve.isSkip ? (

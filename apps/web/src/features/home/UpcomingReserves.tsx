@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { useChannels, useReserves } from '../../api/epgstation/queries.ts';
-import { reserveOwner, useOwners } from '../../api/kagami/auth.ts';
+import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/auth.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -13,6 +13,7 @@ const LIMIT = 8;
 const UpcomingReserves = () => {
   const reserves = useReserves();
   const owners = useOwners();
+  const ownersPending = useOwnersPending();
   const channels = useChannels();
   const channelById = useMemo(
     () => new Map(channels.data?.map((channel) => [channel.id, channel])),
@@ -48,7 +49,7 @@ const UpcomingReserves = () => {
               </p>
               <p className="m-0 line-clamp-2 text-sm font-semibold leading-snug">{reserve.name}</p>
               <p className="m-0 mt-1 text-xs text-muted-foreground">
-                <PersonLabel userId={reserveOwner(owners.data, reserve)} />
+                <PersonLabel userId={reserveOwner(owners.data, reserve)} pending={ownersPending} />
               </p>
             </div>
           </li>
