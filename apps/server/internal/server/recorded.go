@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -102,7 +104,26 @@ func (srv *Server) matchOwners(recs []recordingProgram, reserves []reserveSlot) 
 	return errors.Join(errs...)
 }
 
-// cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置・エンコードの記録）を消す
+// forgetRecorded は録画を消したときに、その録画のコメント・字幕と副音声と、予約した人・お気に入り・視聴位置・エンコードの記録も消す
+func (srv *Server) forgetRecorded(id int64) {
+	srv.removeArchiveFiles(id)
+	if srv.store != nil {
+		if err := srv.store.ForgetRecorded(id); err != nil {
+			srv.cfg.Logger.Warn("録画の記録を消せません", "recordedId", id, "err", err)
+		}
+	}
+	if srv.cfg.CommentsDir == "" {
+		return
+	}
+	for _, pending := range []bool{false, true} {
+		if err := os.Remove(srv.commentsPath(id, pending)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			srv.cfg.Logger.Warn("録画のコメントを消せません", "recordedId", id, "err", err)
+		}
+	}
+}
+
+// cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置・エンコードの記録）と字幕・副音声を消す。
+// コメントのファイルはここでは消さず、cleanupComments が片付ける
 func (srv *Server) cleanupRecorded(ctx context.Context) error {
 	for _, id := range srv.store.KnownRecorded() {
 		found, err := srv.recordedExists(ctx, id)

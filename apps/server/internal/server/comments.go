@@ -88,24 +88,6 @@ func exists(name string) bool {
 	return err == nil
 }
 
-// forgetRecorded は録画を消したときに、その録画のコメントと、予約した人・お気に入り・視聴位置の記録も消す
-func (srv *Server) forgetRecorded(id int64) {
-	srv.removeArchiveFiles(id)
-	if srv.store != nil {
-		if err := srv.store.ForgetRecorded(id); err != nil {
-			srv.cfg.Logger.Warn("録画の記録を消せません", "recordedId", id, "err", err)
-		}
-	}
-	if srv.cfg.CommentsDir == "" {
-		return
-	}
-	for _, pending := range []bool{false, true} {
-		if err := os.Remove(srv.commentsPath(id, pending)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			srv.cfg.Logger.Warn("録画のコメントを消せません", "recordedId", id, "err", err)
-		}
-	}
-}
-
 // KeepRecordingComments は ctx が終わるまで、録画中の番組の実況チャンネルを決め、終わった録画のコメントを保存する
 func KeepRecordingComments(ctx context.Context, cfg Config, s *store.Store) {
 	if cfg.CommentsDir == "" || cfg.JikkyoURL == nil {
@@ -316,7 +298,7 @@ func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadCommen
 	return out, nil
 }
 
-// cleanupComments は EPGStation で消された録画のコメントを消す
+// cleanupComments はコメントを保存した録画のうち、EPGStation で消されたものを forgetRecorded で片付ける（コメント以外の記録も消す）
 func (srv *Server) cleanupComments(ctx context.Context) error {
 	entries, err := os.ReadDir(srv.cfg.CommentsDir)
 	if errors.Is(err, fs.ErrNotExist) {
