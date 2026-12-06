@@ -42,6 +42,28 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	videoURL := m.epgStationURL + "/api/videos/" + strconv.FormatInt(req.VideoFileID, 10)
 	// 番組の途中から始まった録画なら、その前を視聴した分を先頭につなげる
 	pre := m.preparePrefix(ctx, req, videoURL, dir)
+	res, err := m.encodeWith(ctx, req, dir, videoURL, pre, progress)
+	// 前に足したせいで失敗したかもしれないので、録画だけでもう一度エンコードする（録画の mp4 を失わないように）
+	var upErr uploadError
+	if err != nil && pre.ok() && ctx.Err() == nil && !errors.As(err, &upErr) {
+		m.logger.Warn("視聴した分を前に足したエンコードが失敗したので、録画だけでやり直します", "recordedId", req.RecordedID, "err", err)
+		// ffmpeg は出力があると上書きせずに止まるので、途中までの出力を消しておく
+		for _, name := range []string{pre.path, filepath.Join(dir, videoFile), filepath.Join(dir, SubAudioFile), filepath.Join(dir, captionsTemp)} {
+			_ = os.Remove(name)
+		}
+		return m.encodeWith(ctx, req, dir, videoURL, prefix{}, progress)
+	}
+	return res, err
+}
+
+// uploadError は EPGStation への登録の失敗（エンコードはできている）
+type uploadError struct{ err error }
+
+func (e uploadError) Error() string { return e.err.Error() }
+func (e uploadError) Unwrap() error { return e.err }
+
+// encodeWith は pre を前に足して（空なら録画だけを）エンコードする
+func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL string, pre prefix, progress func(float64)) (result, error) {
 	input, size, tsDuration, err := m.openInput(ctx, req, videoURL)
 	if err != nil {
 		return result{}, err
@@ -169,7 +191,7 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	if !req.DryRun {
 		progress(0.995)
 		if err := m.upload(ctx, req, filepath.Join(dir, videoFile)); err != nil {
-			return result{}, err
+			return result{}, uploadError{err}
 		}
 	}
 	return result{captions: captions, subAudio: subAudio, duration: probe.duration}, nil

@@ -66,7 +66,7 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 	log := m.logger.With("recordedId", req.RecordedID)
 	duration, err := fetchDuration(ctx, videoURL)
 	if err != nil {
-		log.Debug("録画の長さが分からないので、前の部分は足しません", "err", err)
+		log.Info("録画の長さが分からないので、前の部分は足しません", "err", err)
 		return prefix{}
 	}
 	// 録画ファイルの先頭の放送時刻は、いまの長さから見積もる（1〜2 秒ずれることがある）
@@ -77,7 +77,7 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 	}
 	run, ok := m.prefixes.RunBefore(liveKeys(req.ChannelID), programStart, fileStart, prefixMaxGap)
 	if !ok {
-		log.Info("番組の途中から録画が始まりましたが、その前を視聴した分は残っていません")
+		log.Info("番組の途中から録画が始まりましたが、その前を視聴した分は残っていません", "fileStart", fileStart)
 		return prefix{}
 	}
 	end := run.End
@@ -86,6 +86,7 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 	}
 	length := end.Sub(run.Start)
 	if length < prefixMinLength {
+		log.Info("視聴した分が短いので、前の部分は足しません", "seconds", length.Seconds())
 		return prefix{}
 	}
 	width, height, sar, err := m.probeVideo(ctx, videoURL)
