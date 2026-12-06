@@ -211,12 +211,21 @@ const CommentSettings = () => {
   );
 };
 
-/** 見本のコメント。流れるもの 3 つ（白・色付き・大きい）と、上に固定するもの 1 つ */
+/**
+ * 見本のコメント。流れるもの 3 つ（白・白・黄色）と、よくある使い方の「赤・大きい・下に固定」1 つ。
+ * 位置の指定を出さないときは、固定するものも flow の位置に流れるコメントとして置く
+ */
 const SAMPLES = [
   { text: 'きたああああ', color: '#ffffff', size: 1, row: 1, left: 52 },
   { text: 'この曲すき', color: '#ffff00', size: 1, row: 3, left: 18 },
-  { text: 'うおおお', color: '#ff8080', size: 1.4, row: 4.6, left: 55 },
-  { text: '888888', color: '#ffffff', size: 1, row: 0, left: undefined },
+  { text: '888888', color: '#ffffff', size: 1, row: 0, left: 8 },
+  {
+    text: '神回確定',
+    color: '#ff0000',
+    size: 1.4,
+    fixed: 'shita',
+    flow: { row: 5, left: 60 },
+  },
 ] as const;
 
 /**
@@ -249,20 +258,37 @@ const CommentPreview = ({
       <img src={previewImage} alt="" className="absolute inset-0 size-full object-cover" />
       <div className="absolute inset-0" style={{ opacity }}>
         {SAMPLES.map((s) => {
-          // 位置の指定を出さないときは、上に固定する見本も流れるコメントと同じ並びに置く
-          const fixed = s.left === undefined && positions;
-          const row = s.left === undefined && !positions ? 2 : s.row;
-          const left = s.left ?? (positions ? 50 : 30);
+          const size = fontSize(s.size);
+          const color = colors ? s.color : '#ffffff';
+          // 下に固定するものは、操作部の上に中央寄せで出す（実際のプレイヤーでは、再生中は操作部が隠れて一番下に出る）
+          if ('fixed' in s && positions) {
+            return (
+              <span
+                key={s.text}
+                className="jikkyo-comment"
+                style={{
+                  fontSize: size,
+                  color,
+                  top: 'auto',
+                  bottom: '22%',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                }}
+              >
+                {s.text}
+              </span>
+            );
+          }
+          const { row, left } = 'flow' in s ? s.flow : s;
           return (
             <span
               key={s.text}
               className="jikkyo-comment"
               style={{
-                fontSize: fontSize(s.size),
-                color: colors ? s.color : '#ffffff',
+                fontSize: size,
+                color,
                 top: `calc(${rowHeight} * ${row} * ${scale} + 2%)`,
                 left: `${left}%`,
-                transform: fixed ? 'translateX(-50%)' : undefined,
               }}
             >
               {s.text}
