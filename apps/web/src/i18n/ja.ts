@@ -36,6 +36,7 @@ export const ja = {
   'userMenu.open': 'ユーザーメニューを開く',
   'userMenu.mine': 'マイ録画',
   'userMenu.favorites': 'お気に入り',
+  'userMenu.history': '視聴履歴',
   'userMenu.account': 'アカウント設定',
   'userMenu.appearance': '外観設定',
   'userMenu.appSettings': 'アプリの設定',
@@ -47,6 +48,20 @@ export const ja = {
   'person.deleted': '削除されたユーザー',
 
   // 録画
+  // 視聴履歴
+  'history.title': '視聴履歴',
+  'history.count': '{count} 件',
+  'history.empty': 'まだ視聴した番組はありません。ライブや録画を 10 秒ほど見ると、ここに残ります。',
+  'history.kind.live': 'ライブ',
+  'history.kind.recorded': '録画',
+  'history.watchedAt': '{time} に視聴',
+  'history.retention': '{days} 日より前の履歴は、サムネイルごと自動で削除されます。',
+  'history.retention.unlimited': '履歴は削除するまで残ります。',
+  'history.delete': '履歴から削除',
+  'history.clear': 'すべて削除',
+  'history.clear.title': '視聴履歴をすべて削除しますか？',
+  'history.clear.description': 'サムネイルも削除され、元に戻せません。',
+
   'recorded.mine': 'マイ録画',
   'recorded.mine.empty': '自分が予約した録画はありません。',
   'recorded.favorites': 'お気に入り',
@@ -174,6 +189,12 @@ export const ja = {
   'appSettings.storage.action.remove': '古い録画から消す',
   'appSettings.storage.action.warn': '表示だけ',
   'appSettings.storage.invalid': '0 以上の数を入れてください',
+  'appSettings.history': '視聴履歴',
+  'appSettings.history.description':
+    'すべてのユーザーの視聴履歴を残す期間です。過ぎた履歴はサムネイルごと削除します。',
+  'appSettings.history.retention': '保持期間',
+  'appSettings.history.retention.days': '{days} 日',
+  'appSettings.history.retention.unlimited': '無制限',
   'appSettings.users': 'ユーザー',
   'appSettings.users.count': 'ユーザー {count} 人',
   'appSettings.users.description': '権限の変更、パスワードの再設定、削除ができます。',
@@ -236,11 +257,23 @@ export const ja = {
   'appearance.comments.heatmap.description':
     'コメントのある録画で、再生バーの上に盛り上がったところを山の形で表示します。',
   'appearance.reset': '既定に戻す',
+  'appearance.comments.color': 'コメントの色を反映する',
+  'appearance.comments.color.description':
+    'オフにすると、色を指定したコメントもすべて白で表示します。',
+  'appearance.comments.sizeCommand': 'コメントの大きさの指定を反映する',
+  'appearance.comments.sizeCommand.description':
+    'オフにすると、大きい・小さいを指定したコメントもすべて標準の大きさで表示します。',
   'appearance.player': 'プレイヤー',
   'appearance.player.description': '視聴と録画の再生に使うプレイヤーの設定です。',
   'appearance.player.screenshotClipboard': 'スクリーンショットをクリップボードにもコピーする',
   'appearance.player.screenshotClipboard.description':
     'プレイヤーのカメラのボタン（キーボードでは S）で撮った画像を、保存するのに加えてクリップボードにコピーします。',
+  'appearance.player.screenshotOverlay': 'スクリーンショットに重ねるもの',
+  'appearance.player.screenshotOverlay.description':
+    'プレイヤーで表示しているものだけを重ねます。オフにすると、表示していても重ねません。',
+  'appearance.player.screenshotOverlay.captions': '字幕',
+  'appearance.player.screenshotOverlay.comments': '実況コメント',
+  'appearance.player.screenshotOverlay.clock': '放送時刻（録画）',
 
   // ライブ視聴
   'live.onAir': '放送中',
@@ -295,6 +328,23 @@ export const ja = {
   'player.signal.poor': '受信が悪い（欠け {percent}%）',
 
   // プレイヤーの設定
+  'player.menu.back': '戻る',
+  'player.speed': '再生速度',
+  'player.speed.normal': '標準',
+  'player.speed.value': '{rate}x',
+  'player.speed.custom': 'スライダーで細かく調整できます（0.25〜3 倍）',
+  'player.clock': '放送時刻を表示',
+  'player.rewind': '10 秒戻る',
+  'player.forward': '10 秒進む',
+  'player.forward.atLive': 'ライブの最新の位置を再生しています',
+  'player.pip': 'ピクチャー イン ピクチャー',
+  'player.pip.exit': 'ピクチャー イン ピクチャーを終了',
+  'player.pip.playing': 'ピクチャー イン ピクチャーで再生しています',
+  'player.pip.back': 'ここに戻す',
+  'player.pip.unsupported': 'このブラウザはピクチャー イン ピクチャーに対応していません',
+  'player.pip.insecure':
+    'HTTPS で開いていないので、ブラウザがピクチャー イン ピクチャーを許可しません',
+  'player.pip.failed': 'ピクチャー イン ピクチャーを開けません: {reason}',
 
   // 実況コメント
   'comments.show': 'コメントを流す',

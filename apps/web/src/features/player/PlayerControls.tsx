@@ -8,19 +8,32 @@ import {
   MessageSquareText,
   Minimize,
   Pause,
+  PictureInPicture2,
   Play,
+  RotateCcw,
+  RotateCw,
   Settings,
   Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
+import { useWatchHistory } from '../history/useWatchHistory.ts';
+import { BroadcastClock } from './BroadcastClock.tsx';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
+import { usePip } from './pip.tsx';
+import { clockSetting, screenshotOverlaySetting } from './playerPrefs.ts';
 import { SeekBar } from './SeekBar.tsx';
-import { type AudioSetting, type QualitySetting, SettingsMenu } from './SettingsMenu.tsx';
+import {
+  type AudioSetting,
+  type QualitySetting,
+  SettingsMenu,
+  type SpeedSetting,
+} from './SettingsMenu.tsx';
 import {
   captureFrame,
   clipboardImageUnavailable,
@@ -33,13 +46,17 @@ import {
 import { applyLiveSeek, liveWallTime, seekableEnd, seekableStart, seekRecorded } from './seek.ts';
 import { TimeLabel } from './TimeLabel.tsx';
 import {
+  isAtLiveEdge,
   isPlayingRecording,
   type LiveProgram,
   type LiveRecording,
   resolveLiveSeekBy,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
+import { type MediaInfo, useMediaSession } from './useMediaSession.ts';
 import { screenshotClipboardEnabled } from './useScreenshotSetting.ts';
+import { useTick } from './useTick.ts';
+import { useWakeLock } from './useWakeLock.ts';
 
 /**
  * 再生バーの時間軸。
@@ -93,6 +110,14 @@ type Props = {
   };
   audio?: AudioSetting;
   quality?: QualitySetting;
+  /** 再生速度（録画だけ）。値は呼ぶ側で持つ（画質などを変えて操作部を作り直しても速度を保つ） */
+  speed?: SpeedSetting;
+  /** 録画で、再生位置 0 秒の放送時刻（Unix ミリ秒）。あれば放送当時の時計を出せる */
+  broadcastStart?: number;
+  /** OS のメディアの操作に出す番組名など */
+  info?: MediaInfo;
+  /** 視聴履歴に残す番組（しばらく再生したら記録する）。残さないときは渡さない */
+  history?: HistoryTarget;
   /** 再生バーの上に出す勢いのグラフ（再生バーを等分した区間ごとの 0〜1） */
   heatmap?: readonly number[];
 };
@@ -111,6 +136,10 @@ export const PlayerControls = ({
   comments,
   audio,
   quality,
+  speed,
+  broadcastStart,
+  info,
+  history,
   heatmap,
 }: Props) => {
   const { video, hls } = media;
@@ -120,6 +149,19 @@ export const PlayerControls = ({
   useEffect(() => applyPlayerVolume(sound), [sound]);
   const playback = usePlayback(video, sound);
   const fragments = useFragments(hls);
+  const pip = usePip();
+  const clockOn = clockSetting.use();
+  // 再生速度は、読み込み直しで戻らないよう既定の速度にも入れる
+  const rate = speed?.value ?? 1;
+  useEffect(() => {
+    video.defaultPlaybackRate = rate;
+    video.playbackRate = rate;
+  }, [video, rate]);
+  /** 録画の先頭からの再生位置（秒） */
+  const position = () => (timeline.kind === 'recorded' ? timeline.offset : 0) + video.currentTime;
+  /** いま映っている場面の放送時刻（録画で、放送時刻が分かるときだけ） */
+  const wallClock =
+    broadcastStart === undefined ? undefined : () => broadcastStart + position() * 1000;
   const [visible, setVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -210,7 +252,13 @@ export const PlayerControls = ({
   const takeScreenshot = () => {
     const copy = screenshotClipboardEnabled();
     const unavailable = copy ? clipboardImageUnavailable() : undefined;
-    const image = captureFrame(video);
+    // 表示しているものだけを、設定で重ねるとしたものだけ重ねる
+    const overlay = screenshotOverlaySetting.get();
+    const image = captureFrame(video, {
+      captions: overlay.captions && captions?.value === true,
+      comments: overlay.comments && commentsOn,
+      clock: overlay.clock && clockOn && wallClock ? wallClock() : undefined,
+    });
     // クリップボードへの書き込みは押した操作の中で始める。保存はコピーを待たない
     const copying =
       copy && !unavailable
@@ -264,6 +312,35 @@ export const PlayerControls = ({
     video.currentTime = Math.max(seekableStart(video), Math.min(end, video.currentTime + seconds));
   };
 
+  useMediaSession(video, {
+    info,
+    seekBy,
+    seekTo:
+      timeline.kind === 'recorded'
+        ? (to) => seekRecorded(video, timeline, to)
+        : timeline.kind === 'file'
+          ? (to) => {
+              video.currentTime = to;
+            }
+          : undefined,
+    position:
+      timeline.kind === 'recorded'
+        ? () => ({ position: position(), duration: timeline.duration })
+        : timeline.kind === 'file'
+          ? () => ({ position: video.currentTime, duration: video.duration })
+          : undefined,
+  });
+  useWakeLock(video);
+  useWatchHistory(video, history);
+
+  const togglePip = () => {
+    if (!pip) return;
+    if (pip.unavailable && !pip.active) return flash(pip.unavailable);
+    void pip.toggle(video).then((error) => {
+      if (error) flash(error);
+    });
+  };
+
   // キーボード操作（プレイヤーにフォーカスがあるとき）
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
@@ -275,6 +352,7 @@ export const PlayerControls = ({
       ['k', togglePlay],
       ['m', toggleMute],
       ['f', goFullscreen],
+      ['i', pip ? togglePip : undefined],
       ['s', takeScreenshot],
       ['c', captions && (() => captions.onChange(!captions.value))],
       ['d', comments && !comments.disabledReason ? toggleComments : undefined],
@@ -294,8 +372,9 @@ export const PlayerControls = ({
       ref={rootRef}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: キーボード操作を受けるためにフォーカスできるようにする
       tabIndex={0}
+      // 時計とメニューの大きさをプレイヤーの大きさから決める（コンテナクエリ）
       className={cn(
-        'absolute inset-0 flex flex-col justify-end outline-none select-none',
+        'absolute inset-0 flex flex-col justify-end outline-none select-none [container-type:size]',
         !visible && !menuOpen && 'cursor-none',
       )}
       // タッチでは指が少し動いただけでも pointermove が来るので、操作部を出すのはマウスのときだけにする
@@ -335,25 +414,29 @@ export const PlayerControls = ({
         onDoubleClick={goFullscreen}
       />
 
-      {/* タッチの画面では、操作部を出したときに中央へ大きな再生・一時停止ボタンを出す */}
-      <button
-        type="button"
-        aria-label={playback.paused ? t('player.play') : t('player.pause')}
-        className={cn(
-          'absolute top-1/2 left-1/2 hidden size-16 -translate-1/2 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white transition-opacity duration-200 pointer-coarse:flex',
-          visible || menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-        onClick={() => {
+      {wallClock && clockOn && <BroadcastClock video={video} wallTime={wallClock} />}
+
+      {/* タッチの画面では、操作部を出したときに中央へ大きな再生・一時停止ボタンと、10 秒戻る・進むボタンを出す */}
+      <TouchControls
+        video={video}
+        hls={hls}
+        timeline={timeline}
+        fragments={fragments}
+        paused={playback.paused}
+        shown={visible || menuOpen}
+        onPlay={() => {
           togglePlay();
           show();
         }}
-      >
-        {playback.paused ? (
-          <Play className="size-8 translate-x-0.5 fill-current" />
-        ) : (
-          <Pause className="size-8 fill-current" />
-        )}
-      </button>
+        onSeek={(seconds) => {
+          seekBy(seconds);
+          show();
+        }}
+        onBlocked={(message) => {
+          flash(message);
+          show();
+        }}
+      />
 
       <div
         className={cn(
@@ -419,7 +502,7 @@ export const PlayerControls = ({
               )}
             </IconButton>
           )}
-          {(audio || quality) && (
+          {(audio || quality || speed || wallClock) && (
             <div className="relative">
               <IconButton
                 label={t('player.settings')}
@@ -429,16 +512,35 @@ export const PlayerControls = ({
                 <Settings className={cn('size-5 transition-transform', menuOpen && 'rotate-45')} />
               </IconButton>
               {menuOpen && (
-                <SettingsMenu audio={audio} quality={quality} onClose={() => setMenuOpen(false)} />
+                <SettingsMenu
+                  audio={audio}
+                  quality={quality}
+                  speed={speed}
+                  clock={wallClock ? { value: clockOn, onChange: clockSetting.set } : undefined}
+                  onClose={() => setMenuOpen(false)}
+                />
               )}
             </div>
           )}
-          <IconButton
-            label={fullscreen ? t('player.fullscreen.exit') : t('player.fullscreen')}
-            onClick={goFullscreen}
-          >
-            {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-          </IconButton>
+          {pip && (
+            <IconButton
+              label={pip.active ? t('player.pip.exit') : (pip.unavailable ?? t('player.pip'))}
+              pressed={pip.active}
+              disabled={!pip.active && pip.unavailable !== undefined}
+              onClick={togglePip}
+            >
+              <PictureInPicture2 className="size-5" />
+            </IconButton>
+          )}
+          {/* 小窓の中では全画面にできない */}
+          {!pip?.active && (
+            <IconButton
+              label={fullscreen ? t('player.fullscreen.exit') : t('player.fullscreen')}
+              onClick={goFullscreen}
+            >
+              {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+            </IconButton>
+          )}
         </div>
       </div>
     </div>
@@ -534,5 +636,106 @@ const Volume = ({
         }}
       />
     </div>
+  );
+};
+
+/** ライブの最新の位置を再生していて、これ以上進めないか（録画から再生しているときは進める） */
+const atLiveEdge = (
+  video: HTMLVideoElement,
+  hls: Media['hls'],
+  fragments: ReturnType<typeof useFragments>,
+  timeline: Timeline,
+) => {
+  if (timeline.kind !== 'live' || isPlayingRecording(timeline.recording)) return false;
+  return isAtLiveEdge({
+    wall: liveWallTime(video, fragments, timeline),
+    now: Date.now(),
+    currentTime: video.currentTime,
+    edge: hls?.liveSyncPosition ?? seekableEnd(video),
+  });
+};
+
+/** タッチの画面の中央の操作。YouTube のように再生・一時停止の左右に 10 秒戻る・進むを置く */
+const TouchControls = ({
+  video,
+  hls,
+  timeline,
+  fragments,
+  paused,
+  shown,
+  onPlay,
+  onSeek,
+  onBlocked,
+}: {
+  video: HTMLVideoElement;
+  hls: Media['hls'];
+  timeline: Timeline;
+  fragments: ReturnType<typeof useFragments>;
+  paused: boolean;
+  shown: boolean;
+  onPlay: () => void;
+  onSeek: (seconds: number) => void;
+  onBlocked: (message: string) => void;
+}) => {
+  // ライブの最新の位置に追いついたかを見直す
+  useTick(video, 1000);
+  const forwardBlocked = atLiveEdge(video, hls, fragments, timeline);
+  return (
+    <div
+      className={cn(
+        'absolute top-1/2 left-1/2 hidden -translate-1/2 items-center gap-[clamp(1.5rem,10cqw,4rem)] transition-opacity duration-200 pointer-coarse:flex',
+        shown ? 'opacity-100' : 'pointer-events-none opacity-0',
+      )}
+    >
+      <SkipButton direction="back" label={t('player.rewind')} onClick={() => onSeek(-10)} />
+      <button
+        type="button"
+        aria-label={paused ? t('player.play') : t('player.pause')}
+        className="flex size-16 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white"
+        onClick={onPlay}
+      >
+        {paused ? (
+          <Play className="size-8 translate-x-0.5 fill-current" />
+        ) : (
+          <Pause className="size-8 fill-current" />
+        )}
+      </button>
+      <SkipButton
+        direction="forward"
+        label={forwardBlocked ? t('player.forward.atLive') : t('player.forward')}
+        disabled={forwardBlocked}
+        onClick={() => (forwardBlocked ? onBlocked(t('player.forward.atLive')) : onSeek(10))}
+      />
+    </div>
+  );
+};
+
+const SkipButton = ({
+  direction,
+  label,
+  disabled,
+  onClick,
+}: {
+  direction: 'back' | 'forward';
+  label: string;
+  /** 押せない見た目にする。押したときに理由を出せるように、disabled ではなく aria-disabled にする */
+  disabled?: boolean;
+  onClick: () => void;
+}) => {
+  const Icon = direction === 'back' ? RotateCcw : RotateCw;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-disabled={disabled}
+      className={cn(
+        'relative flex size-12 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white',
+        disabled && 'text-white/35',
+      )}
+      onClick={onClick}
+    >
+      <Icon className="size-8" strokeWidth={1.75} />
+      <span className="absolute pt-0.5 text-[0.6rem] font-bold">10</span>
+    </button>
   );
 };

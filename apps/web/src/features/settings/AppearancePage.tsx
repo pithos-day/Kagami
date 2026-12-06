@@ -14,6 +14,7 @@ import {
   setCommentAppearance,
   useCommentAppearance,
 } from '../jikkyo/commentStyle.ts';
+import { type ScreenshotOverlay, screenshotOverlaySetting } from '../player/playerPrefs.ts';
 import { clipboardImageUnavailable } from '../player/screenshot.ts';
 import { useScreenshotClipboardSetting } from '../player/useScreenshotSetting.ts';
 
@@ -56,13 +57,43 @@ export const AppearancePage = () => {
   );
 };
 
-/** プレイヤーの設定。スクリーンショットをクリップボードにもコピーするか */
+const OVERLAYS = [
+  ['captions', 'appearance.player.screenshotOverlay.captions'],
+  ['comments', 'appearance.player.screenshotOverlay.comments'],
+  ['clock', 'appearance.player.screenshotOverlay.clock'],
+] as const satisfies readonly (readonly [keyof ScreenshotOverlay, string])[];
+
+/** プレイヤーの設定。スクリーンショットに重ねるものと、クリップボードにもコピーするか */
 const PlayerSettings = () => {
   const [copy, setCopy] = useScreenshotClipboardSetting();
+  const overlay = screenshotOverlaySetting.use();
   // コピーできないブラウザ・開き方では、オンにできないようにして理由を出す
   const unavailableReason = clipboardImageUnavailable();
   return (
     <SettingsPanel title={t('appearance.player')} description={t('appearance.player.description')}>
+      <fieldset className="m-0 flex flex-col gap-2 rounded-lg border p-3">
+        <legend className="px-1 text-sm font-medium">
+          {t('appearance.player.screenshotOverlay')}
+        </legend>
+        <p className="m-0 text-sm text-muted-foreground">
+          {t('appearance.player.screenshotOverlay.description')}
+        </p>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {OVERLAYS.map(([key, label]) => (
+            <label key={key} className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={overlay[key]}
+                onChange={(e) =>
+                  screenshotOverlaySetting.set({ ...overlay, [key]: e.target.checked })
+                }
+              />
+              {t(label)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label
         className={`flex items-start gap-3 rounded-lg border p-3 ${unavailableReason !== undefined ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
       >
@@ -88,8 +119,33 @@ const PlayerSettings = () => {
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
+const CheckboxField = ({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) => (
+  <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3">
+    <input
+      type="checkbox"
+      className="mt-0.5 size-4 accent-primary"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+    <span>
+      <span className="block text-sm font-medium">{label}</span>
+      <span className="block text-sm text-muted-foreground">{description}</span>
+    </span>
+  </label>
+);
+
 const CommentSettings = () => {
-  const { opacity, scale, heatmap } = useCommentAppearance();
+  const { opacity, scale, heatmap, colors, sizes } = useCommentAppearance();
   return (
     <SettingsPanel
       title={t('appearance.comments')}
@@ -100,7 +156,7 @@ const CommentSettings = () => {
         </Button>
       }
     >
-      <CommentPreview opacity={opacity} scale={scale} />
+      <CommentPreview opacity={opacity} scale={scale} colors={colors} sizes={sizes} />
       <div className="grid gap-5 sm:grid-cols-2">
         <SliderField
           id="comment-opacity"
@@ -121,38 +177,54 @@ const CommentSettings = () => {
           onChange={(value) => setCommentAppearance({ scale: value })}
         />
       </div>
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3">
-        <input
-          type="checkbox"
-          className="mt-0.5 size-4 accent-primary"
-          checked={heatmap}
-          onChange={(e) => setCommentAppearance({ heatmap: e.target.checked })}
-        />
-        <span>
-          <span className="block text-sm font-medium">{t('appearance.comments.heatmap')}</span>
-          <span className="block text-sm text-muted-foreground">
-            {t('appearance.comments.heatmap.description')}
-          </span>
-        </span>
-      </label>
+      <CheckboxField
+        label={t('appearance.comments.color')}
+        description={t('appearance.comments.color.description')}
+        checked={colors}
+        onChange={(value) => setCommentAppearance({ colors: value })}
+      />
+      <CheckboxField
+        label={t('appearance.comments.sizeCommand')}
+        description={t('appearance.comments.sizeCommand.description')}
+        checked={sizes}
+        onChange={(value) => setCommentAppearance({ sizes: value })}
+      />
+      <CheckboxField
+        label={t('appearance.comments.heatmap')}
+        description={t('appearance.comments.heatmap.description')}
+        checked={heatmap}
+        onChange={(value) => setCommentAppearance({ heatmap: value })}
+      />
     </SettingsPanel>
   );
 };
 
-/** 見本のコメント。流れるもの 2 つ（白と色付き）と、上に固定するもの 1 つ */
+/** 見本のコメント。流れるもの 3 つ（白・色付き・大きい）と、上に固定するもの 1 つ */
 const SAMPLES = [
-  { text: 'きたああああ', color: '#ffffff', row: 1, left: 52 },
-  { text: 'この曲すき', color: '#ffff00', row: 3, left: 18 },
-  { text: '888888', color: '#ffffff', row: 0, left: undefined },
+  { text: 'きたああああ', color: '#ffffff', size: 1, row: 1, left: 52 },
+  { text: 'この曲すき', color: '#ffff00', size: 1, row: 3, left: 18 },
+  { text: 'うおおお', color: '#ff8080', size: 1.4, row: 4.6, left: 55 },
+  { text: '888888', color: '#ffffff', size: 1, row: 0, left: undefined },
 ] as const;
 
 /**
  * プレイヤーの見た目の見本。テレビの映像のような明るさ・色合いの風景写真に、
  * 実際のプレイヤーと同じ大きさの割合でコメントを重ねる
  */
-const CommentPreview = ({ opacity, scale }: { opacity: number; scale: number }) => {
+const CommentPreview = ({
+  opacity,
+  scale,
+  colors,
+  sizes,
+}: {
+  opacity: number;
+  scale: number;
+  colors: boolean;
+  sizes: boolean;
+}) => {
   // 実際のプレイヤーは高さを 12 行に分け、行の 0.8 倍の文字にする。幅 100cqw の 16:9 なら 1 行は 100 / 16 * 9 / 12 cqw
-  const fontSize = `${(0.8 * scale * ((100 / 16) * 9)) / 12}cqw`;
+  const fontSize = (size: number) =>
+    `${(0.8 * scale * (sizes ? size : 1) * ((100 / 16) * 9)) / 12}cqw`;
   const rowHeight = `${((100 / 16) * 9) / 12}cqw`;
   return (
     <div
@@ -167,8 +239,8 @@ const CommentPreview = ({ opacity, scale }: { opacity: number; scale: number }) 
             key={s.text}
             className="jikkyo-comment"
             style={{
-              fontSize,
-              color: s.color,
+              fontSize: fontSize(s.size),
+              color: colors ? s.color : '#ffffff',
               top: `calc(${rowHeight} * ${s.row} * ${scale} + 2%)`,
               left: s.left === undefined ? '50%' : `${s.left}%`,
               transform: s.left === undefined ? 'translateX(-50%)' : undefined,

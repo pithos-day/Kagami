@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import { attachStoredCaptions } from './captions.ts';
 import type { Media } from './HlsVideo.tsx';
 import { PlayerControls, type ProgramSpan } from './PlayerControls.tsx';
+import { PlayerFrame } from './pip.tsx';
 import type { AudioTrack } from './session.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 import { useCaptionsSetting } from './useCaptionsSetting.ts';
@@ -12,6 +13,10 @@ type Props = {
   overlay?: (media: Media) => ReactNode;
   comments?: ComponentProps<typeof PlayerControls>['comments'];
   heatmap?: ComponentProps<typeof PlayerControls>['heatmap'];
+  speed?: ComponentProps<typeof PlayerControls>['speed'];
+  broadcastStart?: number;
+  info?: ComponentProps<typeof PlayerControls>['info'];
+  history?: ComponentProps<typeof PlayerControls>['history'];
   /** 再生を始める位置（秒） */
   start?: number;
   /** 再生位置（秒）が進んだとき */
@@ -33,6 +38,10 @@ export const VideoFilePlayer = ({
   overlay,
   comments,
   heatmap,
+  speed,
+  broadcastStart,
+  info,
+  history,
   start,
   onTimeUpdate,
   captionsUrl,
@@ -58,7 +67,7 @@ export const VideoFilePlayer = ({
     ? { video, hls: undefined, sound: sub ?? undefined }
     : undefined;
   return (
-    <div className="player" ref={playerRef}>
+    <PlayerFrame ref={playerRef}>
       <video
         ref={setVideo}
         className="player-video"
@@ -87,6 +96,10 @@ export const VideoFilePlayer = ({
           captions={captionsUrl ? { value: captions, onChange: setCaptions } : undefined}
           comments={comments}
           heatmap={heatmap}
+          speed={speed}
+          broadcastStart={broadcastStart}
+          info={info}
+          history={history}
           audio={
             subAudioUrl
               ? {
@@ -114,7 +127,7 @@ export const VideoFilePlayer = ({
           }
         />
       )}
-    </div>
+    </PlayerFrame>
   );
 };
 

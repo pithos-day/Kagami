@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseCommentAppearance } from './commentStyle.ts';
 
-const DEFAULT = { opacity: 0.7, scale: 1, heatmap: true };
+const DEFAULT = { opacity: 0.7, scale: 1, heatmap: true, colors: true, sizes: true };
 
 describe('parseCommentAppearance', () => {
   it('保存がなければ不透明度 0.7・等倍', () => {
@@ -13,11 +13,23 @@ describe('parseCommentAppearance', () => {
       opacity: 0.5,
       scale: 1.5,
       heatmap: false,
+      colors: true,
+      sizes: true,
     });
     expect(parseCommentAppearance('{"opacity":5,"scale":0}')).toEqual({
       opacity: 1,
       scale: 0.5,
       heatmap: true,
+      colors: true,
+      sizes: true,
+    });
+  });
+
+  it('色・大きさの指定を出すかを読む', () => {
+    expect(parseCommentAppearance('{"colors":false,"sizes":false}')).toEqual({
+      ...DEFAULT,
+      colors: false,
+      sizes: false,
     });
   });
 

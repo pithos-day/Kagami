@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useEffect, useState } from 'react';
 import { t } from '../../i18n/index.ts';
 import { HlsVideo, type Media } from './HlsVideo.tsx';
+import { PlayerFrame } from './pip.tsx';
 import type { PlaybackSource, Signal } from './session.ts';
 import { usePlaybackSession } from './usePlaybackSession.ts';
 
@@ -46,7 +47,7 @@ export const SessionPlayer = ({
   }, [error]);
 
   return (
-    <div className="player" ref={ref}>
+    <PlayerFrame ref={ref}>
       {session.status === 'ready' ? (
         <HlsVideo
           src={session.playlistUrl}
@@ -66,6 +67,6 @@ export const SessionPlayer = ({
         </div>
       )}
       {session.status === 'ready' && media && renderControls?.(media, session.startPosition)}
-    </div>
+    </PlayerFrame>
   );
 };

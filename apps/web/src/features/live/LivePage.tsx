@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgstation/queries.ts';
+import { channelLogoUrl } from '../../api/epgstation/urls.ts';
 import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -156,6 +157,23 @@ export const LivePage = () => {
                       },
                     }}
                     fullscreenTarget={playerRef}
+                    info={
+                      program && {
+                        title: program.name,
+                        artist: channel?.name,
+                        artwork: channel?.hasLogoData ? channelLogoUrl(channel.id) : undefined,
+                      }
+                    }
+                    history={
+                      program && {
+                        kind: 'live',
+                        channelId,
+                        programId: program.id,
+                        name: program.name,
+                        startAt: program.startAt,
+                        endAt: program.endAt,
+                      }
+                    }
                     captions={{ value: captions, onChange: setCaptions }}
                     comments={commentsControl(comments, setComments, jikkyo)}
                     audio={{

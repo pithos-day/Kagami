@@ -1,4 +1,13 @@
-import { Clapperboard, LogOut, Palette, RadioTower, Settings, Star, UserRound } from 'lucide-react';
+import {
+  Clapperboard,
+  History,
+  LogOut,
+  Palette,
+  RadioTower,
+  Settings,
+  Star,
+  UserRound,
+} from 'lucide-react';
 import { Link } from 'react-router';
 import { useLogout } from '../api/kagami/auth.ts';
 import { roleLabel, useCurrentUser } from '../features/auth/currentUser.ts';
@@ -52,6 +61,12 @@ export const UserMenu = () => {
           <Link to="/recorded/favorites" className={linkItem}>
             <Star />
             {t('userMenu.favorites')}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/history" className={linkItem}>
+            <History />
+            {t('userMenu.history')}
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

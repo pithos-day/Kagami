@@ -68,7 +68,12 @@ export const RecordedDetailPage = () => {
   return (
     <article className="page recorded-detail">
       {playingFile ? (
-        <RecordedPlayer key={playingFile.id} file={playingFile} recorded={item} />
+        <RecordedPlayer
+          key={playingFile.id}
+          file={playingFile}
+          recorded={item}
+          channelName={channelName}
+        />
       ) : (
         thumbnail !== undefined && (
           <img className="recorded-detail-thumbnail" src={thumbnailUrl(thumbnail)} alt="" />

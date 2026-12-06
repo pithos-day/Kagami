@@ -1177,6 +1177,26 @@
     }
   }
 
+  /* ピクチャー イン ピクチャーの小窓（features/player/pip.tsx）。プレイヤーを窓いっぱいに広げる */
+  .pip-body {
+    margin: 0;
+    overflow: hidden;
+    background: #000;
+  }
+
+  .pip-body .player {
+    display: flex;
+    align-items: center;
+    width: 100vw;
+    height: 100vh;
+    border-radius: 0;
+  }
+
+  .pip-body .player-video {
+    height: 100%;
+    aspect-ratio: auto;
+  }
+
   .player:fullscreen {
     display: flex;
     align-items: center;

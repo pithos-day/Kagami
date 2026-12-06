@@ -5,3 +5,5 @@ export const thumbnailUrl = (thumbnailId: number) => `${BASE}/thumbnails/${thumb
 
 export const videoDownloadUrl = (videoFileId: number) =>
   `${BASE}/videos/${videoFileId}?isDownload=true`;
+
+export const channelLogoUrl = (channelId: number) => `${BASE}/channels/${channelId}/logo`;

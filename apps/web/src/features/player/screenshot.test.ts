@@ -3,6 +3,8 @@ import {
   clipboardImageUnavailableReason,
   screenshotFileName,
   screenshotMessage,
+  toFramePoint,
+  videoContentRect,
 } from './screenshot.ts';
 
 describe('screenshotMessage', () => {
@@ -55,5 +57,36 @@ describe('clipboardImageUnavailableReason', () => {
 
   it('ブラウザが対応していなければその理由を返す', () => {
     expect(clipboardImageUnavailableReason({ ...ok, hasClipboardItem: false })).toMatch(/対応/);
+  });
+});
+
+describe('videoContentRect', () => {
+  it('横長の枠では左右に黒い帯ができる', () => {
+    expect(videoContentRect({ left: 0, top: 0, width: 2000, height: 900 }, 1600, 900)).toEqual({
+      left: 200,
+      top: 0,
+      width: 1600,
+      height: 900,
+    });
+  });
+
+  it('縦長の枠では上下に黒い帯ができる', () => {
+    expect(videoContentRect({ left: 10, top: 0, width: 800, height: 600 }, 1920, 1080)).toEqual({
+      left: 10,
+      top: 75,
+      width: 800,
+      height: 450,
+    });
+  });
+});
+
+describe('toFramePoint', () => {
+  it('画面の位置を映像の画素の位置に直す', () => {
+    const content = { left: 200, top: 0, width: 960, height: 540 };
+    expect(toFramePoint(content, { width: 1920, height: 1080 }, 680, 270)).toEqual({
+      x: 960,
+      y: 540,
+      scale: 2,
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { usePlayerView } from '../player/pip.tsx';
 import type { CommentPosition, CommentSize } from './command.ts';
 import { getCommentAppearance, useCommentAppearance } from './commentStyle.ts';
 import type { JikkyoComment } from './socket.ts';
@@ -17,6 +18,8 @@ const SCROLL_MS = 5000;
 const FIXED_MS = 3000;
 /** 画面の高さを何行に分けるか（中くらいのコメントの行数） */
 const ROWS = 12;
+/** 色の指定を出さないときの色（指定のないコメントと同じ白） */
+const DEFAULT_COLOR = '#ffffff';
 const SIZE_SCALE: Record<CommentSize, number> = { big: 1.4, medium: 1, small: 0.7 };
 /** 一度に出すコメントの上限（多すぎると映像が見えなくなり、描画も重くなる） */
 const MAX_ON_SCREEN = 120;
@@ -55,6 +58,9 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
   const wallTimeRef = useRef(wallTime);
   wallTimeRef.current = wallTime;
   const { opacity } = useCommentAppearance();
+  // ピクチャー イン ピクチャーの小窓に出しているときは、小窓の描画に合わせる
+  // （元のタブを隠すとそちらの requestAnimationFrame は止まる）
+  const view = usePlayerView();
 
   useEffect(() => {
     const root = rootRef.current;
@@ -103,15 +109,17 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       const height = root.clientHeight;
       if (width === 0 || height === 0) return;
       const rowHeight = height / ROWS;
-      const fontSize =
-        rowHeight * 0.8 * SIZE_SCALE[comment.style.size] * getCommentAppearance().scale;
+      const appearance = getCommentAppearance();
+      // 外観設定で色・大きさの指定を切っていれば、白・標準の大きさで出す
+      const sizeScale = appearance.sizes ? SIZE_SCALE[comment.style.size] : 1;
+      const fontSize = rowHeight * 0.8 * sizeScale * appearance.scale;
       const { position } = comment.style;
 
-      const el = document.createElement('span');
+      const el = root.ownerDocument.createElement('span');
       el.textContent = comment.text;
       el.className = 'jikkyo-comment';
       el.style.fontSize = `${fontSize}px`;
-      el.style.color = comment.style.color;
+      el.style.color = appearance.colors ? comment.style.color : DEFAULT_COLOR;
       root.append(el);
       const textWidth = el.offsetWidth;
       const textHeight = el.offsetHeight;
@@ -157,7 +165,7 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
     };
 
     const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
+      frame = view.requestAnimationFrame(tick);
       const playing = !video.paused && !video.seeking;
       if (playing) clock += now - lastFrame;
       lastFrame = now;
@@ -183,12 +191,12 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
       }
       lastWall = wall;
     };
-    frame = requestAnimationFrame(tick);
+    frame = view.requestAnimationFrame(tick);
 
     // 文字の大きさと位置は出したときの画面の大きさで決めているので、
     // フルスクリーンの切り替えなどで大きさが変わったら、流れているコメントを出し直す
     let lastSize = { width: root.clientWidth, height: root.clientHeight };
-    const observer = new ResizeObserver(() => {
+    const observer = new view.ResizeObserver(() => {
       const size = { width: root.clientWidth, height: root.clientHeight };
       if (size.width === lastSize.width && size.height === lastSize.height) return;
       lastSize = size;
@@ -200,10 +208,10 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
 
     return () => {
       observer.disconnect();
-      cancelAnimationFrame(frame);
+      view.cancelAnimationFrame(frame);
       clear();
     };
-  }, [comments, video]);
+  }, [comments, video, view]);
 
   return (
     <div

@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import { useState } from 'react';
+import { channelLogoUrl } from '../../api/epgstation/urls.ts';
 
 /**
  * 放送局のロゴ（EPGStation が Mirakurun から取ったもの）。ないときは局名の頭文字を出す。
@@ -38,7 +39,7 @@ export const ChannelLogo = ({
   return (
     <span className={classes}>
       <img
-        src={`/api/epg/channels/${channelId}/logo`}
+        src={channelLogoUrl(channelId)}
         alt=""
         className="h-full w-full object-cover"
         loading="lazy"

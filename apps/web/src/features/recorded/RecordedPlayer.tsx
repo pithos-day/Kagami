@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
+import { thumbnailUrl } from '../../api/epgstation/urls.ts';
+import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { t } from '../../i18n/index.ts';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
@@ -11,14 +13,31 @@ import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useQualities } from '../player/backend.ts';
 import { PlayerControls, type ProgramSpan } from '../player/PlayerControls.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
+import type { SpeedSetting } from '../player/SettingsMenu.tsx';
 import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
+import type { MediaInfo } from '../player/useMediaSession.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
 import { recordingStartAt } from './recordingStart.ts';
 import { resumePosition, useWatchProgress } from './watchProgress.ts';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
-type Recorded = { id: number; startAt: number; endAt: number };
+type Recorded = {
+  id: number;
+  startAt: number;
+  endAt: number;
+  name: string;
+  channelId?: number;
+  thumbnails?: number[];
+};
+
+/** 再生速度・放送時刻の時計・OS のメディアの操作・視聴履歴に渡すもの（TS でも mp4 でも同じ） */
+type Extras = {
+  speed: SpeedSetting;
+  broadcastStart: number;
+  info: MediaInfo;
+  history: HistoryTarget;
+};
 
 /**
  * 録画の実況コメントの表示と、操作部のボタン。
@@ -71,11 +90,39 @@ const programSpan = (recorded: Recorded, durationSec: number | undefined): Progr
  * エンコード済みの mp4 はそのまま再生し、TS は HLS に変換して再生する。
  * 前回どこまで見たかを覚えていて、続きから再生する
  */
-export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: Recorded }) => {
+export const RecordedPlayer = ({
+  file,
+  recorded,
+  channelName,
+}: {
+  file: VideoFile;
+  recorded: Recorded;
+  channelName?: string;
+}) => {
   const meta = useRecordedMeta();
   const duration = useVideoDuration(file.id);
   const comments = useComments(recorded, duration.data);
   const report = useWatchProgress(recorded.id);
+  // 再生速度は画質や音声を変えて操作部を作り直しても保つ
+  const [rate, setRate] = useState(1);
+  const thumbnail = recorded.thumbnails?.[0];
+  const extras: Extras = {
+    speed: { value: rate, onChange: setRate },
+    broadcastStart: recordingStartAt(recorded.startAt, recorded.endAt, duration.data),
+    info: {
+      title: recorded.name,
+      artist: channelName,
+      artwork: thumbnail === undefined ? undefined : thumbnailUrl(thumbnail),
+    },
+    history: {
+      kind: 'recorded',
+      recordedId: recorded.id,
+      channelId: recorded.channelId ?? 0,
+      name: recorded.name,
+      startAt: recorded.startAt,
+      endAt: recorded.endAt,
+    },
+  };
   if ((meta.isPending && !meta.error) || duration.isPending) {
     return <div className="player player-placeholder muted">{t('common.loading')}</div>;
   }
@@ -87,6 +134,7 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
     <EncodedPlayer
       fileId={file.id}
       start={start}
+      extras={extras}
       comments={comments}
       onTimeUpdate={report}
       program={programSpan(recorded, duration.data)}
@@ -101,6 +149,7 @@ export const RecordedPlayer = ({ file, recorded }: { file: VideoFile; recorded: 
     <TsPlayer
       videoFileId={file.id}
       start={start}
+      extras={extras}
       duration={duration.data}
       comments={comments}
       onTimeUpdate={report}
@@ -117,9 +166,11 @@ const EncodedPlayer = ({
   captionsUrl,
   subAudioUrl,
   program,
+  extras,
 }: {
   fileId: number;
   program: ProgramSpan;
+  extras: Extras;
   start: number;
   comments: ReturnType<typeof useComments>;
   onTimeUpdate: (position: number) => void;
@@ -133,6 +184,7 @@ const EncodedPlayer = ({
       subAudioUrl={subAudioUrl}
       program={program}
       start={start}
+      {...extras}
       onTimeUpdate={onTimeUpdate}
       heatmap={comments.heatmap}
       comments={comments.controls}
@@ -159,9 +211,11 @@ const TsPlayer = ({
   comments,
   onTimeUpdate,
   program,
+  extras,
 }: {
   videoFileId: number;
   program: ProgramSpan;
+  extras: Extras;
   start: number;
   duration: number | undefined;
   comments: ReturnType<typeof useComments>;
@@ -209,6 +263,7 @@ const TsPlayer = ({
               program,
             }}
             fullscreenTarget={playerRef}
+            {...extras}
             captions={{ value: captions, onChange: setCaptions }}
             comments={comments.controls}
             heatmap={comments.heatmap}
