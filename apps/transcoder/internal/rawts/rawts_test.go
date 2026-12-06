@@ -150,6 +150,27 @@ func TestWritePrefixNoOverlap(t *testing.T) {
 	}
 }
 
+func TestWritePrefixReturnsReadError(t *testing.T) {
+	st, c := newStore(t, 0, time.Hour)
+	start := c.t
+	w, _ := st.Writer(1)
+	feed(t, w, c, stream(0, 2000), 100)
+	w.Close()
+	// 録画の先頭がある 10 秒からのチャンクを読めなくする（ディレクトリは開けるが、読むと失敗する）
+	ch := st.channel(1)
+	path := ch.path(ch.chunks[2].seq)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := st.WritePrefix(1, start, start.Add(12*time.Second), stream(1000, 500), io.Discard)
+	if err == nil || errors.Is(err, ErrNoOverlap) {
+		t.Fatalf("読めなかったことを返すはず: %v", err)
+	}
+}
+
 func TestWriterOnePerChannel(t *testing.T) {
 	st, _ := newStore(t, 0, time.Hour)
 	w, ok := st.Writer(1)

@@ -497,7 +497,12 @@ func findHead(c *channel, chunks []chunk, from int, head [][]byte) (position, bo
 		var off int64
 		for {
 			if _, err := io.ReadFull(r, buf); err != nil {
-				break
+				// 終わりまで読んだら次のチャンクへ。読めないときは見つからなかったことにせず、原因を返す
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+					break
+				}
+				f.Close()
+				return position{}, false, err
 			}
 			if buf[0] == mpegts.SyncByte && mpegts.PID(buf) == pid {
 				window = append(window, packet{pos: position{ci, off}, data: append([]byte(nil), buf...)})
