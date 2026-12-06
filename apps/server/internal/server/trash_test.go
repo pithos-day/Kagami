@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -86,10 +85,7 @@ func newTrashEnv(t *testing.T) (*env, *fakeRecordedEPG, *http.Client) {
 	fake := newFakeRecordedEPG()
 	epg := httptest.NewServer(fake)
 	t.Cleanup(epg.Close)
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	u, _ := url.Parse(epg.URL)
 	e := &env{t: t, store: s}
 	fake.url = u

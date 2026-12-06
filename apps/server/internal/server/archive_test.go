@@ -124,10 +124,7 @@ func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
 func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
 	f, cfg := newFakeArchiveBackends(t)
 	cfg.ArchiveTSRetention = time.Hour
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
 	ctx := context.Background()
 
@@ -145,8 +142,18 @@ func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
 	}
 	delete(f.recorded, 3)
 	delete(f.follow, 3)
-	if f.started[1]["recordedId"] != 2.0 || f.started[1]["fileName"] != "new.mp4" || f.started[1]["dualMono"] != true || f.started[1]["follow"] != false {
-		t.Fatalf("始めたジョブ: %+v", f.started)
+	for _, want := range []struct {
+		key   string
+		value any
+	}{
+		{"recordedId", 2.0},
+		{"fileName", "new.mp4"},
+		{"dualMono", true},
+		{"follow", false},
+	} {
+		if got := f.started[1][want.key]; got != want.value {
+			t.Fatalf("始めたジョブの %s が %v（期待は %v）: %+v", want.key, got, want.value, f.started)
+		}
 	}
 	f.started = f.started[1:]
 	// 動いている間は次を始めない
@@ -201,10 +208,7 @@ func TestArchiveEncodesNewestAndKeepsTSUntilRetention(t *testing.T) {
 
 func TestArchiveFailures(t *testing.T) {
 	f, cfg := newFakeArchiveBackends(t)
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
 	ctx := context.Background()
 	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts"}}}
@@ -228,8 +232,15 @@ func TestArchiveFailures(t *testing.T) {
 		if err := srv.stepArchive(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if a, _ := s.Archive(1); attempt < archiveMaxAttempts && (a.State != store.ArchiveEncoding || a.Attempts != attempt+1) {
-			t.Fatalf("%d 回目: %+v", attempt, a)
+		if attempt == archiveMaxAttempts {
+			continue // 最後の回は下で確かめる
+		}
+		a, _ := s.Archive(1)
+		if a.State != store.ArchiveEncoding {
+			t.Fatalf("%d 回目の状態: %+v", attempt, a)
+		}
+		if a.Attempts != attempt+1 {
+			t.Fatalf("%d 回目の回数: %+v", attempt, a)
 		}
 	}
 	if a, _ := s.Archive(1); a.State != store.ArchiveFailed || a.Attempts != archiveMaxAttempts || f.job != nil {
@@ -252,10 +263,7 @@ func TestMP4Name(t *testing.T) {
 
 func TestArchiveFollowsRecording(t *testing.T) {
 	f, cfg := newFakeArchiveBackends(t)
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
 	ctx := context.Background()
 	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts"}}}

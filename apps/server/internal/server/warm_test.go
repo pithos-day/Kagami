@@ -7,14 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
 type fakeTranscoder struct {
@@ -64,10 +61,7 @@ func newKeeper(t *testing.T, f *fakeTranscoder, mode string) *homeKeeper {
 	}))
 	t.Cleanup(tr.Close)
 	t.Cleanup(epg.Close)
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	trURL, _ := url.Parse(tr.URL)
 	epgURL, _ := url.Parse(epg.URL)
 	return newHomeKeeper(Config{EPGStationURL: epgURL, TranscoderURL: trURL, Logger: slog.New(slog.DiscardHandler)}, s, mode)

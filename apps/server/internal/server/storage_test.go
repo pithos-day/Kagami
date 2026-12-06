@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -45,10 +44,7 @@ func storageServer(t *testing.T, now time.Time) (*Server, *[]string) {
 		}
 	}))
 	t.Cleanup(epg.Close)
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	u, _ := url.Parse(epg.URL)
 	srv := &Server{cfg: Config{EPGStationURL: u, Logger: slog.New(slog.DiscardHandler)}, store: s, client: http.DefaultClient}
 	return srv, &deleted

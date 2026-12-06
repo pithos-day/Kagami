@@ -67,16 +67,23 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(epg.Close)
 	t.Cleanup(transcoder.Close)
 
-	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestStore(t)
 	e.store = s
 	epgURL, _ := url.Parse(epg.URL)
 	trURL, _ := url.Parse(transcoder.URL)
 	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.DiscardHandler)}, s))
 	t.Cleanup(e.srv.Close)
 	return e
+}
+
+// newTestStore はテストごとの一時ディレクトリに store を作る
+func newTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func (e *env) client() *http.Client {
@@ -127,32 +134,29 @@ func TestSetupThenRoles(t *testing.T) {
 	}
 
 	member := e.login("家族", "password1")
-	if code, _ := e.do(member, "POST", "/api/users", `{"name":"x","password":"password1"}`); code != 403 {
-		t.Fatalf("一般ユーザーはユーザーを作れない: %d", code)
+	// 上から順に送る（管理者が予約を消すのは、一般ユーザーが断られたあと）
+	access := []struct {
+		name   string
+		client *http.Client
+		method string
+		path   string
+		body   string
+		want   int
+	}{
+		{"一般ユーザーはユーザーを作れない", member, "POST", "/api/users", `{"name":"x","password":"password1"}`, 403},
+		{"番組表は見られる", member, "GET", "/api/epg/schedules", "", 200},
+		{"一般ユーザーは予約を消せない", member, "DELETE", "/api/epg/reserves/1", "", 403},
+		{"一般ユーザーはルールを見られない", member, "GET", "/api/epg/rules", "", 403},
+		{"一般ユーザーはアンテナの受信状況を測れない", member, "GET", "/api/play/antenna/1", "", 403},
+		{"管理者はアンテナの受信状況を測れる（transcoder に届く）", admin, "GET", "/api/play/antenna/1", "", 201},
+		{"管理者は予約を消せる", admin, "DELETE", "/api/epg/reserves/1", "", 200},
+		{"許可リストにない API は管理者でも 404", admin, "DELETE", "/api/epg/streams", "", 404},
+		{"パスを崩しても通さない", admin, "GET", "/api/epg/../epg/streams", "", 404},
 	}
-	if code, _ := e.do(member, "GET", "/api/epg/schedules", ""); code != 200 {
-		t.Fatalf("番組表は見られる: %d", code)
-	}
-	if code, _ := e.do(member, "DELETE", "/api/epg/reserves/1", ""); code != 403 {
-		t.Fatalf("一般ユーザーは予約を消せない: %d", code)
-	}
-	if code, _ := e.do(member, "GET", "/api/epg/rules", ""); code != 403 {
-		t.Fatalf("一般ユーザーはルールを見られない: %d", code)
-	}
-	if code, _ := e.do(member, "GET", "/api/play/antenna/1", ""); code != 403 {
-		t.Fatalf("一般ユーザーはアンテナの受信状況を測れない: %d", code)
-	}
-	if code, _ := e.do(admin, "GET", "/api/play/antenna/1", ""); code != 201 {
-		t.Fatalf("管理者はアンテナの受信状況を測れる（transcoder に届く）: %d", code)
-	}
-	if code, _ := e.do(admin, "DELETE", "/api/epg/reserves/1", ""); code != 200 {
-		t.Fatalf("管理者は予約を消せる: %d", code)
-	}
-	if code, _ := e.do(admin, "DELETE", "/api/epg/streams", ""); code != 404 {
-		t.Fatalf("許可リストにない API は管理者でも 404: %d", code)
-	}
-	if code, _ := e.do(admin, "GET", "/api/epg/../epg/streams", ""); code != 404 {
-		t.Fatalf("パスを崩しても通さない: %d", code)
+	for _, a := range access {
+		if code, _ := e.do(a.client, a.method, a.path, a.body); code != a.want {
+			t.Fatalf("%s: %s %s が %d（期待は %d）", a.name, a.method, a.path, code, a.want)
+		}
 	}
 	for _, p := range e.epgPaths {
 		if strings.Contains(p, "streams") {
