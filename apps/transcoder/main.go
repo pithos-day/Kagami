@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/antenna"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
@@ -98,7 +100,12 @@ func run(logger *slog.Logger) error {
 	defer archives.Close()
 	mux := http.NewServeMux()
 	mux.Handle("/archive/", archives.Handler())
-	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, logger))
+	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする
+	probe := antenna.New(func(ctx context.Context, id int64) (io.ReadCloser, error) {
+		return rt.OpenService(ctx, id, false)
+	}, sessions.YieldTuner, 10*time.Second, logger)
+	go probe.Run(ctx)
+	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, probe, logger))
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,

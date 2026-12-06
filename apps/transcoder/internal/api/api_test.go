@@ -67,7 +67,7 @@ func (f *fakeSessions) Delete(id string) error {
 
 func setup(t *testing.T) (*fakeSessions, http.Handler) {
 	f := &fakeSessions{dir: t.TempDir()}
-	return f, NewHandler(f, func(context.Context) (media.Tuners, error) { return media.Tuners{Total: 1, Free: 1}, nil }, fakeTimeshift{dir: f.dir}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return f, NewHandler(f, func(context.Context) (media.Tuners, error) { return media.Tuners{Total: 1, Free: 1}, nil }, fakeTimeshift{dir: f.dir}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func do(h http.Handler, method, path, body string) *httptest.ResponseRecorder {

@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/antenna"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
 )
@@ -30,6 +32,12 @@ type Timeshift interface {
 	// skip なら古い部分を省いた差分（EXT-X-SKIP）にする
 	Playlist(key string, skip bool) ([]byte, bool)
 	SegmentPath(key, name string) (string, bool)
+}
+
+// Antenna はアンテナの調整のための、チャンネルの受信状況の測定
+type Antenna interface {
+	Poll(channelID int64) antenna.State
+	Stop(channelID int64)
 }
 
 // playlistWait はライブのプレイリストができるまで待つ時間（変換の準備ができた直後は、まだ取り込まれていないことがある）
@@ -55,8 +63,28 @@ var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts|\d+\.ts)$`)
 // TunersFunc は Mirakurun のチューナーの状態を返す
 type TunersFunc func(ctx context.Context) (media.Tuners, error)
 
-func NewHandler(s Sessions, tuners TunersFunc, ts Timeshift, logger *slog.Logger) http.Handler {
+func NewHandler(s Sessions, tuners TunersFunc, ts Timeshift, probe Antenna, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
+
+	// アンテナの調整。チャンネルの受信状況を返し、まだ測っていなければ測り始める。
+	// 画面は 1 秒ごとに呼び、聞かれなくなったらやめる。管理者だけが使える（server が確かめる）
+	mux.HandleFunc("GET /api/play/antenna/{channelId}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+			return
+		}
+		writeJSON(w, http.StatusOK, probe.Poll(id))
+	})
+	mux.HandleFunc("DELETE /api/play/antenna/{channelId}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+			return
+		}
+		probe.Stop(id)
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	// Docker のヘルスチェック用。Mirakurun に届かなければ変換できないので unhealthy にする
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

@@ -390,6 +390,14 @@ func (m *Manager) removeSessionLocked(s *session) {
 	m.releaseLocked(e)
 }
 
+// YieldTuner はチューナーをほかのこと（受信状況の測定など）に使うため、channelID 以外のチャンネルで、
+// 見る人がいなくなって受信を続けているだけの変換を止める
+func (m *Manager) YieldTuner(channelID int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLingeringLocked(channelID)
+}
+
 // stopLingeringLocked は channelID 以外のチャンネルで、受信を続けているだけの変換を止める（同じチャンネルならチューナーを共有できる）
 func (m *Manager) stopLingeringLocked(channelID int64) {
 	for _, e := range m.pipelines {

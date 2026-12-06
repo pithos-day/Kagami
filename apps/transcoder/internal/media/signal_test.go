@@ -36,14 +36,18 @@ func TestSignalMeterCountsContinuityErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := m.Signal()
-	if s.Packets != 9 || s.Errors != 2 {
-		t.Fatalf("パケット 9・エラー 2 のはず: %+v", s)
+	if s.Packets != 9 || s.Errors != 2 || s.TEI != 1 {
+		t.Fatalf("パケット 9・エラー 2・TEI 1 のはず: %+v", s)
 	}
 
 	// 窓より古いぶんは数えない
 	now = now.Add(signalWindow * time.Second)
 	if s := m.Signal(); s.Packets != 0 || s.IdleSeconds != signalWindow {
 		t.Fatalf("古いぶんは消える: %+v", s)
+	}
+	// 合計は窓が過ぎても残る
+	if total := m.Total(); total.Packets != 9 || total.Errors != 2 || total.TEI != 1 {
+		t.Fatalf("合計は消えない: %+v", total)
 	}
 }
 

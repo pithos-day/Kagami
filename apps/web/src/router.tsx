@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { Layout } from './components/Layout.tsx';
 import { AboutPage } from './features/about/AboutPage.tsx';
 import { AccountPage } from './features/account/AccountPage.tsx';
+import { AntennaPage } from './features/antenna/AntennaPage.tsx';
 import { AdminOnly } from './features/auth/AdminOnly.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
 import { HomePage } from './features/home/HomePage.tsx';
@@ -70,6 +71,14 @@ export const router = createBrowserRouter([
         element: (
           <AdminOnly>
             <AppSettingsPage />
+          </AdminOnly>
+        ),
+      },
+      {
+        path: 'settings/antenna',
+        element: (
+          <AdminOnly>
+            <AntennaPage />
           </AdminOnly>
         ),
       },

@@ -20,6 +20,8 @@ type Signal struct {
 	// 直近 signalWindow 秒に受け取ったパケット数と、欠け・エラーの数
 	Packets int64 `json:"packets"`
 	Errors  int64 `json:"errors"`
+	// TEI はチューナーが誤りを直せなかったとして印（transport_error_indicator）を付けたパケットの数（Errors に含む）
+	TEI int64 `json:"tei"`
 	// 最後にデータが届いてからの秒数（受信が止まったかどうか）
 	IdleSeconds float64 `json:"idleSeconds"`
 	// 直近 signalWindow 秒に受け取った、スクランブルが解除されていないパケットの数
@@ -36,7 +38,15 @@ type signalBucket struct {
 	second    int64
 	packets   int64
 	errors    int64
+	tei       int64
 	scrambled int64
+}
+
+// SignalTotal は受信を始めてからの合計
+type SignalTotal struct {
+	Packets int64 `json:"packets"`
+	Errors  int64 `json:"errors"`
+	TEI     int64 `json:"tei"`
 }
 
 // SignalMeter は通り過ぎる TS を数える。パケットの連続性カウンタの飛び、
@@ -49,6 +59,7 @@ type SignalMeter struct {
 	rest    []byte        // 前回の読み込みで余ったパケットの途中
 	buckets [signalWindow]signalBucket
 	last    time.Time
+	total   SignalTotal
 }
 
 func NewSignalMeter() *SignalMeter {
@@ -90,6 +101,7 @@ func (m *SignalMeter) observe(b []byte) {
 		if data[0] != syncByte {
 			// 同期がずれた。次の同期バイトまで飛ばす
 			bucket.errors++
+			m.total.Errors++
 			i := 1
 			for i < len(data) && data[i] != syncByte {
 				i++
@@ -98,12 +110,18 @@ func (m *SignalMeter) observe(b []byte) {
 			continue
 		}
 		bucket.packets++
+		m.total.Packets++
+		if data[1]&0x80 != 0 {
+			bucket.tei++
+			m.total.TEI++
+		}
 		// transport_scrambling_control が 0 でなければ暗号のまま
 		if data[3]>>6 != 0 {
 			bucket.scrambled++
 		}
 		if m.packetErrorLocked(data[:packetSize]) {
 			bucket.errors++
+			m.total.Errors++
 		}
 		data = data[packetSize:]
 	}
@@ -156,6 +174,7 @@ func (m *SignalMeter) Signal() Signal {
 		if now.Unix()-b.second < signalWindow {
 			s.Packets += b.packets
 			s.Errors += b.errors
+			s.TEI += b.tei
 			s.Scrambled += b.scrambled
 		}
 	}
@@ -163,4 +182,11 @@ func (m *SignalMeter) Signal() Signal {
 		s.IdleSeconds = now.Sub(m.last).Seconds()
 	}
 	return s
+}
+
+// Total は受信を始めてからの合計
+func (m *SignalMeter) Total() SignalTotal {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.total
 }

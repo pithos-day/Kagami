@@ -272,9 +272,19 @@ func feedPosition(fileStart, after time.Time, duration float64) float64 {
 // feedTipMargin は最新から読むとき、どれだけ手前から読むか（読み始めて PCR を探す分の余裕）
 const feedTipMargin = 3 * time.Second
 
-// openLive は Mirakurun からサービスのストリームを受け取る。応答ヘッダーが返るまでが選局待ち
+// openLive は Mirakurun からサービスのストリームを、スクランブルを解除して受け取る
 func (rt Runtime) openLive(ctx context.Context, channelID int64) (io.ReadCloser, error) {
-	url := rt.MirakurunURL + "/api/services/" + strconv.FormatInt(channelID, 10) + "/stream?decode=1"
+	return rt.OpenService(ctx, channelID, true)
+}
+
+// OpenService は Mirakurun からサービスのストリームを受け取る。応答ヘッダーが返るまでが選局待ち。
+// decode が false ならスクランブルを解除しない（受信状況を測るだけのとき）
+func (rt Runtime) OpenService(ctx context.Context, channelID int64, decode bool) (io.ReadCloser, error) {
+	d := "0"
+	if decode {
+		d = "1"
+	}
+	url := rt.MirakurunURL + "/api/services/" + strconv.FormatInt(channelID, 10) + "/stream?decode=" + d
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

@@ -31,6 +31,7 @@ export const ja = {
   'userMenu.account': 'アカウント設定',
   'userMenu.appearance': '外観設定',
   'userMenu.appSettings': 'アプリの設定',
+  'userMenu.antenna': 'アンテナ設定',
   'userMenu.logout': 'ログアウト',
   'role.admin': '管理者',
   'role.user': '一般ユーザー',
@@ -98,6 +99,24 @@ export const ja = {
   'appSettings.newUser.submit': '追加する',
 
   // 外観設定
+  'antenna.title': 'アンテナ設定',
+  'antenna.description':
+    'チャンネルを選ぶと、チューナーで受信して受信状況を測り続けます。アンテナの向きや配線を変えながら確かめてください。測っている間はチューナーを 1 本使います。',
+  'antenna.channels': 'チャンネル',
+  'antenna.channels.description':
+    '受信強度は直近 10 秒のパケットの欠けの割合、TEI はチューナーが誤りを直せなかったパケットの数です。どちらも少ないほど良好です。',
+  'antenna.metric.signal': '受信強度',
+  'antenna.metric.tei': 'TEI',
+  'antenna.measuring': '測定中…',
+  'antenna.notMeasured': '未測定',
+  'antenna.tuning': '選局しています…',
+  'antenna.stop': '測定をやめる',
+  'antenna.tei.window': '直近 10 秒の TEI',
+  'antenna.stat.loss': '欠け（直近 10 秒）',
+  'antenna.stat.tei': 'TEI（直近 10 秒）',
+  'antenna.stat.totalTei': 'TEI（測定開始から）',
+  'antenna.stat.totalLoss': '欠け（測定開始から）',
+  'antenna.elapsed': '受信を始めてから {seconds} 秒',
   'appearance.title': '外観設定',
   'appearance.description': 'このブラウザでの表示の設定です。ほかの端末には反映されません。',
   'appearance.theme': 'テーマ',

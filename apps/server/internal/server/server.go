@@ -144,6 +144,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	// セッションの一覧には他人のセッション ID が含まれうるので、外には出さない（/api/kagami/tuner を使う）
 	mux.Handle("GET /api/play/sessions", http.NotFoundHandler())
 	mux.Handle("POST /api/play/sessions", srv.requireUser(http.HandlerFunc(srv.createPlaySession)))
+	// アンテナの調整（チャンネルを選んで受信状況を測る）はチューナーを使うので、管理者だけにする
+	mux.Handle("/api/play/antenna/", srv.requireAdmin(srv.transcoder))
 	mux.Handle("/api/play/", srv.requireUser(srv.transcoder))
 
 	// ヘルスチェックは頻繁に来るので、ログに残さない

@@ -20,14 +20,15 @@ export const useQualities = (): Qualities => {
   return { names: data?.qualities.map((q) => q.name) ?? [], defaultName: data?.default };
 };
 
-/** Mirakurun のチューナーの数と空き */
-export const useTuners = () =>
+/** Mirakurun のチューナーの数と空き、受信しているチャンネル。refetchInterval を渡せば定期的に取り直す */
+export const useTuners = (refetchInterval?: number) =>
   useQuery({
     queryKey: ['tuners'],
     staleTime: 60 * 1000,
+    refetchInterval,
     queryFn: async () => {
       const response = await fetch('/api/play/tuners');
       if (!response.ok) throw new Error(`transcoder: ${response.status}`);
-      return (await response.json()) as { total: number; free: number };
+      return (await response.json()) as { total: number; free: number; channels: number[] };
     },
   });

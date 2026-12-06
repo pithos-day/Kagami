@@ -139,6 +139,12 @@ func TestSetupThenRoles(t *testing.T) {
 	if code, _ := e.do(member, "GET", "/api/epg/rules", ""); code != 403 {
 		t.Fatalf("一般ユーザーはルールを見られない: %d", code)
 	}
+	if code, _ := e.do(member, "GET", "/api/play/antenna/1", ""); code != 403 {
+		t.Fatalf("一般ユーザーはアンテナの受信状況を測れない: %d", code)
+	}
+	if code, _ := e.do(admin, "GET", "/api/play/antenna/1", ""); code != 201 {
+		t.Fatalf("管理者はアンテナの受信状況を測れる（transcoder に届く）: %d", code)
+	}
 	if code, _ := e.do(admin, "DELETE", "/api/epg/reserves/1", ""); code != 200 {
 		t.Fatalf("管理者は予約を消せる: %d", code)
 	}
