@@ -12,6 +12,7 @@ import {
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { useApplyBranding, useBranding } from '../../lib/branding.ts';
+import { passwordError } from '../settings/userRules.ts';
 import { CurrentUserContext } from './currentUser.ts';
 
 /** ログインしていなければログイン画面（ユーザーがまだいなければ初期設定）を出す */
@@ -34,9 +35,12 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const branding = useBranding();
+  // ログインでは長さを見ない（server も見ない）。最初の管理者を作るときだけ先に断る
+  const pwError = setup && password !== '' ? passwordError(password) : undefined;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (pwError) return;
     mutation.mutate({ name: name.trim(), password });
   };
 
@@ -74,12 +78,18 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
                 autoComplete={setup ? 'new-password' : 'current-password'}
                 value={password}
                 required
-                minLength={setup ? 8 : undefined}
+                aria-invalid={pwError ? true : undefined}
                 onChange={(e) => setPassword(e.target.value)}
               />
+              {pwError && <p className="text-sm text-destructive">{pwError}</p>}
             </div>
             {mutation.error && <p className="text-sm text-destructive">{mutation.error.message}</p>}
-            <Button type="submit" size="lg" className="w-full" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full"
+              disabled={mutation.isPending || pwError !== undefined}
+            >
               {setup ? '管理者を作ってログイン' : 'ログイン'}
             </Button>
           </form>

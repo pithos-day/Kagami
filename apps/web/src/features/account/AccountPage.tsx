@@ -13,6 +13,7 @@ import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
 import { squareImage } from '../../lib/squareImage.ts';
 import { roleLabel, useCurrentUser } from '../auth/currentUser.ts';
+import { passwordError } from '../settings/userRules.ts';
 
 /** アカウント設定。プロフィール・パスワード（ログアウトは右上のユーザーメニューにある） */
 export const AccountPage = () => {
@@ -125,9 +126,12 @@ const PasswordForm = () => {
   const changePassword = useChangePassword();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const pwError = newPassword === '' ? undefined : passwordError(newPassword);
+  const ready = currentPassword !== '' && newPassword !== '' && !pwError;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!ready) return;
     changePassword.mutate(
       { currentPassword, newPassword },
       {
@@ -151,7 +155,7 @@ const PasswordForm = () => {
                 {t('account.password.changed')}
               </span>
             )}
-            <Button type="submit" disabled={changePassword.isPending}>
+            <Button type="submit" disabled={!ready || changePassword.isPending}>
               {t('account.password.submit')}
             </Button>
           </>
@@ -177,9 +181,10 @@ const PasswordForm = () => {
               autoComplete="new-password"
               value={newPassword}
               required
-              minLength={8}
+              aria-invalid={pwError ? true : undefined}
               onChange={(e) => setNewPassword(e.target.value)}
             />
+            {pwError && <p className="error m-0 text-sm">{pwError}</p>}
           </div>
         </div>
         {changePassword.error && <p className="error m-0">{changePassword.error.message}</p>}
