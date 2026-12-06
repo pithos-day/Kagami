@@ -47,8 +47,15 @@ const stopAntenna = (channelId: number) => {
   );
 };
 
-const percent = (errors: number, packets: number) =>
-  packets > 0 ? `${((errors / packets) * 100).toFixed(2)}%` : '—';
+/** エラーの割合。桁が変わっても横にずれないよう、数字の幅をそろえる */
+const percent = (errors: number, packets: number) => (
+  <>
+    <span className="inline-block w-[5ch] text-right">
+      {packets > 0 ? ((errors / packets) * 100).toFixed(2) : '—'}
+    </span>
+    %
+  </>
+);
 
 /**
  * アンテナ設定（管理者だけ）。チャンネルを選ぶと受信状況を測り続け、C/N（電波の余裕）と
@@ -170,19 +177,31 @@ export const AntennaPage = () => {
   );
 };
 
-const cnText = (state: AntennaState) =>
-  state.cn !== undefined ? `${state.cn.toFixed(1)} dB` : '—';
+/** C/N。まだ読めていなければ「— dB」。数字が出たり変わったりしても横にずれないよう、数字の幅をそろえる */
+const cnText = (state: AntennaState) => (
+  <>
+    <span className="inline-block w-[4ch] text-right">
+      {state.cn !== undefined ? state.cn.toFixed(1) : '—'}
+    </span>{' '}
+    dB
+  </>
+);
 
 /** C/N を出す欄を作るか（C/N を読む先がない環境では、エラーだけを出す） */
 const hasCN = (state: AntennaState) => state.cnStatus !== 'off';
 
-/** C/N から決めたアンテナ。まだ読んでいなければプレイヤーの接続中と同じく灰色で点滅させ、読めなければ出さない */
+/** C/N から決めたアンテナ。まだ読んでいなければプレイヤーの接続中と同じく灰色で点滅させ、読めなければ場所だけ取る */
 const cnBars = (state: AntennaState) =>
   state.cn !== undefined ? (
     <LevelBars level={cnLevel(state.cn)} />
   ) : state.cnStatus === 'pending' ? (
     <LevelBars level={LOADING} />
-  ) : undefined;
+  ) : (
+    // 読めなくても、行の中で値の位置がずれないように場所だけ取る
+    <span className="invisible">
+      <LevelBars level={LOADING} />
+    </span>
+  );
 
 /** 一覧の行に出す値。C/N（とそれから決めたアンテナ）とエラーの割合を並べる */
 const RowValue = ({ state }: { state: AntennaState }) => (
@@ -266,10 +285,10 @@ const Detail = ({
         </p>
       ) : (
         <>
-          <div className="flex flex-wrap gap-x-10 gap-y-4">
+          <div className="grid grid-cols-2 gap-4">
             {hasCN(receiving) && <CNBlock state={receiving} />}
             <Big
-              label={t('antenna.errors.window')}
+              label={t('antenna.errors')}
               // C/N がなければ、アンテナはエラーから決める
               bars={hasCN(receiving) ? undefined : <SignalBars signal={receiving.signal} />}
             >
@@ -280,9 +299,6 @@ const Detail = ({
           </div>
           <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
             <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
-            <Stat label={t('antenna.stat.totalErrors')}>
-              {percent(receiving.total.errors, receiving.total.packets)}
-            </Stat>
           </dl>
           {!hasCN(receiving) && (
             <p className="m-0 text-xs text-muted-foreground">{t('antenna.cn.off')}</p>

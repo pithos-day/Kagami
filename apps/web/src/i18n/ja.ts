@@ -108,12 +108,10 @@ export const ja = {
   'antenna.notMeasured': '未測定',
   'antenna.tuning': '選局しています…',
   'antenna.stop': '測定をやめる',
-  'antenna.errors.window': '直近 10 秒のエラー',
   'antenna.cn.off':
     'C/N を読む tuner-signal が設定されていないので、アンテナの本数はパケットのエラーから求めています。',
   'antenna.cn.unavailable': 'このチューナーの C/N を読めません。',
-  'antenna.stat.totalErrors': 'エラー（測定開始から）',
-  'antenna.stat.tei': 'TEI（直近 10 秒）',
+  'antenna.stat.tei': 'TEI',
   'antenna.elapsed': '受信を始めてから {seconds} 秒',
   'appearance.title': '外観設定',
   'appearance.description': 'このブラウザでの表示の設定です。ほかの端末には反映されません。',
