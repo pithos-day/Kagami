@@ -9,6 +9,7 @@ import {
   programAt,
   programBoundaries,
   resolveLiveSeek,
+  resolveLiveSeekBy,
   timedFragments,
   wallTimeAt,
 } from './timeline.ts';
@@ -183,6 +184,46 @@ describe('liveTimeLabel', () => {
 
   it('番組が分からなければ undefined', () => {
     expect(liveTimeLabel({ wall: programStart, programs })).toBeUndefined();
+  });
+});
+
+describe('resolveLiveSeekBy', () => {
+  // resolveLiveSeek と同じ状況。録画は 7:59:50 から、いまは 8:05:10
+  const now = T + 310_000;
+  const from = T - 10_000;
+  const base = { now, fragments, seekableEnd: 10 };
+
+  it('受信していない区間へ戻るときは録画から再生する', () => {
+    // 8:05:00 から 10 秒戻ると、受信していない 8:04:50
+    expect(
+      resolveLiveSeekBy({ ...base, wall: T + 300_000, seconds: -10, recording: { from } }),
+    ).toEqual({ kind: 'recording', position: 300 });
+  });
+
+  it('受信した区間の中へ動くときは、再生位置のまま動くので undefined', () => {
+    expect(
+      resolveLiveSeekBy({ ...base, wall: T + 302_000, seconds: -1, recording: { from } }),
+    ).toBeUndefined();
+  });
+
+  it('録画がないか、いまの放送時刻が分からなければ undefined', () => {
+    expect(resolveLiveSeekBy({ ...base, wall: T + 300_000, seconds: -10 })).toBeUndefined();
+    expect(
+      resolveLiveSeekBy({ ...base, wall: undefined, seconds: -10, recording: { from } }),
+    ).toBeUndefined();
+  });
+
+  it('録画から再生しているときは、変換済みの範囲の中でも放送時刻で動く', () => {
+    const recording = { from, offset: 100 };
+    expect(
+      resolveLiveSeekBy({ ...base, seekableEnd: 40, wall: from + 110_000, seconds: 10, recording }),
+    ).toEqual({ kind: 'media', time: 20 });
+  });
+
+  it('最新より先へは動かない（最新の近くならライブに戻る）', () => {
+    expect(
+      resolveLiveSeekBy({ ...base, wall: now - 5000, seconds: 60, recording: { from, offset: 0 } }),
+    ).toEqual({ kind: 'live' });
   });
 });
 

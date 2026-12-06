@@ -50,6 +50,7 @@ import {
   programBoundaries,
   type Range,
   resolveLiveSeek,
+  resolveLiveSeekBy,
   type Timed,
   wallTimeAt,
 } from './timeline.ts';
@@ -253,25 +254,21 @@ export const PlayerControls = ({
       seekRecorded(video, timeline, timeline.offset + video.currentTime + seconds);
       return;
     }
-    // ライブで受信していない区間へ戻るときと、録画から再生しているときは放送時刻で動く
-    // （受信した区間どうしの間は、つながった再生位置のまま飛び越える）
-    if (timeline.kind === 'live' && timeline.recording) {
-      const wall = liveWallTime(video, fragments, timeline);
-      const target =
-        wall === undefined
-          ? undefined
-          : resolveLiveSeek({
-              wall: Math.min(wall + seconds * 1000, Date.now()),
-              now: Date.now(),
-              fragments,
-              seekableEnd: seekableEnd(video),
-              recording: timeline.recording,
-            });
-      if (target && (isPlayingRecording(timeline.recording) || target.kind === 'recording')) {
+    if (timeline.kind === 'live') {
+      const target = resolveLiveSeekBy({
+        wall: liveWallTime(video, fragments, timeline),
+        seconds,
+        now: Date.now(),
+        fragments,
+        seekableEnd: seekableEnd(video),
+        recording: timeline.recording,
+      });
+      if (target) {
         applyLiveSeek(video, timeline, target);
         return;
       }
     }
+    // 放送時刻で動かないときは、つながった再生位置のまま動く
     const end = seekableEnd(video);
     video.currentTime = Math.max(seekableStart(video), Math.min(end, video.currentTime + seconds));
   };

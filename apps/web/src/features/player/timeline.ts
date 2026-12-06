@@ -128,6 +128,38 @@ export const resolveLiveSeek = ({
   return time === undefined ? undefined : { kind: 'media', time: Math.min(time, seekableEnd) };
 };
 
+/**
+ * ライブ視聴で、再生位置の放送時刻 wall から seconds 秒動くときの行き先。
+ * 受信していない区間へ戻るときと、録画から再生しているときだけ放送時刻で動く。
+ * 受信した区間どうしの間は、つながった再生位置のまま飛び越えるので undefined を返す（録画がないときも同じ）
+ */
+export const resolveLiveSeekBy = ({
+  wall,
+  seconds,
+  now,
+  fragments,
+  seekableEnd,
+  recording,
+}: {
+  wall: number | undefined;
+  seconds: number;
+  now: number;
+  fragments: readonly Timed[];
+  seekableEnd: number;
+  recording?: LiveRecording;
+}): LiveSeek | undefined => {
+  if (!recording || wall === undefined) return undefined;
+  const target = resolveLiveSeek({
+    wall: Math.min(wall + seconds * 1000, now),
+    now,
+    fragments,
+    seekableEnd,
+    recording,
+  });
+  if (!target) return undefined;
+  return isPlayingRecording(recording) || target.kind === 'recording' ? target : undefined;
+};
+
 /** ライブで巻き戻せる長さ。transcoder が残す長さ（TIMESHIFT_KEEP_HOURS）に合わせる */
 export const TIMESHIFT_SPAN_MS = 3 * 60 * 60 * 1000;
 
