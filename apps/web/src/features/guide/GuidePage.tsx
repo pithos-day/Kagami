@@ -18,6 +18,7 @@ import { useChannelFilter } from '../channels/useChannelFilter.ts';
 import { GuideSearch } from './GuideSearch.tsx';
 import { PX_PER_MINUTE, programBlock, timeAt, timeOffset } from './layout.ts';
 import { reserveMarksByProgram } from './reserveState.ts';
+import { mergeSchedules } from './schedule.ts';
 
 const DAYS = 8;
 const HOUR_MS = 60 * 60 * 1000;
@@ -30,8 +31,6 @@ const JUMP_OFFSET_PX = 60;
 
 /** 色を付けるジャンル（ARIB の大分類）。スポーツ・ドラマ・音楽・アニメだけ */
 const GENRE_COLORED = new Set([1, 3, 4, 7]);
-
-type Channel = { id: number; name: string; hasLogoData: boolean };
 
 /** 8 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
 export const GuidePage = () => {
@@ -64,23 +63,7 @@ export const GuidePage = () => {
   );
 
   const { showSub, setShowSub, isShown } = useChannelFilter();
-  const { channels, programsByChannel } = useMemo(() => {
-    const channels: Channel[] = [];
-    const programsByChannel = new Map<number, Map<number, Program>>();
-    for (const schedule of schedules) {
-      for (const { channel, programs } of schedule ?? []) {
-        let byId = programsByChannel.get(channel.id);
-        if (!byId) {
-          byId = new Map();
-          programsByChannel.set(channel.id, byId);
-          channels.push({ id: channel.id, name: channel.name, hasLogoData: channel.hasLogoData });
-        }
-        // 日をまたぐ番組は両方の日に入っているので、ID でまとめる
-        for (const program of programs) byId.set(program.id, program);
-      }
-    }
-    return { channels, programsByChannel };
-  }, [schedules]);
+  const { channels, programsByChannel } = useMemo(() => mergeSchedules(schedules), [schedules]);
   const visibleChannels = channels.filter((channel) => isShown(channel.id));
   const channelNames = useMemo(
     () => new Map(channels.map((channel) => [channel.id, channel.name])),
