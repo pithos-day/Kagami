@@ -3,7 +3,7 @@
  * 実況コメントは HTML の文字なので入れない
  */
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
+import { pad2 } from '../../lib/format.ts';
 
 /** 保存するファイル名。撮った日時にする（例: screenshot-20261206-153012.png） */
 export const screenshotFileName = (at: Date) =>

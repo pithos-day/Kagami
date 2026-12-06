@@ -24,6 +24,7 @@ import {
   useState,
 } from 'react';
 import { t } from '../../i18n/index.ts';
+import { pad2 } from '../../lib/format.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { formatTime } from '../../lib/time.ts';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
@@ -981,10 +982,8 @@ const Heatmap = ({ values }: { values: readonly number[] }) => {
   );
 };
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
 /** 放送時刻（時:分:秒） */
 const formatClock = (ms: number) => {
   const d = new Date(ms);
-  return `${formatTime(ms)}:${pad(d.getSeconds())}`;
+  return `${formatTime(ms)}:${pad2(d.getSeconds())}`;
 };

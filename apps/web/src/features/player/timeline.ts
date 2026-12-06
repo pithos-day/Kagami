@@ -3,6 +3,8 @@
  * transcoder は切れ目と先頭にだけ時刻を付けるので、ほかは前のフラグメントの続きとして求める
  */
 
+import { pad2 } from '../../lib/format.ts';
+
 export type Fragment = { start: number; duration: number; programDateTime: number | null };
 
 export type Timed = { start: number; duration: number; at: number };
@@ -223,8 +225,6 @@ export const liveBarRange = ({
     earliest !== undefined && earliest < programStart ? Math.max(earliest, limit) : programStart;
   return { from: Math.min(from, programStart), to: programEnd };
 };
-
-const pad2 = (n: number) => String(n).padStart(2, '0');
 
 /** 時間（時:分:秒）。番組の開始より前はマイナスにする */
 export const formatProgramTime = (seconds: number) => {
