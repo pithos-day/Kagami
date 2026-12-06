@@ -60,17 +60,17 @@ export const AppearancePage = () => {
 const PlayerSettings = () => {
   const [copy, setCopy] = useScreenshotClipboardSetting();
   // コピーできないブラウザ・開き方では、オンにできないようにして理由を出す
-  const unavailable = clipboardImageUnavailable();
+  const unavailableReason = clipboardImageUnavailable();
   return (
     <SettingsPanel title={t('appearance.player')} description={t('appearance.player.description')}>
       <label
-        className={`flex items-start gap-3 rounded-lg border p-3 ${unavailable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+        className={`flex items-start gap-3 rounded-lg border p-3 ${unavailableReason !== undefined ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
       >
         <input
           type="checkbox"
           className="mt-0.5 size-4 accent-primary"
-          checked={copy && !unavailable}
-          disabled={unavailable !== undefined}
+          checked={copy && unavailableReason === undefined}
+          disabled={unavailableReason !== undefined}
           onChange={(e) => setCopy(e.target.checked)}
         />
         <span>
@@ -78,7 +78,7 @@ const PlayerSettings = () => {
             {t('appearance.player.screenshotClipboard')}
           </span>
           <span className="block text-sm text-muted-foreground">
-            {unavailable ?? t('appearance.player.screenshotClipboard.description')}
+            {unavailableReason ?? t('appearance.player.screenshotClipboard.description')}
           </span>
         </span>
       </label>
