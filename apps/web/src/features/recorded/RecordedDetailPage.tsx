@@ -181,7 +181,6 @@ export const RecordedDetailPage = () => {
   );
 };
 
-/** お気に入りの☆。押すと切り替わり、お気に入りにした人の数を出す */
 /** Kagami がエンコードした mp4 は、EPGStation では見分けられるよう「Kagami H.264」と登録している */
 const fileLabel = (name: string) => (name === 'Kagami H.264' ? 'H.264' : name);
 
@@ -191,6 +190,7 @@ const archiveExtras = (archive: RecordedArchive) =>
 
 const formatDateTimeShort = (ms: number) => `${formatDate(ms)} ${formatTime(ms)}`;
 
+/** お気に入りの☆。押すと切り替わり、お気に入りにした人の数を出す */
 const FavoriteButton = ({ recordedId }: { recordedId: number }) => {
   const meta = useRecordedMeta();
   const setFavorite = useSetFavorite();
