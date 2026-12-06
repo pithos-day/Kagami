@@ -26,6 +26,15 @@ const (
 	Member Role = "user"
 )
 
+func (r Role) valid() bool { return r == Admin || r == Member }
+
+const (
+	// ログイン名と表示名の長さの上限（文字数）
+	maxNameLen = 32
+	// パスワードの長さの下限（バイト数）
+	minPasswordLen = 8
+)
+
 type User struct {
 	ID string `json:"id"`
 	// Name はログインに使う名前。DisplayName は画面に出す名前で、空なら Name を出す
@@ -85,12 +94,12 @@ type data struct {
 var (
 	ErrNotFound           = errors.New("ユーザーが見つかりません")
 	ErrNameTaken          = errors.New("その名前はすでに使われています")
-	ErrInvalidName        = errors.New("名前は 1〜32 文字で、空白や記号の / は使えません")
-	ErrShortPassword      = errors.New("パスワードは 8 文字以上にしてください")
+	ErrInvalidName        = fmt.Errorf("名前は 1〜%d 文字で、空白や記号の / は使えません", maxNameLen)
+	ErrShortPassword      = fmt.Errorf("パスワードは %d 文字以上にしてください", minPasswordLen)
 	ErrLastAdmin          = errors.New("管理者がいなくなるので、この操作はできません")
 	ErrWrongPassword      = errors.New("ユーザー名かパスワードが違います")
 	ErrAlreadySetup       = errors.New("初期設定は済んでいます")
-	ErrInvalidDisplayName = errors.New("表示名は 32 文字までで、改行は使えません")
+	ErrInvalidDisplayName = fmt.Errorf("表示名は %d 文字までで、改行は使えません", maxNameLen)
 )
 
 type Store struct {
@@ -165,7 +174,7 @@ func newID(n int) string {
 
 func validName(name string) bool {
 	n := utf8.RuneCountInString(name)
-	return n >= 1 && n <= 32 && strings.TrimSpace(name) == name && !strings.ContainsAny(name, "/\t\n\r")
+	return n >= 1 && n <= maxNameLen && strings.TrimSpace(name) == name && !strings.ContainsAny(name, "/\t\n\r")
 }
 
 // SetupRequired はユーザーがまだいないとき true。最初のユーザーは管理者になる
@@ -188,10 +197,10 @@ func (s *Store) createUser(name, password string, role Role, setup bool) (User, 
 	if !validName(name) {
 		return User{}, ErrInvalidName
 	}
-	if len(password) < 8 {
+	if len(password) < minPasswordLen {
 		return User{}, ErrShortPassword
 	}
-	if role != Admin && role != Member {
+	if !role.valid() {
 		return User{}, fmt.Errorf("権限が正しくありません: %q", role)
 	}
 	// ハッシュは重いので、ロックの外で計算する
@@ -253,7 +262,7 @@ func (s *Store) Authenticate(name, password string) (User, error) {
 }
 
 func (s *Store) SetPassword(id, password string) error {
-	if len(password) < 8 {
+	if len(password) < minPasswordLen {
 		return ErrShortPassword
 	}
 	hash, err := hashPassword(password)
@@ -268,12 +277,17 @@ func (s *Store) SetPassword(id, password string) error {
 	}
 	u.PasswordHash = hash
 	// パスワードを変えたら、ほかの端末のログインは切る
+	s.deleteSessionsLocked(id)
+	return s.saveLocked()
+}
+
+// deleteSessionsLocked はユーザーのセッションを全部消す（すべての端末でログアウトさせる）
+func (s *Store) deleteSessionsLocked(userID string) {
 	for token, sess := range s.d.Sessions {
-		if sess.UserID == id {
+		if sess.UserID == userID {
 			delete(s.d.Sessions, token)
 		}
 	}
-	return s.saveLocked()
 }
 
 // SetPasswordByName はコマンドラインからのパスワードの再設定に使う
@@ -300,7 +314,7 @@ func (s *Store) adminCountLocked() int {
 // SetDisplayName は表示名を変える。空にするとログイン名を出す
 func (s *Store) SetDisplayName(id, displayName string) error {
 	displayName = strings.TrimSpace(displayName)
-	if utf8.RuneCountInString(displayName) > 32 || strings.ContainsAny(displayName, "\t\n\r") {
+	if utf8.RuneCountInString(displayName) > maxNameLen || strings.ContainsAny(displayName, "\t\n\r") {
 		return ErrInvalidDisplayName
 	}
 	s.mu.Lock()
@@ -336,7 +350,7 @@ func (s *Store) User(id string) (User, bool) {
 }
 
 func (s *Store) SetRole(id string, role Role) error {
-	if role != Admin && role != Member {
+	if !role.valid() {
 		return fmt.Errorf("権限が正しくありません: %q", role)
 	}
 	s.mu.Lock()
@@ -363,11 +377,7 @@ func (s *Store) DeleteUser(id string) error {
 		return ErrLastAdmin
 	}
 	s.d.Users = slices.DeleteFunc(s.d.Users, func(x User) bool { return x.ID == id })
-	for token, sess := range s.d.Sessions {
-		if sess.UserID == id {
-			delete(s.d.Sessions, token)
-		}
-	}
+	s.deleteSessionsLocked(id)
 	// 視聴位置とお気に入りはその人だけのものなので消す（予約した人の記録は「削除されたユーザー」として残す）
 	delete(s.d.Progress, id)
 	for rec, users := range s.d.Favorites {
