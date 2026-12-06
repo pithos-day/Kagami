@@ -14,6 +14,8 @@ import {
   setCommentAppearance,
   useCommentAppearance,
 } from '../jikkyo/commentStyle.ts';
+import { clipboardImageUnavailable } from '../player/screenshot.ts';
+import { useScreenshotClipboardSetting } from '../player/useScreenshotSetting.ts';
 
 const THEMES = [
   ['system', 'appearance.theme.system'],
@@ -49,7 +51,38 @@ export const AppearancePage = () => {
         </RadioGroup>
       </SettingsPanel>
       <CommentSettings />
+      <PlayerSettings />
     </SettingsPage>
+  );
+};
+
+/** プレイヤーの設定。スクリーンショットをクリップボードにもコピーするか */
+const PlayerSettings = () => {
+  const [copy, setCopy] = useScreenshotClipboardSetting();
+  // コピーできないブラウザ・開き方では、オンにできないようにして理由を出す
+  const unavailable = clipboardImageUnavailable();
+  return (
+    <SettingsPanel title={t('appearance.player')} description={t('appearance.player.description')}>
+      <label
+        className={`flex items-start gap-3 rounded-lg border p-3 ${unavailable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+      >
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-primary"
+          checked={copy && !unavailable}
+          disabled={unavailable !== undefined}
+          onChange={(e) => setCopy(e.target.checked)}
+        />
+        <span>
+          <span className="block text-sm font-medium">
+            {t('appearance.player.screenshotClipboard')}
+          </span>
+          <span className="block text-sm text-muted-foreground">
+            {unavailable ?? t('appearance.player.screenshotClipboard.description')}
+          </span>
+        </span>
+      </label>
+    </SettingsPanel>
   );
 };
 

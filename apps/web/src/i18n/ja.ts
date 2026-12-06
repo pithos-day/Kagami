@@ -114,6 +114,11 @@ export const ja = {
   'appearance.comments.heatmap.description':
     'コメントのある録画で、再生バーの上に盛り上がったところを山の形で表示します。',
   'appearance.reset': '既定に戻す',
+  'appearance.player': 'プレイヤー',
+  'appearance.player.description': '視聴と録画の再生に使うプレイヤーの設定です。',
+  'appearance.player.screenshotClipboard': 'スクリーンショットをクリップボードにもコピーする',
+  'appearance.player.screenshotClipboard.description':
+    'プレイヤーのカメラのボタン（キーボードでは S）で撮った画像を、保存するのに加えてクリップボードにコピーします。',
 
   // プレイヤーの設定
 

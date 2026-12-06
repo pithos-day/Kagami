@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import {
+  Camera,
   Captions,
   CaptionsOff,
   Maximize,
@@ -27,6 +28,13 @@ import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { formatTime } from '../../lib/time.ts';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
+import {
+  captureFrame,
+  clipboardImageUnavailable,
+  copyImage,
+  downloadImage,
+  screenshotFileName,
+} from './screenshot.ts';
 import type { AudioTrack } from './session.ts';
 import {
   availableRanges,
@@ -45,6 +53,7 @@ import {
   wallTimeAt,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
+import { screenshotClipboardEnabled } from './useScreenshotSetting.ts';
 
 /**
  * 再生バーの時間軸。
@@ -211,6 +220,29 @@ export const PlayerControls = ({
     if (!sound.muted && sound.volume === 0) sound.volume = 0.5;
     savePlayerVolume({ volume: sound.volume, muted: sound.muted });
   };
+  // いまのフレームを PNG で保存する。設定でオンにしていれば、クリップボードにもコピーする
+  const takeScreenshot = () => {
+    const image = captureFrame(video);
+    const name = screenshotFileName(new Date());
+    const copy = screenshotClipboardEnabled();
+    const unavailable = copy ? clipboardImageUnavailable() : undefined;
+    // クリップボードへの書き込みは押した操作の中で始める
+    const copied = copy && !unavailable ? copyImage(image) : undefined;
+    image.then(
+      (blob) => {
+        downloadImage(blob, name);
+        if (unavailable)
+          flash(`スクリーンショットを保存しました（コピーできません: ${unavailable}）`);
+        else if (!copied) flash('スクリーンショットを保存しました');
+      },
+      (error: unknown) =>
+        flash(`スクリーンショットを撮れません: ${error instanceof Error ? error.message : error}`),
+    );
+    copied?.then(
+      () => flash('スクリーンショットを保存し、クリップボードにコピーしました'),
+      () => flash('スクリーンショットを保存しました（クリップボードにはコピーできませんでした）'),
+    );
+  };
   const goFullscreen = () => {
     if (fullscreenTarget.current) toggleFullscreen(fullscreenTarget.current);
   };
@@ -253,6 +285,7 @@ export const PlayerControls = ({
       ['k', togglePlay],
       ['m', toggleMute],
       ['f', goFullscreen],
+      ['s', takeScreenshot],
       ['c', () => captions?.onChange(!captions.value)],
       [
         'd',
@@ -361,6 +394,9 @@ export const PlayerControls = ({
           />
           <TimeLabel video={video} hls={hls} timeline={timeline} />
           <span className="flex-1" />
+          <IconButton label="スクリーンショット" onClick={takeScreenshot}>
+            <Camera className="size-5" />
+          </IconButton>
           {captions && (
             <IconButton
               label={captions.value ? '字幕を消す' : '字幕を出す'}
