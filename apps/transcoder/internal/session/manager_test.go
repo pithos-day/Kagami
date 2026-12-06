@@ -224,3 +224,70 @@ func TestAmbientSharesPipelineWithViewer(t *testing.T) {
 		t.Fatal("変換は続ける")
 	}
 }
+
+func TestLiveLingersAfterLastWatcherLeaves(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	id := h.m.Create(liveHBC, q720, "viewer")
+	_ = h.m.Delete(id)
+
+	h.now = h.now.Add(2 * time.Minute)
+	h.m.Expire()
+	time.Sleep(5 * time.Millisecond)
+	if h.started[0].isStopped() {
+		t.Fatal("期限までは受信を続ける")
+	}
+
+	// リロードして戻ってきたら、同じ変換に相乗りする
+	again := h.m.Create(liveHBC, q720, "viewer")
+	if len(h.started) != 1 {
+		t.Fatalf("受信を続けていた変換を使う: %d 本", len(h.started))
+	}
+	_ = h.m.Delete(again)
+	h.now = h.now.Add(2 * time.Minute)
+	h.m.Expire()
+	time.Sleep(5 * time.Millisecond)
+	if h.started[0].isStopped() {
+		t.Fatal("戻ってきたら期限を数え直す")
+	}
+	h.now = h.now.Add(2 * time.Minute)
+	h.m.Expire()
+	eventually(t, h.started[0].isStopped)
+}
+
+func TestLingeringYieldsTunerToAnotherChannel(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	busy := false
+	h.m.SetTunerBusy(func() bool { return busy })
+	id := h.m.Create(liveHBC, q720, "viewer")
+	_ = h.m.Delete(id)
+
+	busy = true
+	h.m.Create(media.Source{Kind: media.Live, ChannelID: 2}, q720, "viewer")
+	eventually(t, h.started[0].isStopped)
+}
+
+func TestAmbientAndRecordedDoNotLinger(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	home := h.m.Create(media.Source{Kind: media.Live, ChannelID: 1, Ambient: true}, q720, "viewer")
+	rec := h.m.Create(media.Source{Kind: media.Recorded, VideoFileID: 1}, q720, "viewer")
+	_ = h.m.Delete(home)
+	_ = h.m.Delete(rec)
+	eventually(t, h.started[0].isStopped)
+	eventually(t, h.started[1].isStopped)
+}
+
+func TestLingeringPipelineThatFailedIsRemoved(t *testing.T) {
+	h := newHarness()
+	h.m.SetLinger(3 * time.Minute)
+	id := h.m.Create(liveHBC, q720, "viewer")
+	_ = h.m.Delete(id)
+	h.started[0].fail(errors.New("録画に割り込まれた"))
+	h.m.Expire()
+	h.m.Create(liveHBC, q720, "viewer")
+	if len(h.started) != 2 {
+		t.Fatalf("止まった変換には相乗りせず作り直す: %d 本", len(h.started))
+	}
+}

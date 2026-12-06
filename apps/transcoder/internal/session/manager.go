@@ -7,6 +7,9 @@
 // ライブの変換がなければ、録画中のファイルを追いかけて変換する（feed）。feed は録画が終わると止まるので、
 // まだ見ている人がいればチューナーからのライブの変換に差し替える。セッションはパイプラインの入れ物を指しているので、
 // 差し替えても見ている人はそのまま続けられる
+//
+// ライブを選んで見ていた人がいなくなっても、linger の間は受信を続ける（リロードやページの行き来で、巻き戻し用のセグメントが途切れないように）。
+// その間に同じ変換を見に来れば相乗りする。チューナーが足りなければ、ほかのチャンネルを見る人に譲って止める
 package session
 
 import (
@@ -74,7 +77,12 @@ type pipelineEntry struct {
 	held bool
 	// feed は録画中のファイルからの変換（ライブの変換ではない）
 	feed bool
+	// lingerUntil は見ている人がいなくなったあと、受信を続ける期限。ゼロなら続けていない
+	lingerUntil time.Time
 }
+
+// lingering は見ている人がいないが、期限まで受信を続けている
+func (e *pipelineEntry) lingering() bool { return e.viewers <= 0 && !e.lingerUntil.IsZero() }
 
 type session struct {
 	id       string
@@ -108,6 +116,9 @@ type Manager struct {
 	startFeed   FeedStarter
 	feedQuality media.Quality
 
+	// linger はライブを見ていた人がいなくなってから、受信を続ける時間。0 ならすぐ止める
+	linger time.Duration
+
 	mu        sync.Mutex
 	sessions  map[string]*session
 	pipelines map[string]*pipelineEntry
@@ -127,6 +138,9 @@ func NewManager(start Starter, workDir string, timeout time.Duration, logger *sl
 		feedFailedAt: map[string]time.Time{},
 	}
 }
+
+// SetLinger は、ライブを見ていた人がいなくなってから d の間は受信を続けるようにする
+func (m *Manager) SetLinger(d time.Duration) { m.linger = d }
 
 // SetFeed は録画中のチャンネルで、巻き戻し用のセグメントを q の画質で作るようにする
 func (m *Manager) SetFeed(start FeedStarter, q media.Quality) {
@@ -176,6 +190,7 @@ func (m *Manager) Reconcile(recs []media.Recording) {
 		if !e.held {
 			e.held = true
 			e.viewers++
+			e.lingerUntil = time.Time{}
 		}
 	}
 }
@@ -219,13 +234,17 @@ func (m *Manager) SetTunerBusy(f func() bool) { m.tunerBusy = f }
 func (m *Manager) Create(src media.Source, q media.Quality, viewer string) string {
 	// トップページで流しているだけの再生は、見る人が選んだライブに必ず譲る。
 	// Mirakurun の優先度は 0 未満にできず、同じ優先度では奪い合えないので、ここで止める
-	yield := src.Kind == media.Live && !src.Ambient && m.tunerBusy != nil && m.tunerBusy()
+	// 見る人がいなくなって受信を続けているだけの変換は、トップページの再生にも譲る
+	busy := src.Kind == media.Live && m.tunerBusy != nil && m.tunerBusy()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if yield {
-		m.stopAmbientLocked(src.ChannelID)
+	if busy {
+		m.stopLingeringLocked(src.ChannelID)
+		if !src.Ambient {
+			m.stopAmbientLocked(src.ChannelID)
+		}
 	}
 
 	id := newID()
@@ -245,7 +264,11 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 		m.pipelines[key] = entry
 		m.logger.Info("変換を開始しました", "key", key)
 	}
+	if entry.lingering() {
+		m.logger.Info("受信を続けていた変換に戻りました", "key", key)
+	}
 	entry.viewers++
+	entry.lingerUntil = time.Time{}
 	if !src.Ambient {
 		entry.watchers++
 	}
@@ -311,15 +334,22 @@ func (m *Manager) List() []Info {
 	return infos
 }
 
-// Expire は heartbeat が途切れたセッションを終える。定期的に呼ぶ
+// Expire は heartbeat が途切れたセッションを終え、受信を続ける期限が過ぎたか止まった変換を片付ける。定期的に呼ぶ
 func (m *Manager) Expire() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	deadline := m.now().Add(-m.timeout)
+	now := m.now()
+	deadline := now.Add(-m.timeout)
 	for _, s := range m.sessions {
 		if s.lastSeen.Before(deadline) {
 			m.logger.Info("heartbeat が途切れたセッションを終了します", "key", s.entry.key)
 			m.removeSessionLocked(s)
+		}
+	}
+	for _, e := range m.pipelines {
+		if e.lingering() && (!now.Before(e.lingerUntil) || isDone(e.pipeline)) {
+			m.logger.Info("見る人が戻らなかったので、受信をやめます", "key", e.key)
+			m.removePipelineLocked(e)
 		}
 	}
 }
@@ -347,8 +377,27 @@ func (m *Manager) removeSessionLocked(s *session) {
 	if !s.source.Ambient {
 		s.entry.watchers--
 	}
+	// ライブを選んで見ていた最後の人なら、しばらく受信を続ける（リロードしても巻き戻し用のセグメントが途切れないように）
+	e := s.entry
+	if !s.source.Ambient && s.source.Kind == media.Live && m.linger > 0 && e.viewers == 1 &&
+		!isDone(e.pipeline) && m.pipelines[e.key] == e {
+		e.viewers = 0
+		e.lingerUntil = m.now().Add(m.linger)
+		m.logger.Info("見る人がいなくなりましたが、しばらく受信を続けます", "key", e.key, "until", e.lingerUntil)
+		return
+	}
 	// 最後の視聴者がいなくなったら、すぐに止めてチューナーを返す（録画中の hold があれば止めない）
-	m.releaseLocked(s.entry)
+	m.releaseLocked(e)
+}
+
+// stopLingeringLocked は channelID 以外のチャンネルで、受信を続けているだけの変換を止める（同じチャンネルならチューナーを共有できる）
+func (m *Manager) stopLingeringLocked(channelID int64) {
+	for _, e := range m.pipelines {
+		if e.lingering() && e.source.ChannelID != channelID {
+			m.logger.Info("チューナーを譲るため、受信を続けていた変換を止めます", "key", e.key)
+			m.removePipelineLocked(e)
+		}
+	}
 }
 
 // stopAmbientLocked は channelID 以外のチャンネルで流しておくだけの変換を止める（同じチャンネルならチューナーを共有できる）。

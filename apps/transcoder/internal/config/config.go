@@ -32,6 +32,8 @@ type Config struct {
 	TimeshiftMaxBytes int64
 	// ライブの見た区間を残す長さ
 	TimeshiftKeep time.Duration
+	// ライブを見ていた人がいなくなってから受信を続ける長さ
+	LiveLinger time.Duration
 	// 録画を保存用の mp4 にエンコードする作業場所。数 GB 使うので、永続化したディスクに置く
 	ArchiveDir string
 	FFprobe    string
@@ -63,6 +65,11 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("TIMESHIFT_KEEP_HOURS は 0 より大きい数: %q", os.Getenv("TIMESHIFT_KEEP_HOURS"))
 	}
 	c.TimeshiftKeep = time.Duration(hours * float64(time.Hour))
+	linger, err := strconv.ParseFloat(env("LIVE_LINGER_MINUTES", "3"), 64)
+	if err != nil || linger < 0 {
+		return c, fmt.Errorf("LIVE_LINGER_MINUTES は 0 以上の数: %q", os.Getenv("LIVE_LINGER_MINUTES"))
+	}
+	c.LiveLinger = time.Duration(linger * float64(time.Minute))
 	if c.HWAccel != "vaapi" && c.HWAccel != "software" {
 		return c, fmt.Errorf("TRANSCODER_HWACCEL は vaapi か software: %q", c.HWAccel)
 	}

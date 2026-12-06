@@ -59,6 +59,7 @@ func run(logger *slog.Logger) error {
 	}, cfg.WorkDir, cfg.SessionTimeout, logger)
 	defer sessions.Close()
 	sessions.SetTunerBusy(func() bool { return rt.TunersBusy(logger) })
+	sessions.SetLinger(cfg.LiveLinger)
 	// 録画中のチャンネルは、既定の画質で巻き戻し用のセグメントを作り続ける
 	feedQuality, _ := media.FindQuality(media.DefaultQuality)
 	sessions.SetFeed(func(rec media.Recording, key string, q media.Quality, dir string) session.Pipeline {
