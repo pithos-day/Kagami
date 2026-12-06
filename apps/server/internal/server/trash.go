@@ -1,13 +1,12 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -236,63 +235,70 @@ func (srv *Server) purgeExpiredTrash(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// filterTrashedList は EPGStation の録画一覧（GET /api/recorded）からゴミ箱の録画を除く。
-// total はキーワードがなければゴミ箱の数だけ、あればこのページで除いた数だけ減らす
-func filterTrashedList(body []byte, trash map[int64]store.Trashed, keyword bool) ([]byte, error) {
-	var list map[string]json.RawMessage
-	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, err
+// recordedFilterParams は録画一覧を絞り込むクエリ。どれもなければ、ゴミ箱の録画は全部一覧に含まれる
+var recordedFilterParams = []string{"keyword", "ruleId", "channelId", "genre", "hasOriginalFile"}
+
+// listRecordedWithoutTrash は録画一覧（GET /api/recorded）をゴミ箱の録画を除いてから offset と limit で切り出す。
+// EPGStation が切り出したページから除くと、ページの件数が欠けたり、最後の録画に届かなくなったりするため。
+// EPGStation の録画を 100 件ずつ読み、要るところまで集める
+func (srv *Server) listRecordedWithoutTrash(w http.ResponseWriter, r *http.Request, trash map[int64]store.Trashed) {
+	q := r.URL.Query()
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	offset = max(offset, 0)
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if err != nil || limit <= 0 {
+		limit = math.MaxInt - offset
 	}
-	var records []json.RawMessage
-	if err := json.Unmarshal(list["records"], &records); err != nil {
-		return nil, err
+	filtered := false
+	for _, key := range recordedFilterParams {
+		filtered = filtered || q.Get(key) != ""
 	}
-	kept := make([]json.RawMessage, 0, len(records))
-	for _, raw := range records {
-		var rec struct {
-			ID int64 `json:"id"`
+
+	const chunk = 100
+	var kept []json.RawMessage
+	epgTotal, scanned, trashedSeen := 0, 0, 0
+	for {
+		q.Set("offset", strconv.Itoa(scanned))
+		q.Set("limit", strconv.Itoa(chunk))
+		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
+		u.RawQuery = q.Encode()
+		var page struct {
+			Records []json.RawMessage `json:"records"`
+			Total   int               `json:"total"`
 		}
-		if err := json.Unmarshal(raw, &rec); err != nil {
-			return nil, err
+		if err := srv.getJSON(r.Context(), u, &page); err != nil {
+			writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
+			return
 		}
-		if _, ok := trash[rec.ID]; !ok {
+		epgTotal = page.Total
+		scanned += len(page.Records)
+		for _, raw := range page.Records {
+			var rec struct {
+				ID int64 `json:"id"`
+			}
+			if json.Unmarshal(raw, &rec) != nil {
+				continue
+			}
+			if _, ok := trash[rec.ID]; ok {
+				trashedSeen++
+				continue
+			}
 			kept = append(kept, raw)
 		}
-	}
-	if len(kept) == len(records) && (keyword || len(trash) == 0) {
-		return body, nil
-	}
-	var total int
-	if err := json.Unmarshal(list["total"], &total); err == nil {
-		if keyword {
-			total -= len(records) - len(kept)
-		} else {
-			total -= len(trash)
+		done := len(page.Records) < chunk || scanned >= page.Total
+		// 絞り込みがなければ total はゴミ箱の数から分かるので、ページの分だけ読めばよい
+		if done || (!filtered && len(kept) >= offset+limit) {
+			break
 		}
-		list["total"], _ = json.Marshal(max(total, 0))
 	}
-	list["records"], _ = json.Marshal(kept)
-	return json.Marshal(list)
-}
-
-// hideTrashedList は録画一覧の返事からゴミ箱の録画を除く
-func (srv *Server) hideTrashedList(res *http.Response) error {
-	trash := srv.store.Trash()
-	if len(trash) == 0 {
-		return nil
+	total := epgTotal - trashedSeen
+	if scanned < epgTotal {
+		total = max(epgTotal-len(trash), len(kept))
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
-	res.Body.Close()
-	if err != nil {
-		return err
+	start := min(offset, len(kept))
+	records := kept[start : start+min(limit, len(kept)-start)]
+	if records == nil {
+		records = []json.RawMessage{}
 	}
-	keyword := res.Request.URL.Query().Get("keyword") != ""
-	if filtered, err := filterTrashedList(body, trash, keyword); err == nil {
-		body = filtered
-	}
-	res.Body = io.NopCloser(bytes.NewReader(body))
-	res.ContentLength = int64(len(body))
-	res.Header.Set("Content-Length", strconv.Itoa(len(body)))
-	res.Header.Del("ETag")
-	return nil
+	writeJSON(w, http.StatusOK, map[string]any{"records": records, "total": max(total, 0)})
 }

@@ -985,9 +985,10 @@
     width: 8rem;
   }
 
+  /* 1 ページの件数（24）が割り切れるよう、列は 4 つまで（1〜4 列）にする */
   .recorded-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(max(14rem, (100% - 3rem) / 4), 1fr));
     gap: 1rem;
     margin: 0;
     padding: 0;

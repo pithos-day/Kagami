@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -217,33 +219,81 @@ func TestStorageLimitRemovesTrashFirst(t *testing.T) {
 	}
 }
 
-func TestFilterTrashedList(t *testing.T) {
-	body := []byte(`{"records":[{"id":1,"name":"a"},{"id":2,"name":"b"}],"total":10}`)
-	trash := map[int64]store.Trashed{2: {}, 5: {}}
+// TestListRecordedWithoutTrash は、ゴミ箱の録画を除いてからページに切り出すので、
+// 最後のページ以外はいつも limit 件そろい、どの録画にも届くことを確かめる
+func TestListRecordedWithoutTrash(t *testing.T) {
+	const n = 249
+	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/recorded" {
+			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query()
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		keyword := q.Get("keyword")
+		var all []map[string]any
+		for id := n; id >= 1; id-- {
+			if keyword == "" || id%2 == 0 {
+				all = append(all, map[string]any{"id": id})
+			}
+		}
+		page := all[min(offset, len(all)):min(offset+limit, len(all))]
+		_ = json.NewEncoder(w).Encode(map[string]any{"records": page, "total": len(all)})
+	}))
+	t.Cleanup(epg.Close)
+	u, _ := url.Parse(epg.URL)
+	s := newTestStore(t)
+	e := &env{t: t, store: s}
+	e.srv = httptest.NewServer(New(Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s))
+	t.Cleanup(e.srv.Close)
+	c := e.client()
+	if code, body := e.do(c, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
+		t.Fatalf("初期設定: %d %s", code, body)
+	}
+	trashed := []int64{3, 4, 100, 248}
+	for _, id := range trashed {
+		_ = s.TrashRecorded(id, store.Trashed{TrashedAt: 1})
+	}
 
-	out, err := filterTrashedList(body, trash, false)
-	if err != nil {
-		t.Fatal(err)
+	walk := func(query string, want int) {
+		t.Helper()
+		const limit = 24
+		seen := map[int64]bool{}
+		for page := 0; ; page++ {
+			code, body := e.do(c, "GET", fmt.Sprintf("/api/epg/recorded?limit=%d&offset=%d%s", limit, page*limit, query), "")
+			if code != 200 {
+				t.Fatalf("一覧: %d %s", code, body)
+			}
+			var got struct {
+				Records []struct {
+					ID int64 `json:"id"`
+				} `json:"records"`
+				Total int `json:"total"`
+			}
+			_ = json.Unmarshal([]byte(body), &got)
+			if got.Total != want {
+				t.Fatalf("total %q: %d、ほしいのは %d", query, got.Total, want)
+			}
+			last := (page+1)*limit >= want
+			if !last && len(got.Records) != limit {
+				t.Fatalf("%d ページ目が %d 件（%q）", page+1, len(got.Records), query)
+			}
+			for _, r := range got.Records {
+				if slices.Contains(trashed, r.ID) {
+					t.Fatalf("ゴミ箱の録画 %d が一覧に出る", r.ID)
+				}
+				seen[r.ID] = true
+			}
+			if last {
+				break
+			}
+		}
+		if len(seen) != want {
+			t.Fatalf("届いた録画 %d 件、ほしいのは %d 件（%q）", len(seen), want, query)
+		}
 	}
-	var got struct {
-		Records []struct {
-			ID   int64  `json:"id"`
-			Name string `json:"name"`
-		} `json:"records"`
-		Total int `json:"total"`
-	}
-	_ = json.Unmarshal(out, &got)
-	if len(got.Records) != 1 || got.Records[0].Name != "a" || got.Total != 8 {
-		t.Fatalf("キーワードなしはゴミ箱の数だけ total を減らす: %s", out)
-	}
-
-	out, _ = filterTrashedList(body, trash, true)
-	_ = json.Unmarshal(out, &got)
-	if len(got.Records) != 1 || got.Total != 9 {
-		t.Fatalf("キーワードありはこのページで除いた数だけ減らす: %s", out)
-	}
-
-	if _, err := filterTrashedList([]byte(`not json`), trash, false); err == nil {
-		t.Fatal("読めない返事はエラー")
-	}
+	walk("", n-len(trashed))
+	// 偶数だけが当たるキーワード: 4・100・248 がゴミ箱にある
+	walk("&keyword=x", n/2-3)
 }

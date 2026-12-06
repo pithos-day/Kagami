@@ -85,8 +85,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 			// 確認済みのパスで送る（/api/epg/* → /api/*）
 			r.Out.URL.Path = epgPath(r.In.URL.Path)
 			r.Out.URL.RawPath = ""
-			// 作成した予約・ルールの ID を読み、録画一覧からゴミ箱の録画を除くので、圧縮させない
-			if r.In.Method == http.MethodPost || (r.In.Method == http.MethodGet && r.Out.URL.Path == "/api/recorded") {
+			// 作成した予約・ルールの ID を読むので、圧縮させない
+			if r.In.Method == http.MethodPost {
 				r.Out.Header.Del("Accept-Encoding")
 			}
 		},
@@ -199,6 +199,13 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// 録画一覧はゴミ箱の録画を除いてからページに切り出す
+		if r.Method == http.MethodGet && p == "/api/recorded" {
+			if trash := srv.store.Trash(); len(trash) > 0 {
+				srv.listRecordedWithoutTrash(w, r, trash)
+				return
+			}
+		}
 		if id, ok := recordedPathID(p); ok {
 			switch {
 			// 録画の削除はゴミ箱に入れる
@@ -216,12 +223,10 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 }
 
 // modifyEPGResponse は EPGStation の返事を読んで、Kagami 側の記録や返事を直す。
-// 録画一覧からはゴミ箱の録画を除き、予約・ルールを作ったときは作ったユーザーを記録する
+// 予約・ルールを作ったときは作ったユーザーを記録する
 func (srv *Server) modifyEPGResponse(res *http.Response) error {
 	req := res.Request
 	switch {
-	case req.Method == http.MethodGet && req.URL.Path == "/api/recorded" && res.StatusCode == http.StatusOK:
-		return srv.hideTrashedList(res)
 	case req.Method == http.MethodPost && res.StatusCode/100 == 2:
 		return srv.recordOwner(res)
 	}
