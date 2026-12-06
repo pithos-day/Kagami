@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -182,7 +181,7 @@ func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 		if start.Before(now) || start.After(now.Add(blockAhead)) {
 			continue
 		}
-		if err := srv.deleteEPG(ctx, "/api/reserves/"+strconv.FormatInt(r.ID, 10)); err != nil {
+		if err := srv.epgDo(ctx, http.MethodDelete, "/api/reserves/"+strconv.FormatInt(r.ID, 10)); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -242,25 +241,9 @@ func (srv *Server) removeForLimit(ctx context.Context, f recordedFile, trash map
 	if t, ok := trash[f.ID]; ok {
 		return "録画の容量が上限を超えているのでゴミ箱の録画を消しました", srv.purgeTrashed(ctx, f.ID, t)
 	}
-	if err := srv.deleteEPG(ctx, recordedAPIPath(f.ID)); err != nil {
+	if err := srv.epgDo(ctx, http.MethodDelete, recordedAPIPath(f.ID)); err != nil {
 		return "", err
 	}
 	srv.forgetRecorded(f.ID)
 	return "録画の容量が上限を超えているので録画を消しました", nil
-}
-
-func (srv *Server) deleteEPG(ctx context.Context, path string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, srv.cfg.EPGStationURL.JoinPath(path).String(), nil)
-	if err != nil {
-		return err
-	}
-	res, err := srv.client.Do(req)
-	if err != nil {
-		return err
-	}
-	res.Body.Close()
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("EPGStation: DELETE %s: %s", path, res.Status)
-	}
-	return nil
 }
