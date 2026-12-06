@@ -69,9 +69,10 @@ type pipelineEntry struct {
 	source   media.Source
 	quality  media.Quality
 	pipeline Pipeline
-	// viewers はセッションの数と、録画中のための hold（1）の合計
-	viewers int
-	// トップページで流しているだけでなく、選んで見ている人の数
+	// refs はこの変換を使っているものの数（セッションの数と、録画中のための hold（1）の合計）。
+	// linger 中は 0 にして、期限まで止めずに残す（lingering を参照）
+	refs int
+	// watchers はトップページで流しているだけでなく、選んで見ている人の数
 	watchers int
 	// held は録画中なので、見ている人がいなくても止めない
 	held bool
@@ -82,7 +83,15 @@ type pipelineEntry struct {
 }
 
 // lingering は見ている人がいないが、期限まで受信を続けている
-func (e *pipelineEntry) lingering() bool { return e.viewers <= 0 && !e.lingerUntil.IsZero() }
+func (e *pipelineEntry) lingering() bool { return e.refs <= 0 && !e.lingerUntil.IsZero() }
+
+// sessionCount は refs から hold の分を除いた、セッションの数
+func (e *pipelineEntry) sessionCount() int {
+	if e.held {
+		return e.refs - 1
+	}
+	return e.refs
+}
 
 type session struct {
 	id       string
@@ -189,7 +198,7 @@ func (m *Manager) Reconcile(recs []media.Recording) {
 		}
 		if !e.held {
 			e.held = true
-			e.viewers++
+			e.refs++
 			e.lingerUntil = time.Time{}
 		}
 	}
@@ -203,11 +212,7 @@ func (m *Manager) settleFeedLocked(e *pipelineEntry) {
 	if e.pipeline.Err() != nil {
 		m.feedFailedAt[e.key] = m.now()
 	}
-	sessions := e.viewers
-	if e.held {
-		sessions--
-	}
-	if sessions <= 0 {
+	if e.sessionCount() <= 0 {
 		e.held = false
 		m.removePipelineLocked(e)
 		return
@@ -221,8 +226,8 @@ func (m *Manager) settleFeedLocked(e *pipelineEntry) {
 
 // releaseLocked は hold かセッションの分を 1 つ減らし、誰もいなくなったら止める
 func (m *Manager) releaseLocked(e *pipelineEntry) {
-	e.viewers--
-	if e.viewers <= 0 {
+	e.refs--
+	if e.refs <= 0 {
 		m.removePipelineLocked(e)
 	}
 }
@@ -267,7 +272,7 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 	if entry.lingering() {
 		m.logger.Info("受信を続けていた変換に戻りました", "key", key)
 	}
-	entry.viewers++
+	entry.refs++
 	// トップページで流すだけの再生は期限を消さない（それが終われば、残りの期限まで受信を続ける）
 	if !src.Ambient {
 		entry.lingerUntil = time.Time{}
@@ -390,15 +395,15 @@ func (m *Manager) removeSessionLocked(s *session) {
 	// （受信を続けている間にトップページで流していた再生が終わったときも、残りの期限まで続ける）。
 	// ほかのチャンネルの変換が準備中なら、チューナーを待っているかもしれないので続けない
 	e := s.entry
-	if e.viewers == 1 && !isDone(e.pipeline) && m.pipelines[e.key] == e && !m.otherStartingLocked(e.source.ChannelID) {
+	if e.refs == 1 && !isDone(e.pipeline) && m.pipelines[e.key] == e && !m.otherStartingLocked(e.source.ChannelID) {
 		switch {
 		case !s.source.Ambient && s.source.Kind == media.Live && m.linger > 0:
-			e.viewers = 0
+			e.refs = 0
 			e.lingerUntil = m.now().Add(m.linger)
 			m.logger.Info("見る人がいなくなりましたが、しばらく受信を続けます", "key", e.key, "until", e.lingerUntil)
 			return
 		case !e.lingerUntil.IsZero() && m.now().Before(e.lingerUntil):
-			e.viewers = 0
+			e.refs = 0
 			return
 		}
 	}
@@ -418,7 +423,7 @@ func (m *Manager) YieldTuner(channelID int64) {
 // （チューナーが空くのを待っているかもしれない）。録画中のファイルからの変換はチューナーを使わないので除く
 func (m *Manager) otherStartingLocked(channelID int64) bool {
 	for _, e := range m.pipelines {
-		if e.source.Kind != media.Live || e.feed || e.source.ChannelID == channelID || e.viewers <= 0 || isDone(e.pipeline) {
+		if e.source.Kind != media.Live || e.feed || e.source.ChannelID == channelID || e.refs <= 0 || isDone(e.pipeline) {
 			continue
 		}
 		select {
