@@ -84,7 +84,7 @@ func run(logger *slog.Logger) error {
 	defer stop()
 	go ts.Run(ctx)
 	if raw != nil {
-		go raw.Run(ctx.Done())
+		go raw.Run(ctx)
 	}
 
 	go func() {

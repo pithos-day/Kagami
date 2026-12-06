@@ -261,13 +261,13 @@ func (st *Store) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			st.Prune(ctx)
+			st.Prune()
 		}
 	}
 }
 
 // Prune は直近 keep より前のセグメントを消し、合計が上限を超えたら古いものから消す
-func (st *Store) Prune(ctx context.Context) {
+func (st *Store) Prune() {
 	st.mu.Lock()
 	archives := make([]*archive, 0, len(st.archives))
 	for _, a := range st.archives {

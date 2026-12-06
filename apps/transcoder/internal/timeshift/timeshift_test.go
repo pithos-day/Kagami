@@ -134,7 +134,7 @@ func TestPruneKeepsRecentHours(t *testing.T) {
 	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base.Add(-4 * time.Second)}
 	f.write(4) // 7:59:56, 7:59:58, 8:00:00, 8:00:02
 	ingest(t, st, f.dir, 4)
-	st.Prune(context.Background())
+	st.Prune()
 
 	b, _ := st.Playlist("live:1:720p:main", false)
 	got := string(b)
@@ -147,7 +147,7 @@ func TestPruneKeepsRecentHours(t *testing.T) {
 
 	// 全部古くなれば、アーカイブも消える
 	st.now = func() time.Time { return base.Add(4 * time.Hour) }
-	st.Prune(context.Background())
+	st.Prune()
 	if _, ok := st.Playlist("live:1:720p:main", false); ok {
 		t.Fatal("古いものは消える")
 	}
@@ -160,7 +160,7 @@ func TestPruneByTotalSize(t *testing.T) {
 	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base}
 	f.write(4)
 	ingest(t, st, f.dir, 4)
-	st.Prune(context.Background())
+	st.Prune()
 	b, _ := st.Playlist("live:1:720p:main", false)
 	if !strings.Contains(string(b), "#EXT-X-MEDIA-SEQUENCE:2\n") {
 		t.Fatalf("合計の上限に収まるまで古いものから消す:\n%s", b)

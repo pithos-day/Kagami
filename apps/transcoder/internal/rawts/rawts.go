@@ -9,6 +9,7 @@ package rawts
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -257,12 +258,12 @@ func (w *writer) Close() error {
 }
 
 // Run は ctx が終わるまで、古いチャンクを定期的に消す
-func (st *Store) Run(done <-chan struct{}) {
+func (st *Store) Run(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for {
 		select {
-		case <-done:
+		case <-ctx.Done():
 			return
 		case <-t.C:
 			st.Prune()
