@@ -1,9 +1,5 @@
 import { useState } from 'react';
-import {
-  RECORDED_PAGE_SIZE,
-  useChannelNames,
-  useRecordedList,
-} from '../../api/epgstation/queries.ts';
+import { RECORDED_PAGE_SIZE, useRecordedList } from '../../api/epgstation/queries.ts';
 import { t } from '../../i18n/index.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import { RecordedCard } from './RecordedCard.tsx';
@@ -16,7 +12,6 @@ export const RecordedPage = () => {
   const keyword = useDebounced(input.trim());
   const [page, setPage] = useState(0);
   const recorded = useRecordedList({ keyword, page });
-  const channelNames = useChannelNames();
   const pageCount = recorded.data ? Math.ceil(recorded.data.total / RECORDED_PAGE_SIZE) : 0;
 
   return (
@@ -48,12 +43,7 @@ export const RecordedPage = () => {
       <ul className="recorded-grid">
         {recorded.data?.records.map((item) => (
           <li key={item.id}>
-            <RecordedCard
-              item={item}
-              channelName={
-                item.channelId !== undefined ? channelNames.get(item.channelId) : undefined
-              }
-            />
+            <RecordedCard item={item} />
           </li>
         ))}
       </ul>

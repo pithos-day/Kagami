@@ -5,6 +5,7 @@ import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { t } from '../../i18n/index.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
+import { ChannelLabel } from '../channels/ChannelLabel.tsx';
 import { RecordedThumbnail } from './RecordedThumbnail.tsx';
 
 type Item = Omit<Parameters<typeof RecordedThumbnail>[0]['item'], 'videoFiles'> & {
@@ -15,8 +16,8 @@ type Item = Omit<Parameters<typeof RecordedThumbnail>[0]['item'], 'videoFiles'> 
   videoFiles?: { id: number; type: 'ts' | 'encoded'; size: number }[];
 };
 
-/** 録画の一覧の 1 件。サムネイル・時刻とチャンネル・番組名・予約した人・お気に入りの数 */
-export const RecordedCard = ({ item, channelName }: { item: Item; channelName?: string }) => {
+/** 録画の一覧の 1 件。サムネイル・チャンネルと時刻・番組名・予約した人・お気に入りの数 */
+export const RecordedCard = ({ item }: { item: Item }) => {
   const meta = useRecordedMeta();
   const owner = meta.data?.owners[item.id];
   const favorites = meta.data?.favorites[item.id] ?? 0;
@@ -24,11 +25,10 @@ export const RecordedCard = ({ item, channelName }: { item: Item; channelName?: 
   return (
     <Link to={`/recorded/${item.id}`} className="recorded-card">
       <RecordedThumbnail item={item} />
-      <p className="list-meta">
-        {formatRange(item.startAt, item.endAt)}
-        {'　'}
-        {channelName ?? item.channelId}
-      </p>
+      <div className="list-meta">
+        {item.channelId !== undefined && <ChannelLabel channelId={item.channelId} />}
+        <p>{formatRange(item.startAt, item.endAt)}</p>
+      </div>
       <p className="recorded-card-title">{item.name}</p>
       <p className="list-meta flex flex-wrap items-center gap-x-3 gap-y-1">
         {owner !== undefined && <PersonLabel userId={owner} />}

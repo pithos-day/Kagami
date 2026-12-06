@@ -1,12 +1,12 @@
 import { Link } from 'react-router';
-import { useChannelNames, useRecordedList } from '../../api/epgstation/queries.ts';
+import { useRecordedList } from '../../api/epgstation/queries.ts';
 import { formatRange } from '../../lib/time.ts';
+import { ChannelLabel } from '../channels/ChannelLabel.tsx';
 import { RecordedThumbnail } from '../recorded/RecordedThumbnail.tsx';
 
 /** 新しい録画から順に並べる */
 export const RecentRecorded = () => {
   const recorded = useRecordedList({ keyword: '', page: 0 });
-  const channelNames = useChannelNames();
 
   if (recorded.error) return <p className="error">{recorded.error.message}</p>;
   if (recorded.isPending) return <p className="muted">読み込み中…</p>;
@@ -24,12 +24,10 @@ export const RecentRecorded = () => {
               <RecordedThumbnail item={item} className="mb-0 w-40 shrink-0 sm:w-56" />
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 font-semibold leading-snug">{item.name}</p>
-                <p className="text-xs text-muted-foreground">
-                  {item.channelId !== undefined &&
-                    (channelNames.get(item.channelId) ?? item.channelId)}
-                  {'　'}
-                  {formatRange(item.startAt, item.endAt)}
-                </p>
+                <div className="text-xs text-muted-foreground">
+                  {item.channelId !== undefined && <ChannelLabel channelId={item.channelId} />}
+                  <p>{formatRange(item.startAt, item.endAt)}</p>
+                </div>
                 {item.description && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                     {item.description}

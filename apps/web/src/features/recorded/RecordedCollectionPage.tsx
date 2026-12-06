@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useChannelNames, useRecordedByIds } from '../../api/epgstation/queries.ts';
+import { useRecordedByIds } from '../../api/epgstation/queries.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { t } from '../../i18n/index.ts';
 import { useCurrentUser } from '../auth/currentUser.ts';
@@ -22,7 +22,6 @@ export const RecordedCollectionPage = ({ kind }: { kind: Kind }) => {
     return keys.map(Number);
   }, [meta.data, kind, user.id]);
   const recorded = useRecordedByIds(ids);
-  const channelNames = useChannelNames();
 
   return (
     <section className="page">
@@ -42,12 +41,7 @@ export const RecordedCollectionPage = ({ kind }: { kind: Kind }) => {
       <ul className="recorded-grid">
         {recorded.records.map((item) => (
           <li key={item.id}>
-            <RecordedCard
-              item={item}
-              channelName={
-                item.channelId !== undefined ? channelNames.get(item.channelId) : undefined
-              }
-            />
+            <RecordedCard item={item} />
           </li>
         ))}
       </ul>
