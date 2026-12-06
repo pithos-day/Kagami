@@ -7,6 +7,7 @@ import {
   type RuleForm,
   type RuleOption,
   ruleConditionLabels,
+  ruleFormError,
   ruleToForm,
   toggleId,
   toggleWeekday,
@@ -125,6 +126,25 @@ describe('isEmptyCondition', () => {
   it('キーワード・放送局・ジャンルのどれもなければ空', () => {
     expect(isEmptyCondition(emptyRuleForm())).toBe(true);
     expect(isEmptyCondition({ ...emptyRuleForm(), genres: [7] })).toBe(false);
+  });
+});
+
+describe('ruleFormError', () => {
+  it('条件が空なら保存できない', () => {
+    expect(ruleFormError(emptyRuleForm())).toBe(
+      'キーワード・放送局・ジャンルのどれかを指定してください。',
+    );
+  });
+
+  it('曜日を全部外したら保存できない', () => {
+    expect(ruleFormError({ ...emptyRuleForm('ニュース'), week: 0 })).toBe(
+      '曜日を 1 つ以上選んでください。',
+    );
+  });
+
+  it('条件があり曜日が 1 つでもあれば保存できる', () => {
+    expect(ruleFormError(emptyRuleForm('ニュース'))).toBeUndefined();
+    expect(ruleFormError({ ...emptyRuleForm('ニュース'), week: 0b10 })).toBeUndefined();
   });
 });
 

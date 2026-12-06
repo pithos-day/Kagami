@@ -17,6 +17,7 @@ import {
   type KeywordTargets,
   type RuleForm,
   type RuleOption,
+  ruleFormError,
   ruleToForm,
   subGenresOf,
   toggleId,
@@ -54,7 +55,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
   const [form, setForm] = useState(initial);
   const update = (patch: Partial<RuleForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  const empty = isEmptyCondition(form);
+  const formError = ruleFormError(form);
   const debouncedForm = useDebounced(form);
   const searchOption = useMemo(
     () => (isEmptyCondition(debouncedForm) ? undefined : formToSearchOption(debouncedForm, base)),
@@ -75,7 +76,7 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
         className="rule-form"
         onSubmit={(e) => {
           e.preventDefault();
-          save();
+          if (formError === undefined) save();
         }}
       >
         <div className="page-header">
@@ -237,11 +238,15 @@ const RuleEditor = ({ ruleId, base, initial }: EditorProps) => {
           <Link to="/reserves/rules" className="button">
             キャンセル
           </Link>
-          <button type="submit" className="primary" disabled={empty || saveRule.isPending}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={formError !== undefined || saveRule.isPending}
+          >
             保存
           </button>
         </div>
-        {empty && <p className="muted">キーワード・放送局・ジャンルのどれかを指定してください。</p>}
+        {formError && <p className="muted">{formError}</p>}
       </form>
 
       <section className="rule-preview">

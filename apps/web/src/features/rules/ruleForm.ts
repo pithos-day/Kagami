@@ -211,6 +211,14 @@ export const formToRuleOption = (form: RuleForm, base?: RuleOption): RuleOption 
 export const isEmptyCondition = (form: RuleForm): boolean =>
   form.keyword.trim() === '' && form.channelIds.length === 0 && form.genres.length === 0;
 
+/** 保存できない理由。保存できるなら undefined */
+export const ruleFormError = (form: RuleForm): string | undefined => {
+  if (isEmptyCondition(form)) return 'キーワード・放送局・ジャンルのどれかを指定してください。';
+  // 曜日がないと一致する番組がなく、ルールが何も録画しない
+  if ((form.week & ALL_WEEK) === 0) return '曜日を 1 つ以上選んでください。';
+  return undefined;
+};
+
 export const weekLabel = (week: number): string => {
   if ((week & ALL_WEEK) === ALL_WEEK) return '毎日';
   const days = WEEKDAYS.filter((_, i) => week & (1 << i));
