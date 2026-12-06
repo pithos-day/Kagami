@@ -11,6 +11,8 @@ import type { components } from './schema';
 
 type RuleOption = components['schemas']['AddRuleOption'];
 type SearchOption = components['schemas']['RuleSearchOption'];
+/** 有効な放送波（config から取る） */
+type Broadcast = components['schemas']['Config']['broadcast'];
 
 /** 一覧 API の既定の件数は 24 件なので、まとめて取る件数を明示する */
 const LIST_LIMIT = 1000;
@@ -51,6 +53,14 @@ export const queryKeys = {
   storages: ['storages'] as const,
 };
 
+/** startAt〜endAt の番組表（有効な放送波のチャンネルだけ） */
+const fetchSchedules = async (broadcast: Broadcast, startAt: number, endAt: number) =>
+  unwrap(
+    await epg.GET('/schedules', {
+      params: { query: { startAt, endAt, isHalfWidth: true, ...broadcast } },
+    }),
+  );
+
 const useConfig = () =>
   useQuery({
     queryKey: queryKeys.config,
@@ -83,13 +93,7 @@ export const useScheduleDays = (
       staleTime: 5 * 60 * 1000,
       queryFn: async () => {
         if (!broadcast) throw new Error('config が未取得です');
-        return unwrap(
-          await epg.GET('/schedules', {
-            params: {
-              query: { startAt: day, endAt: day + dayLength, isHalfWidth: true, ...broadcast },
-            },
-          }),
-        );
+        return fetchSchedules(broadcast, day, day + dayLength);
       },
     })),
     // 結果の配列は毎回作り直されるので、データだけを取り出して変わったときだけ別の参照にする
@@ -376,6 +380,11 @@ export const useBroadcasting = () =>
     refetchInterval: 60 * 1000,
   });
 
+/** 動画ファイルのいまの長さ（秒） */
+const fetchVideoDuration = async (videoFileId: number) =>
+  unwrap(await epg.GET('/videos/{videoFileId}/duration', { params: { path: { videoFileId } } }))
+    .duration;
+
 export const useVideoDuration = (videoFileId: number | undefined) =>
   useQuery({
     queryKey: ['videoDuration', videoFileId],
@@ -383,9 +392,7 @@ export const useVideoDuration = (videoFileId: number | undefined) =>
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
       if (videoFileId === undefined) throw new Error('videoFileId がありません');
-      return unwrap(
-        await epg.GET('/videos/{videoFileId}/duration', { params: { path: { videoFileId } } }),
-      ).duration;
+      return fetchVideoDuration(videoFileId);
     },
   });
 
@@ -413,10 +420,7 @@ export const useRecordingFileStart = (videoFileId: number | undefined) =>
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
       if (videoFileId === undefined) throw new Error('videoFileId がありません');
-      const { duration } = unwrap(
-        await epg.GET('/videos/{videoFileId}/duration', { params: { path: { videoFileId } } }),
-      );
-      return Date.now() - duration * 1000;
+      return Date.now() - (await fetchVideoDuration(videoFileId)) * 1000;
     },
   });
 
@@ -438,11 +442,7 @@ export const useRecentPrograms = (channelId: number | undefined, since: number) 
     staleTime: RECENT_PROGRAMS_STEP,
     queryFn: async () => {
       if (!broadcast) throw new Error('config が未取得です');
-      return unwrap(
-        await epg.GET('/schedules', {
-          params: { query: { startAt, endAt, isHalfWidth: true, ...broadcast } },
-        }),
-      );
+      return fetchSchedules(broadcast, startAt, endAt);
     },
     select: (schedules) =>
       schedules
