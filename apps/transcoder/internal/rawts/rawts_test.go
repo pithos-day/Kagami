@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -173,7 +174,7 @@ func TestPrune(t *testing.T) {
 	feed(t, w, c, stream(0, 4000), 100) // 40 秒
 	w.Close()
 	st.Prune()
-	ch := st.channel(1, false)
+	ch := st.channel(1)
 	if got := ch.chunks[0].start; got.Before(c.t.Add(-25 * time.Second)) {
 		t.Errorf("古いチャンクが残っています: %v", c.t.Sub(got))
 	}
@@ -187,6 +188,45 @@ func TestPrune(t *testing.T) {
 	}
 	if total > st.maxBytes || len(ch.chunks) == 0 {
 		t.Errorf("合計 %d バイト（上限 %d）、チャンク %d", total, st.maxBytes, len(ch.chunks))
+	}
+}
+
+func TestPruneRemovesEmptyChannel(t *testing.T) {
+	st, c := newStore(t, 0, 20*time.Second)
+	w, _ := st.Writer(1)
+	feed(t, w, c, stream(0, 1000), 100) // 10 秒
+	w.Close()
+	dir := st.channel(1).dir
+
+	// 書いている途中なら、まだチャンクがなくても消さない
+	w2, _ := st.Writer(2)
+	c.t = c.t.Add(time.Minute)
+	st.Prune()
+	if st.channel(1) != nil {
+		t.Fatal("空になったチャンネルが残っています")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("空になったチャンネルのディレクトリが残っています: %v", err)
+	}
+	if st.channel(2) == nil {
+		t.Fatal("書いているチャンネルを消しました")
+	}
+	w2.Close()
+
+	// 消えたあとに書き直したものから切り出せる
+	start := c.t
+	w, ok := st.Writer(1)
+	if !ok {
+		t.Fatal("消えたチャンネルに書き始められません")
+	}
+	feed(t, w, c, stream(0, 2000), 100)
+	w.Close()
+	var buf bytes.Buffer
+	if _, err := st.WritePrefix(1, start, start.Add(12*time.Second), stream(1000, 500), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() != 1000*mpegts.PacketSize {
+		t.Fatalf("%d バイト", buf.Len())
 	}
 }
 

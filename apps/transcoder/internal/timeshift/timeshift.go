@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/retention"
 )
 
 const (
@@ -275,39 +277,7 @@ func (st *Store) Prune() {
 	}
 	st.mu.Unlock()
 
-	cutoff := st.now().Add(-st.keep)
-	for _, a := range archives {
-		a.mu.Lock()
-		for len(a.segs) > 0 && !a.segs[0].end().After(cutoff) {
-			a.dropFirstLocked()
-		}
-		a.mu.Unlock()
-	}
-
-	// 合計の上限。一番古いセグメントを持つアーカイブから消す
-	for st.maxBytes > 0 {
-		var total int64
-		var oldest *archive
-		var oldestStart time.Time
-		for _, a := range archives {
-			a.mu.Lock()
-			for _, s := range a.segs {
-				total += s.size
-			}
-			if len(a.segs) > 0 && (oldest == nil || a.segs[0].start.Before(oldestStart)) {
-				oldest, oldestStart = a, a.segs[0].start
-			}
-			a.mu.Unlock()
-		}
-		if total <= st.maxBytes || oldest == nil {
-			break
-		}
-		oldest.mu.Lock()
-		if len(oldest.segs) > 0 {
-			oldest.dropFirstLocked()
-		}
-		oldest.mu.Unlock()
-	}
+	retention.Prune(archives, st.now().Add(-st.keep), st.maxBytes)
 
 	// 書いている変換がなく、空になったアーカイブは消す
 	st.mu.Lock()
@@ -320,6 +290,35 @@ func (st *Store) Prune() {
 		a.mu.Unlock()
 	}
 	st.mu.Unlock()
+}
+
+func (a *archive) DropEndedBy(cutoff time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for len(a.segs) > 0 && !a.segs[0].end().After(cutoff) {
+		a.dropFirstLocked()
+	}
+}
+
+func (a *archive) Usage() (int64, time.Time, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var size int64
+	for _, s := range a.segs {
+		size += s.size
+	}
+	if len(a.segs) == 0 {
+		return size, time.Time{}, false
+	}
+	return size, a.segs[0].start, true
+}
+
+func (a *archive) DropOldest() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.segs) > 0 {
+		a.dropFirstLocked()
+	}
 }
 
 func (a *archive) dropFirstLocked() {

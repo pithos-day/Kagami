@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/retention"
 )
 
 const (
@@ -67,15 +68,10 @@ func New(root string, maxBytes int64, keep time.Duration, logger *slog.Logger) (
 	return &Store{root: root, maxBytes: maxBytes, keep: keep, logger: logger, now: time.Now, channels: map[int64]*channel{}}, nil
 }
 
-func (st *Store) channel(id int64, create bool) *channel {
+func (st *Store) channel(id int64) *channel {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	c := st.channels[id]
-	if c == nil && create {
-		c = &channel{dir: filepath.Join(st.root, strconv.FormatInt(id, 10))}
-		st.channels[id] = c
-	}
-	return c
+	return st.channels[id]
 }
 
 func (c *channel) path(seq int64) string {
@@ -84,8 +80,15 @@ func (c *channel) path(seq int64) string {
 
 // Writer は channelID の TS を書き始める。同じチャンネルをほかの変換がもう書いていれば false（同じ放送なので 1 本でよい）
 func (st *Store) Writer(channelID int64) (io.WriteCloser, bool) {
-	c := st.channel(channelID, true)
+	// st.mu を持ったまま c.mu を取る。間で Prune が空のチャンネルを消すと、map にないチャンネルに書いてしまう
+	st.mu.Lock()
+	c := st.channels[channelID]
+	if c == nil {
+		c = &channel{dir: filepath.Join(st.root, strconv.FormatInt(channelID, 10))}
+		st.channels[channelID] = c
+	}
 	c.mu.Lock()
+	st.mu.Unlock()
 	defer c.mu.Unlock()
 	if c.writing {
 		return nil, false
@@ -271,7 +274,8 @@ func (st *Store) Run(ctx context.Context) {
 	}
 }
 
-// Prune は直近 keep より前のチャンクを消し、合計が上限を超えたら古いものから消す
+// Prune は直近 keep より前のチャンクを消し、合計が上限を超えたら古いものから消す。
+// 書いている変換がなく、空になったチャンネルは消す
 func (st *Store) Prune() {
 	st.mu.Lock()
 	channels := make([]*channel, 0, len(st.channels))
@@ -280,36 +284,47 @@ func (st *Store) Prune() {
 	}
 	st.mu.Unlock()
 
-	cutoff := st.now().Add(-st.keep)
-	for _, c := range channels {
+	retention.Prune(channels, st.now().Add(-st.keep), st.maxBytes)
+
+	// Writer と同じく st.mu → c.mu の順に取る
+	st.mu.Lock()
+	for id, c := range st.channels {
 		c.mu.Lock()
-		for len(c.chunks) > 0 && !c.chunks[0].end.After(cutoff) {
-			c.dropFirstLocked()
+		if len(c.chunks) == 0 && !c.writing {
+			delete(st.channels, id)
+			_ = os.RemoveAll(c.dir)
 		}
 		c.mu.Unlock()
 	}
-	for st.maxBytes > 0 {
-		var total int64
-		var oldest *channel
-		var oldestStart time.Time
-		for _, c := range channels {
-			c.mu.Lock()
-			for _, k := range c.chunks {
-				total += k.size
-			}
-			if len(c.chunks) > 0 && (oldest == nil || c.chunks[0].start.Before(oldestStart)) {
-				oldest, oldestStart = c, c.chunks[0].start
-			}
-			c.mu.Unlock()
-		}
-		if total <= st.maxBytes || oldest == nil {
-			break
-		}
-		oldest.mu.Lock()
-		if len(oldest.chunks) > 0 {
-			oldest.dropFirstLocked()
-		}
-		oldest.mu.Unlock()
+	st.mu.Unlock()
+}
+
+func (c *channel) DropEndedBy(cutoff time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for len(c.chunks) > 0 && !c.chunks[0].end.After(cutoff) {
+		c.dropFirstLocked()
+	}
+}
+
+func (c *channel) Usage() (int64, time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var size int64
+	for _, k := range c.chunks {
+		size += k.size
+	}
+	if len(c.chunks) == 0 {
+		return size, time.Time{}, false
+	}
+	return size, c.chunks[0].start, true
+}
+
+func (c *channel) DropOldest() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.chunks) > 0 {
+		c.dropFirstLocked()
 	}
 }
 
@@ -338,7 +353,7 @@ func (st *Store) WritePrefix(channelID int64, from, near time.Time, head [][]byt
 	if len(head) == 0 {
 		return Prefix{}, errors.New("録画の先頭のパケットがありません")
 	}
-	c := st.channel(channelID, false)
+	c := st.channel(channelID)
 	if c == nil {
 		return Prefix{}, ErrNoOverlap
 	}
