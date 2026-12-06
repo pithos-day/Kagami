@@ -106,6 +106,7 @@ func run(logger *slog.Logger) error {
 	probe := antenna.New(func(ctx context.Context, id int64) (io.ReadCloser, error) {
 		return rt.OpenService(ctx, id, false)
 	}, sessions.YieldTuner, 10*time.Second, logger)
+	probe.SetDrops(rt.ServiceDrops)
 	go probe.Run(ctx)
 	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, probe, logger))
 

@@ -127,3 +127,21 @@ func TestFailureIsReportedThenRetried(t *testing.T) {
 		return len(h.opened) > n
 	})
 }
+
+func TestTEIFromSamples(t *testing.T) {
+	start := time.Unix(100, 0)
+	at := func(sec int) time.Time { return start.Add(time.Duration(sec) * time.Second) }
+	if _, _, ok := teiFromSamples(nil, at(0)); ok {
+		t.Fatal("記録がなければ false")
+	}
+	// 受信を始めて 3 秒: 窓の長さに足りないので全部
+	samples := []dropSample{{at(1), 2}, {at(2), 5}, {at(3), 5}}
+	if w, total, _ := teiFromSamples(samples, at(3)); w != 5 || total != 5 {
+		t.Fatalf("始めてからの全部: %d %d", w, total)
+	}
+	// 15 秒: 5 秒の時点（窓の始まりより前の最後）からの増え方
+	samples = []dropSample{{at(4), 5}, {at(5), 6}, {at(14), 9}, {at(15), 10}}
+	if w, total, _ := teiFromSamples(samples, at(15)); w != 4 || total != 10 {
+		t.Fatalf("直近 10 秒は 4、合計 10: %d %d", w, total)
+	}
+}

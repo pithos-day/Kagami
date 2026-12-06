@@ -433,3 +433,51 @@ func (rt Runtime) TunersBusy(logger *slog.Logger) bool {
 	}
 	return t.Free == 0
 }
+
+// ServiceDrops は OpenService(channelID, decode=false) で開いたストリームについて、Mirakurun が捨てたパケットの数を返す。
+// Mirakurun はチューナーが誤りの印（transport_error_indicator）を付けたパケットを転送せずに捨て、PID ごとに数えている。
+// そのストリームが見つからなければ false
+func (rt Runtime) ServiceDrops(ctx context.Context, channelID int64) (int64, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.MirakurunURL+"/api/tuners", nil)
+	if err != nil {
+		return 0, false
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	return parseServiceDrops(res.Body, "/api/services/"+strconv.FormatInt(channelID, 10)+"/stream?decode=0")
+}
+
+func parseServiceDrops(r io.Reader, url string) (int64, bool) {
+	var tuners []struct {
+		Users []struct {
+			URL        string `json:"url"`
+			StreamInfo map[string]struct {
+				Drop int64 `json:"drop"`
+			} `json:"streamInfo"`
+		} `json:"users"`
+	}
+	if err := json.NewDecoder(r).Decode(&tuners); err != nil {
+		return 0, false
+	}
+	for _, t := range tuners {
+		for _, u := range t.Users {
+			if u.URL != url {
+				continue
+			}
+			var drops int64
+			for _, s := range u.StreamInfo {
+				drops += s.Drop
+			}
+			return drops, true
+		}
+	}
+	return 0, false
+}

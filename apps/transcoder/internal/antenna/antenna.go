@@ -19,6 +19,18 @@ import (
 // Opener はチャンネルのストリームを開く。応答が返るまでが選局待ち
 type Opener func(ctx context.Context, channelID int64) (io.ReadCloser, error)
 
+// Drops は開いたストリームについて、Mirakurun が誤りの印（TEI）が付いていて捨てたパケットの数を返す。
+// Mirakurun は TEI の付いたパケットを転送しないので、受け取った TS からは数えられない
+type Drops func(ctx context.Context, channelID int64) (int64, bool)
+
+// dropWindow は直近の TEI を数える長さ（受信状況の窓と同じ 10 秒）
+const dropWindow = 10 * time.Second
+
+type dropSample struct {
+	at    time.Time
+	drops int64
+}
+
 type Status string
 
 const (
@@ -53,10 +65,13 @@ type probe struct {
 	mu          sync.Mutex
 	receivingAt time.Time
 	err         error
+	// Mirakurun に聞いた、捨てたパケットの数の記録（古い順）
+	samples []dropSample
 }
 
 type Prober struct {
-	open Opener
+	open  Opener
+	drops Drops
 	// yield はチューナーを空けるため、見る人がいなくて受信を続けているだけの変換を止める
 	yield  func(channelID int64)
 	idle   time.Duration
@@ -71,6 +86,9 @@ type Prober struct {
 func New(open Opener, yield func(channelID int64), idle time.Duration, logger *slog.Logger) *Prober {
 	return &Prober{open: open, yield: yield, idle: idle, now: time.Now, logger: logger}
 }
+
+// SetDrops は TEI を Mirakurun に聞くようにする。設定しなければ受け取った TS の印を数える
+func (p *Prober) SetDrops(d Drops) { p.drops = d }
 
 // Poll は channelID の受信状況を返す。まだ測っていなければ測り始める（ほかのチャンネルを測っていればやめる）。
 // 失敗していたら、その結果を返して片付ける（次に聞かれたら測り直す）
@@ -158,9 +176,54 @@ func (p *Prober) receive(ctx context.Context, pr *probe) error {
 	pr.mu.Lock()
 	pr.receivingAt = p.now()
 	pr.mu.Unlock()
+	if p.drops != nil {
+		go p.sampleDrops(ctx, pr)
+	}
 	// 放送は途切れないので、読み終わるのは止められたか受信が止まったとき
 	_, _ = io.Copy(io.Discard, pr.meter.Reader(body))
 	return ErrStopped
+}
+
+// sampleDrops は受信している間、Mirakurun が捨てたパケットの数を 1 秒ごとに記録する
+func (p *Prober) sampleDrops(ctx context.Context, pr *probe) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		n, ok := p.drops(ctx, pr.channelID)
+		if !ok {
+			continue
+		}
+		now := p.now()
+		pr.mu.Lock()
+		pr.samples = append(pr.samples, dropSample{at: now, drops: n})
+		// 窓の始まりを求めるのに要る分だけ残す
+		for len(pr.samples) > 2 && !pr.samples[1].at.After(now.Add(-dropWindow)) {
+			pr.samples = pr.samples[1:]
+		}
+		pr.mu.Unlock()
+	}
+}
+
+// teiFromSamples は記録から、直近 dropWindow と受信を始めてからの TEI を求める。記録がなければ false
+func teiFromSamples(samples []dropSample, now time.Time) (window, total int64, ok bool) {
+	if len(samples) == 0 {
+		return 0, 0, false
+	}
+	last := samples[len(samples)-1]
+	// 窓の始まりより前の最後の記録からの増え方。まだ窓の長さだけ受信していなければ、受信を始めてからの全部
+	var base int64
+	for _, s := range samples {
+		if s.at.After(now.Add(-dropWindow)) {
+			break
+		}
+		base = s.drops
+	}
+	return last.drops - base, last.drops, true
 }
 
 func (p *Prober) stopLocked() {
@@ -171,6 +234,7 @@ func (p *Prober) stopLocked() {
 func (p *Prober) stateOf(pr *probe) State {
 	pr.mu.Lock()
 	receivingAt, err := pr.receivingAt, pr.err
+	samples := append([]dropSample(nil), pr.samples...)
 	pr.mu.Unlock()
 	s := State{ChannelID: pr.channelID, Status: Tuning}
 	switch {
@@ -183,6 +247,9 @@ func (p *Prober) stateOf(pr *probe) State {
 		s.Seconds = p.now().Sub(receivingAt).Seconds()
 		s.Signal = pr.meter.Signal()
 		s.Total = pr.meter.Total()
+		if window, total, ok := teiFromSamples(samples, p.now()); ok {
+			s.Signal.TEI, s.Total.TEI = window, total
+		}
 	}
 	return s
 }

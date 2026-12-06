@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,5 +100,18 @@ func TestSignalMeterScrambled(t *testing.T) {
 	// 解除されていれば判定しない。少なすぎても判定しない
 	if (Signal{Packets: minPacketsToJudge, Scrambled: 10}).Undescrambled() || (Signal{Packets: 100, Scrambled: 100}).Undescrambled() {
 		t.Fatal("解除できているか、まだ判断できない")
+	}
+}
+
+func TestParseServiceDrops(t *testing.T) {
+	body := `[{"users":[
+		{"url":"/api/services/1/stream?decode=1","streamInfo":{"0":{"packet":5,"drop":9}}},
+		{"url":"/api/services/1/stream?decode=0","streamInfo":{"0":{"packet":5,"drop":1},"273":{"packet":100,"drop":3}}}
+	]}]`
+	if n, ok := parseServiceDrops(strings.NewReader(body), "/api/services/1/stream?decode=0"); !ok || n != 4 {
+		t.Fatalf("測っているストリームの drop の合計は 4: %d %v", n, ok)
+	}
+	if _, ok := parseServiceDrops(strings.NewReader(body), "/api/services/2/stream?decode=0"); ok {
+		t.Fatal("ないストリーム")
 	}
 }
