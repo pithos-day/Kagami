@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -135,10 +136,9 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 		return err
 	}
 	// 録画が終わってからのエンコードは 1 本ずつ
-	for _, job := range running {
-		if !job.Follow {
-			return nil
-		}
+	batchRunning := slices.ContainsFunc(slices.Collect(maps.Values(running)), func(job archiveJob) bool { return !job.Follow })
+	if batchRunning {
+		return nil
 	}
 	return srv.startArchive(ctx)
 }
