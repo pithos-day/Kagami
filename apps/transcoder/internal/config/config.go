@@ -39,6 +39,8 @@ type Config struct {
 	// 録画を保存用の mp4 にエンコードする作業場所。数 GB 使うので、永続化したディスクに置く
 	ArchiveDir string
 	FFprobe    string
+	// tuner-signal の URL（チューナーの C/N を読む）。空なら C/N は出さない
+	TunerSignalURL string
 }
 
 func Load() (Config, error) {
@@ -56,6 +58,7 @@ func Load() (Config, error) {
 		MirakurunPriority: 0,
 		SessionTimeout:    30 * time.Second,
 		TuneTimeout:       15 * time.Second,
+		TunerSignalURL:    strings.TrimRight(os.Getenv("TUNER_SIGNAL_URL"), "/"),
 	}
 	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "60"), 64)
 	if err != nil || gb < 0 {

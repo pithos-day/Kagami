@@ -21,6 +21,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/tunersignal"
 )
 
 func main() {
@@ -121,7 +122,12 @@ func run(logger *slog.Logger) error {
 	probe := antenna.New(func(ctx context.Context, id int64) (io.ReadCloser, error) {
 		return rt.OpenService(ctx, id, false)
 	}, sessions.YieldTuner, 10*time.Second, logger)
-	probe.SetDrops(rt.ServiceDrops)
+	probe.SetUsage(rt.ServiceUsage)
+	// チューナーの C/N（任意）。tuner-signal を起動して TUNER_SIGNAL_URL を設定したときだけ
+	if cfg.TunerSignalURL != "" {
+		signals := tunersignal.New(cfg.TunerSignalURL)
+		probe.SetCN(signals.CN)
+	}
 	go probe.Run(ctx)
 	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, probe, logger))
 

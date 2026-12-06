@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import type { Signal } from './session.ts';
 
-type Level = {
+export type Level = {
   bars: number;
   tone: 'good' | 'warn' | 'bad' | 'loading';
   label: string;
@@ -34,8 +34,12 @@ const TONE = {
 } as const;
 
 /** チューナーの受信状況をアンテナの本数で表す */
-export const SignalBars = ({ signal }: { signal: Signal | undefined }) => {
-  const level = signalLevel(signal);
+export const SignalBars = ({ signal }: { signal: Signal | undefined }) => (
+  <LevelBars level={signalLevel(signal)} />
+);
+
+/** 本数と色を決めたアンテナ（C/N から決めたときにも使う） */
+export const LevelBars = ({ level }: { level: Level }) => {
   return (
     <span
       className={cn(

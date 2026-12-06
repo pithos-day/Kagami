@@ -448,29 +448,36 @@ func (rt Runtime) TunersBusy(logger *slog.Logger) bool {
 	return t.Free == 0
 }
 
-// ServiceDrops は OpenService(channelID, decode=false) で開いたストリームについて、Mirakurun が捨てたパケットの数を返す。
-// Mirakurun はチューナーが誤りの印（transport_error_indicator）を付けたパケットを転送せずに捨て、PID ごとに数えている。
-// そのストリームが見つからなければ false
-func (rt Runtime) ServiceDrops(ctx context.Context, channelID int64) (int64, bool) {
+// ServiceUsage は Mirakurun の /api/tuners で、開いているストリームのようす
+type ServiceUsage struct {
+	// Drops は Mirakurun が誤りの印（TEI）が付いていて捨てたパケットの数
+	Drops int64
+	// Tuner は受信しているチューナーの名前（tuner-signal の名前と突き合わせる）
+	Tuner string
+}
+
+// ServiceUsage は channelID のスクランブルを解除しないストリーム（アンテナの調整で開くもの）の、捨てたパケットの数とチューナーを返す
+func (rt Runtime) ServiceUsage(ctx context.Context, channelID int64) (ServiceUsage, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.MirakurunURL+"/api/tuners", nil)
 	if err != nil {
-		return 0, false
+		return ServiceUsage{}, false
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, false
+		return ServiceUsage{}, false
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return 0, false
+		return ServiceUsage{}, false
 	}
-	return parseServiceDrops(res.Body, "/api/services/"+strconv.FormatInt(channelID, 10)+"/stream?decode=0")
+	return parseServiceUsage(res.Body, "/api/services/"+strconv.FormatInt(channelID, 10)+"/stream?decode=0")
 }
 
-func parseServiceDrops(r io.Reader, url string) (int64, bool) {
+func parseServiceUsage(r io.Reader, url string) (ServiceUsage, bool) {
 	var tuners []struct {
+		Name  string `json:"name"`
 		Users []struct {
 			URL        string `json:"url"`
 			StreamInfo map[string]struct {
@@ -479,19 +486,19 @@ func parseServiceDrops(r io.Reader, url string) (int64, bool) {
 		} `json:"users"`
 	}
 	if err := json.NewDecoder(r).Decode(&tuners); err != nil {
-		return 0, false
+		return ServiceUsage{}, false
 	}
 	for _, t := range tuners {
 		for _, u := range t.Users {
 			if u.URL != url {
 				continue
 			}
-			var drops int64
+			usage := ServiceUsage{Tuner: t.Name}
 			for _, s := range u.StreamInfo {
-				drops += s.Drop
+				usage.Drops += s.Drop
 			}
-			return drops, true
+			return usage, true
 		}
 	}
-	return 0, false
+	return ServiceUsage{}, false
 }

@@ -145,3 +145,34 @@ func TestTEIFromSamples(t *testing.T) {
 		t.Fatalf("直近 10 秒は 4、合計 10: %d %d", w, total)
 	}
 }
+
+func TestMergeErrors(t *testing.T) {
+	// TEI のパケットは Mirakurun が捨てるので、欠けとしても見える。二重に数えない
+	if p, e := mergeErrors(1000, 30, 40); p != 1040 || e != 40 {
+		t.Fatalf("%d %d", p, e)
+	}
+	// TEI 以外の欠け（USB のあふれなど）のほうが多ければ、そちら
+	if p, e := mergeErrors(1000, 50, 0); p != 1000 || e != 50 {
+		t.Fatalf("%d %d", p, e)
+	}
+}
+
+func TestStateCN(t *testing.T) {
+	h := newHarness()
+	pr := &probe{channelID: 1, meter: nil}
+	if s := h.p.stateOf(pr); s.CNStatus != CNOff || s.CN != nil {
+		t.Fatalf("設定していなければ off: %+v", s)
+	}
+	h.p.SetCN(func(context.Context, string) (float64, bool) { return 0, false })
+	if s := h.p.stateOf(pr); s.CNStatus != CNUnavailable {
+		t.Fatalf("まだ読めていない: %+v", s)
+	}
+	pr.cn, pr.cnAt = 19.4, h.now.Add(-time.Second)
+	if s := h.p.stateOf(pr); s.CNStatus != CNOK || s.CN == nil || *s.CN != 19.4 {
+		t.Fatalf("読めた値: %+v", s)
+	}
+	pr.cnAt = h.now.Add(-cnStale)
+	if s := h.p.stateOf(pr); s.CNStatus != CNUnavailable || s.CN != nil {
+		t.Fatalf("古い値は出さない: %+v", s)
+	}
+}

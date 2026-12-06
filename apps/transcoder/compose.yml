@@ -17,6 +17,8 @@ services:
       MIRAKURUN_URL: ${MIRAKURUN_URL:?MIRAKURUN_URL を .env に設定してください}
       EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
       TRANSCODER_ARCHIVE_DIR: /archive
+      # チューナーの C/N を読む tuner-signal の URL（任意）。例: http://tuner-signal:8084
+      TUNER_SIGNAL_URL: ${TUNER_SIGNAL_URL:-}
     # 録画を保存用の mp4 にエンコードする作業場所（1 本あたり数 GB）
     volumes:
       - ../../data/transcoder:/archive

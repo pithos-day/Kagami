@@ -19,9 +19,26 @@ import (
 // Opener はチャンネルのストリームを開く。応答が返るまでが選局待ち
 type Opener func(ctx context.Context, channelID int64) (io.ReadCloser, error)
 
-// Drops は開いたストリームについて、Mirakurun が誤りの印（TEI）が付いていて捨てたパケットの数を返す。
+// Usage は開いたストリームについて、Mirakurun が誤りの印（TEI）が付いていて捨てたパケットの数と、受信しているチューナーを返す。
 // Mirakurun は TEI の付いたパケットを転送しないので、受け取った TS からは数えられない
-type Drops func(ctx context.Context, channelID int64) (int64, bool)
+type Usage func(ctx context.Context, channelID int64) (media.ServiceUsage, bool)
+
+// CN はチューナーの C/N（dB）を返す。読めなければ false
+type CN func(ctx context.Context, tuner string) (float64, bool)
+
+// CNStatus は C/N を出せるかどうか
+type CNStatus string
+
+const (
+	// CNOff は C/N を読む先（tuner-signal）が設定されていない
+	CNOff CNStatus = "off"
+	CNOK  CNStatus = "ok"
+	// CNUnavailable は設定されているが、このチューナーの値が読めない
+	CNUnavailable CNStatus = "unavailable"
+)
+
+// cnStale より古い C/N は出さない
+const cnStale = 5 * time.Second
 
 // dropWindow は直近の TEI を数える長さ（受信状況の窓と同じ 10 秒）
 const dropWindow = 10 * time.Second
@@ -51,6 +68,9 @@ type State struct {
 	Signal media.Signal `json:"signal"`
 	// 受信を始めてからの合計
 	Total media.SignalTotal `json:"total"`
+	// CN は直近の C/N（dB）。CNStatus が ok のときだけ
+	CN       *float64 `json:"cn,omitempty"`
+	CNStatus CNStatus `json:"cnStatus"`
 }
 
 // ErrStopped は受信が途中で止まったとき（録画に割り込まれたなど）
@@ -67,11 +87,14 @@ type probe struct {
 	err         error
 	// Mirakurun に聞いた、捨てたパケットの数の記録（古い順）
 	samples []dropSample
+	cn      float64
+	cnAt    time.Time
 }
 
 type Prober struct {
 	open  Opener
-	drops Drops
+	usage Usage
+	cn    CN
 	// yield はチューナーを空けるため、見る人がいなくて受信を続けているだけの変換を止める
 	yield  func(channelID int64)
 	idle   time.Duration
@@ -87,8 +110,11 @@ func New(open Opener, yield func(channelID int64), idle time.Duration, logger *s
 	return &Prober{open: open, yield: yield, idle: idle, now: time.Now, logger: logger}
 }
 
-// SetDrops は TEI を Mirakurun に聞くようにする。設定しなければ受け取った TS の印を数える
-func (p *Prober) SetDrops(d Drops) { p.drops = d }
+// SetUsage は TEI を Mirakurun に聞くようにする。設定しなければ受け取った TS の印を数える
+func (p *Prober) SetUsage(u Usage) { p.usage = u }
+
+// SetCN は C/N を読めるようにする（tuner-signal）。設定しなければ C/N は出さない
+func (p *Prober) SetCN(c CN) { p.cn = c }
 
 // Poll は channelID の受信状況を返す。まだ測っていなければ測り始める（ほかのチャンネルを測っていればやめる）。
 // 失敗していたら、その結果を返して片付ける（次に聞かれたら測り直す）
@@ -176,16 +202,16 @@ func (p *Prober) receive(ctx context.Context, pr *probe) error {
 	pr.mu.Lock()
 	pr.receivingAt = p.now()
 	pr.mu.Unlock()
-	if p.drops != nil {
-		go p.sampleDrops(ctx, pr)
+	if p.usage != nil {
+		go p.sample(ctx, pr)
 	}
 	// 放送は途切れないので、読み終わるのは止められたか受信が止まったとき
 	_, _ = io.Copy(io.Discard, pr.meter.Reader(body))
 	return ErrStopped
 }
 
-// sampleDrops は受信している間、Mirakurun が捨てたパケットの数を 1 秒ごとに記録する
-func (p *Prober) sampleDrops(ctx context.Context, pr *probe) {
+// sample は受信している間、Mirakurun が捨てたパケットの数と、受信しているチューナーの C/N を 1 秒ごとに記録する
+func (p *Prober) sample(ctx context.Context, pr *probe) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -194,13 +220,21 @@ func (p *Prober) sampleDrops(ctx context.Context, pr *probe) {
 			return
 		case <-t.C:
 		}
-		n, ok := p.drops(ctx, pr.channelID)
+		u, ok := p.usage(ctx, pr.channelID)
 		if !ok {
 			continue
 		}
+		var cn float64
+		var cnOK bool
+		if p.cn != nil && u.Tuner != "" {
+			cn, cnOK = p.cn(ctx, u.Tuner)
+		}
 		now := p.now()
 		pr.mu.Lock()
-		pr.samples = append(pr.samples, dropSample{at: now, drops: n})
+		if cnOK {
+			pr.cn, pr.cnAt = cn, now
+		}
+		pr.samples = append(pr.samples, dropSample{at: now, drops: u.Drops})
 		// 窓の始まりを求めるのに要る分だけ残す
 		for len(pr.samples) > 2 && !pr.samples[1].at.After(now.Add(-dropWindow)) {
 			pr.samples = pr.samples[1:]
@@ -235,8 +269,15 @@ func (p *Prober) stateOf(pr *probe) State {
 	pr.mu.Lock()
 	receivingAt, err := pr.receivingAt, pr.err
 	samples := append([]dropSample(nil), pr.samples...)
+	cn, cnAt := pr.cn, pr.cnAt
 	pr.mu.Unlock()
-	s := State{ChannelID: pr.channelID, Status: Tuning}
+	s := State{ChannelID: pr.channelID, Status: Tuning, CNStatus: CNOff}
+	if p.cn != nil {
+		s.CNStatus = CNUnavailable
+		if !cnAt.IsZero() && p.now().Sub(cnAt) < cnStale {
+			s.CNStatus, s.CN = CNOK, &cn
+		}
+	}
 	switch {
 	case err != nil:
 		s.Status, s.Error = Failed, err.Error()
@@ -250,6 +291,15 @@ func (p *Prober) stateOf(pr *probe) State {
 		if window, total, ok := teiFromSamples(samples, p.now()); ok {
 			s.Signal.TEI, s.Total.TEI = window, total
 		}
+		s.Signal.Packets, s.Signal.Errors = mergeErrors(s.Signal.Packets, s.Signal.Errors, s.Signal.TEI)
+		s.Total.Packets, s.Total.Errors = mergeErrors(s.Total.Packets, s.Total.Errors, s.Total.TEI)
 	}
 	return s
+}
+
+// mergeErrors は受け取った TS の欠け（連続性カウンタの飛び）と TEI を 1 つのエラーの数にまとめる。
+// TEI の付いたパケットは Mirakurun が捨てるので、受け取った TS では欠けとして見える。
+// 足すと二重に数えるので、多いほうをエラーの数にし、捨てられたパケットも受信したパケット数に入れる
+func mergeErrors(packets, errors, tei int64) (int64, int64) {
+	return packets + tei, max(errors, tei)
 }

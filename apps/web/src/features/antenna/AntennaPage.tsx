@@ -8,9 +8,10 @@ import { t } from '../../i18n/index.ts';
 import { mainChannelIds } from '../../lib/channels.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useTuners } from '../player/backend.ts';
-import { SignalBars, signalLevel } from '../player/SignalBars.tsx';
+import { LevelBars, SignalBars } from '../player/SignalBars.tsx';
 import type { Signal } from '../player/session.ts';
 import { antennaBlockedReason } from './antennaBlocked.ts';
+import { cnLevel } from './cnLevel.ts';
 
 /** transcoder が返す、測っているチャンネルの受信状況 */
 type AntennaState = {
@@ -18,13 +19,18 @@ type AntennaState = {
   status: 'tuning' | 'receiving' | 'error';
   error?: string;
   seconds: number;
-  /** 直近 10 秒 */
+  /** 直近 10 秒。errors は欠けと TEI をまとめた数（TEI で捨てられたパケットは packets にも入る） */
   signal: Signal & { tei: number };
   /** 受信を始めてからの合計 */
   total: { packets: number; errors: number; tei: number };
+  /** チューナーの C/N（dB）。cnStatus が ok のときだけ */
+  cn?: number;
+  /** off: C/N を読む先（tuner-signal）が設定されていない / unavailable: このチューナーの値が読めない */
+  cnStatus: 'off' | 'ok' | 'unavailable';
 };
 
-type Metric = 'signal' | 'tei';
+/** signal: 受信強度（C/N） / errors: エラー（パケットの欠けと TEI） */
+type Metric = 'signal' | 'errors';
 
 const POLL_MS = 1000;
 
@@ -110,7 +116,7 @@ export const AntennaPage = () => {
           {(
             [
               ['signal', 'antenna.metric.signal'],
-              ['tei', 'antenna.metric.tei'],
+              ['errors', 'antenna.metric.errors'],
             ] as const
           ).map(([value, key]) => (
             // biome-ignore lint/a11y/useSemanticElements: 見た目をタブのようにそろえるため button を使う
@@ -192,20 +198,32 @@ export const AntennaPage = () => {
   );
 };
 
+const cnText = (state: AntennaState) =>
+  state.cn !== undefined ? `${state.cn.toFixed(1)} dB` : '—';
+
+/** C/N が出せないときの理由 */
+const cnUnavailableText = (state: AntennaState) =>
+  state.cnStatus === 'off' ? t('antenna.cn.off') : t('antenna.cn.unavailable');
+
 /** 一覧に出す、選んだ指標の値 */
 const MetricValue = ({ metric, state }: { metric: Metric; state: AntennaState }) =>
   metric === 'signal' ? (
+    state.cn !== undefined ? (
+      <span className="inline-flex items-center gap-2">
+        <LevelBars level={cnLevel(state.cn)} />
+        {cnText(state)}
+      </span>
+    ) : (
+      <span className="text-muted-foreground">C/N —</span>
+    )
+  ) : (
     <span className="inline-flex items-center gap-2">
       <SignalBars signal={state.signal} />
       {percent(state.signal.errors, state.signal.packets)}
     </span>
-  ) : (
-    <span className={state.signal.tei > 0 ? 'text-destructive' : undefined}>
-      TEI {state.signal.tei.toLocaleString()}
-    </span>
   );
 
-/** 選んだチャンネルの受信状況。選んだ指標を大きく出し、もう一方と合計を下に添える */
+/** 選んだチャンネルの受信状況。選んだ指標を大きく出し、ほかの値を下に添える */
 const Detail = ({
   name,
   metric,
@@ -220,7 +238,6 @@ const Detail = ({
   onStop: () => void;
 }) => {
   const receiving = state?.status === 'receiving' ? state : undefined;
-  const level = receiving ? signalLevel(receiving.signal) : undefined;
   return (
     <div className="flex flex-col gap-3 rounded-lg border p-4" aria-live="polite">
       <div className="flex items-center gap-2">
@@ -238,38 +255,45 @@ const Detail = ({
         <>
           <div className="flex items-end gap-4">
             {metric === 'signal' ? (
+              receiving.cn !== undefined ? (
+                <>
+                  <span className="inline-flex scale-150 origin-bottom-left">
+                    <LevelBars level={cnLevel(receiving.cn)} />
+                  </span>
+                  <span className="ml-4 text-3xl font-bold tabular-nums">{cnText(receiving)}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {cnLevel(receiving.cn).label}
+                  </span>
+                </>
+              ) : (
+                <p className="muted m-0">{cnUnavailableText(receiving)}</p>
+              )
+            ) : (
               <>
                 <span className="inline-flex scale-150 origin-bottom-left">
                   <SignalBars signal={receiving.signal} />
                 </span>
-                <span className="ml-4 text-3xl font-bold tabular-nums">
-                  {percent(receiving.signal.errors, receiving.signal.packets)}
-                </span>
-                <span className="text-sm text-muted-foreground">{level?.label}</span>
-              </>
-            ) : (
-              <>
                 <span
                   className={cn(
-                    'text-3xl font-bold tabular-nums',
-                    receiving.signal.tei > 0 && 'text-destructive',
+                    'ml-4 text-3xl font-bold tabular-nums',
+                    receiving.signal.errors > 0 && 'text-destructive',
                   )}
                 >
-                  {receiving.signal.tei.toLocaleString()}
+                  {percent(receiving.signal.errors, receiving.signal.packets)}
                 </span>
-                <span className="text-sm text-muted-foreground">{t('antenna.tei.window')}</span>
+                <span className="text-sm text-muted-foreground">{t('antenna.errors.window')}</span>
               </>
             )}
           </div>
           <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-            <Stat label={t('antenna.stat.loss')}>
+            <Stat label={t('antenna.stat.cn')}>{cnText(receiving)}</Stat>
+            <Stat label={t('antenna.stat.errors')}>
               {percent(receiving.signal.errors, receiving.signal.packets)}
             </Stat>
-            <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
-            <Stat label={t('antenna.stat.totalTei')}>{receiving.total.tei.toLocaleString()}</Stat>
-            <Stat label={t('antenna.stat.totalLoss')}>
+            <Stat label={t('antenna.stat.totalErrors')}>
               {percent(receiving.total.errors, receiving.total.packets)}
             </Stat>
+            <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
           </dl>
           <p className="m-0 text-xs text-muted-foreground">
             {t('antenna.elapsed', { seconds: Math.floor(receiving.seconds) })}
