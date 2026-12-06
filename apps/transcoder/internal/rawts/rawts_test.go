@@ -247,3 +247,36 @@ func TestTeeTakesOverAtPacketBoundary(t *testing.T) {
 		t.Fatalf("パケットの境目で始まっていません")
 	}
 }
+
+func TestSelectRun(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	at := func(sec int) time.Time { return base.Add(time.Duration(sec) * time.Second) }
+	// run 1 は 0〜300 秒、run 2 は 400〜700 秒（間で受信が途切れた）。チャンクは 100 秒ずつ
+	var chunks []chunk
+	for i, start := range []int{0, 100, 200, 400, 500, 600} {
+		run := int64(1)
+		if start >= 400 {
+			run = 2
+		}
+		chunks = append(chunks, chunk{seq: int64(i), run: run, start: at(start), end: at(start + 100)})
+	}
+
+	// near（550 秒）を含む run 2 のうち、from（450 秒）を含むチャンクから near+90 秒（640 秒）までを使う
+	got, search, ok := selectRun(chunks, at(450), at(550))
+	if !ok || len(got) != 3 || got[0].seq != 3 || got[2].seq != 5 {
+		t.Fatalf("run 2 の 3 つのチャンク: %+v %v", got, ok)
+	}
+	// near-90 秒（460 秒）にかかるのは先頭のチャンク
+	if search != 0 {
+		t.Fatalf("探し始めるのは先頭のチャンク: %d", search)
+	}
+
+	// near-90 秒（610 秒）にかかるのは 3 つ目のチャンク
+	if _, search, _ := selectRun(chunks, at(0), at(700)); search != 2 {
+		t.Fatalf("探し始めるのは 3 つ目のチャンク: %d", search)
+	}
+
+	if _, _, ok := selectRun(chunks, at(0), at(2000)); ok {
+		t.Fatal("near の前後 searchWindow にチャンクがない")
+	}
+}

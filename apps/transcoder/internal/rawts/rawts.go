@@ -346,38 +346,9 @@ func (st *Store) WritePrefix(channelID int64, from, near time.Time, head [][]byt
 	chunks := append([]chunk(nil), c.chunks...)
 	c.mu.Unlock()
 
-	// near を含むチャンクの run を使う（なければ前後 searchWindow にかかる最初のチャンク）
-	idx := -1
-	for i, k := range chunks {
-		if !k.start.After(near) && k.end.After(near) {
-			idx = i
-			break
-		}
-		if idx < 0 && !k.start.After(near.Add(searchWindow)) && k.end.After(near.Add(-searchWindow)) {
-			idx = i
-		}
-	}
-	if idx < 0 {
+	runChunks, search, ok := selectRun(chunks, from, near)
+	if !ok {
 		return Prefix{}, ErrNoOverlap
-	}
-	run := chunks[idx].run
-	// 同じ run のチャンクは続いて並んでいる（1 チャンネルを書くのは一度に 1 つ）
-	first, last := idx, idx
-	for first > 0 && chunks[first-1].run == run {
-		first--
-	}
-	for last+1 < len(chunks) && chunks[last+1].run == run && !chunks[last+1].start.After(near.Add(searchWindow)) {
-		last++
-	}
-	// 書き出すのは from を含むチャンクから
-	for first < last && !chunks[first].end.After(from) {
-		first++
-	}
-	runChunks := chunks[first : last+1]
-	// 探すのは near の前 searchWindow から
-	search := 0
-	for search < len(runChunks)-1 && !runChunks[search].end.After(near.Add(-searchWindow)) {
-		search++
 	}
 
 	pos, ok, err := findHead(c, runChunks, search, head)
@@ -398,6 +369,45 @@ func (st *Store) WritePrefix(channelID int64, from, near time.Time, head [][]byt
 		at = at.Add(time.Duration(float64(k.end.Sub(k.start)) * float64(pos.offset) / float64(k.size)))
 	}
 	return Prefix{Start: runChunks[0].start, Duration: at.Sub(runChunks[0].start), Bytes: n}, nil
+}
+
+// selectRun は near を含む受信（run）のチャンクのうち、from を含むチャンクから near+searchWindow までを返す。
+// search は録画の先頭を探し始める位置（near-searchWindow にかかるチャンク）。使えるチャンクがなければ ok は false
+func selectRun(chunks []chunk, from, near time.Time) (runChunks []chunk, search int, ok bool) {
+	// near を含むチャンクの run を使う（なければ前後 searchWindow にかかる最初のチャンク）
+	idx := -1
+	for i, k := range chunks {
+		if !k.start.After(near) && k.end.After(near) {
+			idx = i
+			break
+		}
+		if idx < 0 && !k.start.After(near.Add(searchWindow)) && k.end.After(near.Add(-searchWindow)) {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return nil, 0, false
+	}
+	run := chunks[idx].run
+	// 同じ run のチャンクは続いて並んでいる（1 チャンネルを書くのは一度に 1 つ）
+	first, last := idx, idx
+	for first > 0 && chunks[first-1].run == run {
+		first--
+	}
+	for last+1 < len(chunks) && chunks[last+1].run == run && !chunks[last+1].start.After(near.Add(searchWindow)) {
+		last++
+	}
+	// 書き出すのは from を含むチャンクから
+	for first < last && !chunks[first].end.After(from) {
+		first++
+	}
+	runChunks = chunks[first : last+1]
+	// 探すのは near の前 searchWindow から
+	search = 0
+	for search < len(runChunks)-1 && !runChunks[search].end.After(near.Add(-searchWindow)) {
+		search++
+	}
+	return runChunks, search, true
 }
 
 // searchWindow は録画の先頭を探す、見積もった時刻の前後の幅
