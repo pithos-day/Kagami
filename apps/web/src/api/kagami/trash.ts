@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../epgstation/queries.ts';
+import { trashKey } from './keys.ts';
 import { request } from './request.ts';
 
 /** ゴミ箱に入れた録画（server の trashItem）。入れたときの番組の情報を残している */
@@ -21,7 +22,7 @@ export type TrashItem = {
 /** ゴミ箱の録画（管理者だけ）。新しく入れた順 */
 export const useTrash = () =>
   useQuery({
-    queryKey: queryKeys.trash,
+    queryKey: trashKey,
     queryFn: () => request<{ items: TrashItem[]; retentionMs: number }>('/api/kagami/trash'),
   });
 
@@ -29,7 +30,7 @@ const useInvalidateTrash = () => {
   const client = useQueryClient();
   return () =>
     Promise.all([
-      client.invalidateQueries({ queryKey: queryKeys.trash }),
+      client.invalidateQueries({ queryKey: trashKey }),
       client.invalidateQueries({ queryKey: queryKeys.recorded }),
       client.invalidateQueries({ queryKey: queryKeys.storages }),
       client.invalidateQueries({ queryKey: ['recordedMeta'] }),

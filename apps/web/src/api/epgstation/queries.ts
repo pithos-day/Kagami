@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { HOUR_MS } from '../../lib/time.ts';
+import { trashKey } from '../kagami/keys.ts';
 import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
 import { epg, type ReserveLists } from './client';
 import type { components } from './schema';
@@ -50,9 +51,12 @@ export const queryKeys = {
   rules: ['rules'] as const,
   search: ['search'] as const,
   recorded: ['recorded'] as const,
-  /** ゴミ箱の録画（Kagami の API） */
-  trash: ['trash'] as const,
   storages: ['storages'] as const,
+  broadcasting: ['broadcasting'] as const,
+  videoDuration: (videoFileId: number | undefined) => ['videoDuration', videoFileId] as const,
+  recordingFileStart: (videoFileId: number | undefined) =>
+    ['recordingFileStart', videoFileId] as const,
+  recentPrograms: (startAt: number) => ['recentPrograms', startAt] as const,
 };
 
 /** startAt〜endAt の番組表（有効な放送波のチャンネルだけ） */
@@ -376,14 +380,14 @@ export const useDeleteRecorded = () => {
     // 一覧の取り直しは待たない。待つと削除後の画面遷移が遅れる
     onSettled: () => {
       void invalidate();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
+      void queryClient.invalidateQueries({ queryKey: trashKey });
     },
   });
 };
 
 export const useBroadcasting = () =>
   useQuery({
-    queryKey: ['broadcasting'],
+    queryKey: queryKeys.broadcasting,
     queryFn: async () =>
       unwrap(
         await epg.GET('/schedules/broadcasting', { params: { query: { isHalfWidth: true } } }),
@@ -398,7 +402,7 @@ const fetchVideoDuration = async (videoFileId: number) =>
 
 export const useVideoDuration = (videoFileId: number | undefined) =>
   useQuery({
-    queryKey: ['videoDuration', videoFileId],
+    queryKey: queryKeys.videoDuration(videoFileId),
     enabled: videoFileId !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
@@ -426,7 +430,7 @@ export const useRecording = () =>
  */
 export const useRecordingFileStart = (videoFileId: number | undefined) =>
   useQuery({
-    queryKey: ['recordingFileStart', videoFileId],
+    queryKey: queryKeys.recordingFileStart(videoFileId),
     enabled: videoFileId !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
@@ -448,7 +452,7 @@ export const useRecentPrograms = (channelId: number | undefined, since: number) 
   // since から 3 時間ぶんと、いま放送中の番組の終わりまで入るように少し先まで取る
   const endAt = startAt + 5 * HOUR_MS;
   return useQuery({
-    queryKey: ['recentPrograms', startAt],
+    queryKey: queryKeys.recentPrograms(startAt),
     enabled: broadcast !== undefined,
     staleTime: RECENT_PROGRAMS_STEP,
     queryFn: async () => {
