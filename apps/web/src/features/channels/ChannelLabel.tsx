@@ -19,10 +19,17 @@ export const ChannelLabel = ({
           channelId={channel.id}
           name={channel.name}
           hasLogo={channel.hasLogoData}
-          className="h-4 w-7 rounded-sm text-[0.5rem]"
+          className="h-4 rounded-sm text-[0.5rem]"
         />
       )}
-      <span className="truncate">{channel?.name ?? channelId}</span>
+      {/*
+        文字の箱は行の高さぶん上下に余白があり、日本語の字はその中心からずれて描かれるので、
+        余白を削って（text-box）字の見た目の高さでロゴと中央をそろえる。削ると字が箱からはみ出すので、
+        省略記号のための切り取りは横だけにする（overflow-x: clip）
+      */}
+      <span className="min-w-0 overflow-x-clip text-ellipsis whitespace-nowrap [text-box:trim-both_cap_alphabetic]">
+        {channel?.name ?? channelId}
+      </span>
     </span>
   );
 };

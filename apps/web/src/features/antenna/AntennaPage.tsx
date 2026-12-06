@@ -165,7 +165,7 @@ export const AntennaPage = () => {
                       channelId={channel.id}
                       name={channel.name}
                       hasLogo={channel.hasLogoData}
-                      className="h-7 w-12 shrink-0"
+                      className="h-7 shrink-0"
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{channel.name}</span>

@@ -168,7 +168,7 @@ export const GuidePage = () => {
                 channelId={channel.id}
                 name={channel.name}
                 hasLogo={channel.hasLogoData}
-                className="h-6 w-10 rounded"
+                className="h-6 rounded"
               />
               <span className="truncate">{channel.name}</span>
             </Link>

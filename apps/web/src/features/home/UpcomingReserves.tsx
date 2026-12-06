@@ -39,7 +39,7 @@ const UpcomingReserves = () => {
                 channelId={channel.id}
                 name={channel.name}
                 hasLogo={channel.hasLogoData}
-                className="mt-0.5 h-7 w-12"
+                className="mt-0.5 h-7"
               />
             )}
             <div className="min-w-0 flex-1">
