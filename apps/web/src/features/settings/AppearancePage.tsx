@@ -145,7 +145,7 @@ const CheckboxField = ({
 );
 
 const CommentSettings = () => {
-  const { opacity, scale, heatmap, colors, sizes } = useCommentAppearance();
+  const { opacity, scale, heatmap, colors, sizes, positions } = useCommentAppearance();
   return (
     <SettingsPanel
       title={t('appearance.comments')}
@@ -156,7 +156,13 @@ const CommentSettings = () => {
         </Button>
       }
     >
-      <CommentPreview opacity={opacity} scale={scale} colors={colors} sizes={sizes} />
+      <CommentPreview
+        opacity={opacity}
+        scale={scale}
+        colors={colors}
+        sizes={sizes}
+        positions={positions}
+      />
       <div className="grid gap-5 sm:grid-cols-2">
         <SliderField
           id="comment-opacity"
@@ -190,6 +196,12 @@ const CommentSettings = () => {
         onChange={(value) => setCommentAppearance({ sizes: value })}
       />
       <CheckboxField
+        label={t('appearance.comments.positionCommand')}
+        description={t('appearance.comments.positionCommand.description')}
+        checked={positions}
+        onChange={(value) => setCommentAppearance({ positions: value })}
+      />
+      <CheckboxField
         label={t('appearance.comments.heatmap')}
         description={t('appearance.comments.heatmap.description')}
         checked={heatmap}
@@ -216,11 +228,13 @@ const CommentPreview = ({
   scale,
   colors,
   sizes,
+  positions,
 }: {
   opacity: number;
   scale: number;
   colors: boolean;
   sizes: boolean;
+  positions: boolean;
 }) => {
   // 実際のプレイヤーは高さを 12 行に分け、行の 0.8 倍の文字にする。幅 100cqw の 16:9 なら 1 行は 100 / 16 * 9 / 12 cqw
   const fontSize = (size: number) =>
@@ -234,21 +248,27 @@ const CommentPreview = ({
     >
       <img src={previewImage} alt="" className="absolute inset-0 size-full object-cover" />
       <div className="absolute inset-0" style={{ opacity }}>
-        {SAMPLES.map((s) => (
-          <span
-            key={s.text}
-            className="jikkyo-comment"
-            style={{
-              fontSize: fontSize(s.size),
-              color: colors ? s.color : '#ffffff',
-              top: `calc(${rowHeight} * ${s.row} * ${scale} + 2%)`,
-              left: s.left === undefined ? '50%' : `${s.left}%`,
-              transform: s.left === undefined ? 'translateX(-50%)' : undefined,
-            }}
-          >
-            {s.text}
-          </span>
-        ))}
+        {SAMPLES.map((s) => {
+          // 位置の指定を出さないときは、上に固定する見本も流れるコメントと同じ並びに置く
+          const fixed = s.left === undefined && positions;
+          const row = s.left === undefined && !positions ? 2 : s.row;
+          const left = s.left ?? (positions ? 50 : 30);
+          return (
+            <span
+              key={s.text}
+              className="jikkyo-comment"
+              style={{
+                fontSize: fontSize(s.size),
+                color: colors ? s.color : '#ffffff',
+                top: `calc(${rowHeight} * ${row} * ${scale} + 2%)`,
+                left: `${left}%`,
+                transform: fixed ? 'translateX(-50%)' : undefined,
+              }}
+            >
+              {s.text}
+            </span>
+          );
+        })}
       </div>
       {/* 操作部の見本 */}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-[3%] pt-[6%] pb-[2%] text-white">

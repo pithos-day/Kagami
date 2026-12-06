@@ -12,6 +12,8 @@ export type CommentAppearance = {
   colors: boolean;
   /** コメントに指定された大きさ（大・小）で出すか。オフならすべて標準の大きさで出す */
   sizes: boolean;
+  /** コメントに指定された位置（上・下に固定）で出すか。オフならすべて流す */
+  positions: boolean;
 };
 
 const STORAGE_KEY = 'kagami.commentAppearance';
@@ -21,6 +23,7 @@ export const DEFAULT_COMMENT_APPEARANCE: CommentAppearance = {
   heatmap: true,
   colors: true,
   sizes: true,
+  positions: true,
 };
 
 const flag = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
@@ -42,6 +45,7 @@ export const parseCommentAppearance = (stored: string | null): CommentAppearance
     heatmap: flag(value.heatmap, DEFAULT_COMMENT_APPEARANCE.heatmap),
     colors: flag(value.colors, DEFAULT_COMMENT_APPEARANCE.colors),
     sizes: flag(value.sizes, DEFAULT_COMMENT_APPEARANCE.sizes),
+    positions: flag(value.positions, DEFAULT_COMMENT_APPEARANCE.positions),
   };
 };
 

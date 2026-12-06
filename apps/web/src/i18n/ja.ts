@@ -256,6 +256,9 @@ export const ja = {
   'appearance.comments.heatmap': '録画にコメントの勢いのグラフを出す',
   'appearance.comments.heatmap.description':
     'コメントのある録画で、再生バーの上に盛り上がったところを山の形で表示します。',
+  'appearance.comments.positionCommand': 'コメントの位置の指定を反映する',
+  'appearance.comments.positionCommand.description':
+    'オフにすると、上・下に固定するよう指定したコメントもすべて右から左へ流します。',
   'appearance.reset': '既定に戻す',
   'appearance.comments.color': 'コメントの色を反映する',
   'appearance.comments.color.description':

@@ -103,17 +103,18 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
     /** elapsed: 投稿からの経過（ミリ秒）。シークしたあとは、流れている途中のはずのコメントを途中から出す */
     const show = (comment: JikkyoComment, elapsed = 0) => {
       if (shown.size >= MAX_ON_SCREEN) return;
-      const lifetime = comment.style.position === 'naka' ? SCROLL_MS : FIXED_MS;
+      const appearance = getCommentAppearance();
+      // 外観設定で位置の指定を切っていれば、上・下に固定するコメントも流す
+      const position: CommentPosition = appearance.positions ? comment.style.position : 'naka';
+      const lifetime = position === 'naka' ? SCROLL_MS : FIXED_MS;
       if (elapsed >= lifetime) return;
       const width = root.clientWidth;
       const height = root.clientHeight;
       if (width === 0 || height === 0) return;
       const rowHeight = height / ROWS;
-      const appearance = getCommentAppearance();
       // 外観設定で色・大きさの指定を切っていれば、白・標準の大きさで出す
       const sizeScale = appearance.sizes ? SIZE_SCALE[comment.style.size] : 1;
       const fontSize = rowHeight * 0.8 * sizeScale * appearance.scale;
-      const { position } = comment.style;
 
       const el = root.ownerDocument.createElement('span');
       el.textContent = comment.text;
