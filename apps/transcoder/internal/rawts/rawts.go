@@ -421,6 +421,9 @@ type position struct {
 // matchLength は録画の先頭と比べるパケットの数
 const matchLength = 200
 
+// minMatchLength は照合に要る最小のパケットの数。録画の先頭の映像のパケットがこれより少なければ、並びが短すぎるので探さない
+const minMatchLength = 20
+
 // headSequence は録画の先頭で一番多い PID（映像）のパケットを、先頭から matchLength 個まで取り出す。
 // 予約の録画（番組ごとのストリーム）は PSI を先に出してから途中の位置の映像・音声を流すので、
 // 全部の PID の並びでは比べられない。映像の PID だけなら、視聴のストリームと同じ並びになる
@@ -450,7 +453,7 @@ func headSequence(head [][]byte) (int, [][]byte) {
 // そこで切って録画をつなげると、映像・音声とも続きになる
 func findHead(c *channel, chunks []chunk, from int, head [][]byte) (position, bool, error) {
 	pid, seq := headSequence(head)
-	if len(seq) < 20 {
+	if len(seq) < minMatchLength {
 		return position{}, false, nil
 	}
 	type packet struct {
