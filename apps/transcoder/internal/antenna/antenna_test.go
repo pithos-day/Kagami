@@ -2,12 +2,15 @@ package antenna
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 )
 
 // blockingStream は閉じるまで読み手を待たせるストリーム（放送の受信の代わり）
@@ -178,5 +181,27 @@ func TestStateCN(t *testing.T) {
 	pr.cnAt = h.now.Add(-cnStale)
 	if s := h.p.stateOf(pr); s.CNStatus != CNUnavailable || s.CN != nil {
 		t.Fatalf("古い値は出さない: %+v", s)
+	}
+}
+
+func TestStateJSONHasTEI(t *testing.T) {
+	// 画面は signal.tei と total.tei を読む。受信状況の項目と同じ階層に並べる
+	s := State{
+		Signal: Signal{Signal: media.Signal{Packets: 10, Errors: 2}, TEI: 1},
+		Total:  Total{SignalTotal: media.SignalTotal{Packets: 20, Errors: 3}, TEI: 2},
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Signal map[string]float64 `json:"signal"`
+		Total  map[string]float64 `json:"total"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Signal["tei"] != 1 || got.Signal["packets"] != 10 || got.Total["tei"] != 2 || got.Total["errors"] != 3 {
+		t.Fatalf("%s", b)
 	}
 }

@@ -67,12 +67,25 @@ type State struct {
 	// 受信を始めてからの秒数
 	Seconds float64 `json:"seconds"`
 	// 直近 10 秒の受信状況
-	Signal media.Signal `json:"signal"`
+	Signal Signal `json:"signal"`
 	// 受信を始めてからの合計
-	Total media.SignalTotal `json:"total"`
+	Total Total `json:"total"`
 	// CN は直近の C/N（dB）。CNStatus が ok のときだけ
 	CN       *float64 `json:"cn,omitempty"`
 	CNStatus CNStatus `json:"cnStatus"`
+}
+
+// Signal は受け取った TS の受信状況に、Mirakurun が捨てたパケットの数を足したもの
+type Signal struct {
+	media.Signal
+	// TEI は Mirakurun が誤りの印（TEI）が付いていて捨てたパケットの数（Errors に含む）
+	TEI int64 `json:"tei"`
+}
+
+// Total は受信を始めてからの合計。TEI は Signal と同じ
+type Total struct {
+	media.SignalTotal
+	TEI int64 `json:"tei"`
 }
 
 // ErrStopped は受信が途中で止まったとき（録画に割り込まれたなど）
@@ -114,7 +127,7 @@ func New(open Opener, yield func(channelID int64), idle time.Duration, logger *s
 	return &Prober{open: open, yield: yield, idle: idle, now: time.Now, logger: logger}
 }
 
-// SetUsage は TEI を Mirakurun に聞くようにする。設定しなければ受け取った TS の印を数える
+// SetUsage は TEI を Mirakurun に聞くようにする。設定しなければ TEI は 0（受け取った TS には TEI の付いたパケットが届かない）
 func (p *Prober) SetUsage(u Usage) { p.usage = u }
 
 // SetCN は C/N を読めるようにする（tuner-signal）。設定しなければ C/N は出さない
@@ -289,8 +302,8 @@ func (p *Prober) stateOf(pr *probe) State {
 	}
 	if !receivingAt.IsZero() {
 		s.Seconds = p.now().Sub(receivingAt).Seconds()
-		s.Signal = pr.meter.Signal()
-		s.Total = pr.meter.Total()
+		s.Signal = Signal{Signal: pr.meter.Signal()}
+		s.Total = Total{SignalTotal: pr.meter.Total()}
 		if window, total, ok := teiFromSamples(samples, p.now()); ok {
 			s.Signal.TEI, s.Total.TEI = window, total
 		}

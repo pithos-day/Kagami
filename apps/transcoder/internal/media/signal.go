@@ -21,9 +21,10 @@ const (
 type Signal struct {
 	// 直近 signalWindowSeconds 秒に受け取ったパケット数と、欠け・エラーの数
 	Packets int64 `json:"packets"`
-	Errors  int64 `json:"errors"`
-	// TEI はチューナーが誤りを直せなかったとして印（transport_error_indicator）を付けたパケットの数（Errors に含む）
-	TEI int64 `json:"tei"`
+	// 誤りの印（TEI）の付いたパケットも Errors に数える。ただし Mirakurun は TEI の付いたパケットを転送しないので、
+	// Mirakurun から受け取った TS では連続性カウンタの飛び（欠け）として数えることになる。
+	// TEI だけの数は意味のある値にならないので返さない（アンテナ設定は Mirakurun に聞く。antenna を参照）
+	Errors int64 `json:"errors"`
 	// 最後にデータが届いてからの秒数（受信が止まったかどうか）
 	IdleSeconds float64 `json:"idleSeconds"`
 	// 直近 signalWindowSeconds 秒に受け取った、スクランブルが解除されていないパケットの数
@@ -40,7 +41,6 @@ type signalBucket struct {
 	second    int64
 	packets   int64
 	errors    int64
-	tei       int64
 	scrambled int64
 }
 
@@ -48,7 +48,6 @@ type signalBucket struct {
 type SignalTotal struct {
 	Packets int64 `json:"packets"`
 	Errors  int64 `json:"errors"`
-	TEI     int64 `json:"tei"`
 }
 
 // SignalMeter は通り過ぎる TS を数える。パケットの連続性カウンタの飛び、
@@ -113,10 +112,6 @@ func (m *SignalMeter) observe(b []byte) {
 		}
 		bucket.packets++
 		m.total.Packets++
-		if mpegts.HasTEI(data) {
-			bucket.tei++
-			m.total.TEI++
-		}
 		// transport_scrambling_control が 0 でなければ暗号のまま
 		if mpegts.Scrambled(data) {
 			bucket.scrambled++
@@ -176,7 +171,6 @@ func (m *SignalMeter) Signal() Signal {
 		if now.Unix()-b.second < signalWindowSeconds {
 			s.Packets += b.packets
 			s.Errors += b.errors
-			s.TEI += b.tei
 			s.Scrambled += b.scrambled
 		}
 	}

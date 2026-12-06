@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"testing"
 	"time"
@@ -38,8 +39,8 @@ func TestSignalMeterCountsContinuityErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := m.Signal()
-	if s.Packets != 9 || s.Errors != 2 || s.TEI != 1 {
-		t.Fatalf("パケット 9・エラー 2・TEI 1 のはず: %+v", s)
+	if s.Packets != 9 || s.Errors != 2 {
+		t.Fatalf("パケット 9・エラー 2（欠けと TEI）のはず: %+v", s)
 	}
 
 	// 窓より古いぶんは数えない
@@ -48,7 +49,7 @@ func TestSignalMeterCountsContinuityErrors(t *testing.T) {
 		t.Fatalf("古いぶんは消える: %+v", s)
 	}
 	// 合計は窓が過ぎても残る
-	if total := m.Total(); total.Packets != 9 || total.Errors != 2 || total.TEI != 1 {
+	if total := m.Total(); total.Packets != 9 || total.Errors != 2 {
 		t.Fatalf("合計は消えない: %+v", total)
 	}
 }
@@ -101,5 +102,20 @@ func TestSignalMeterScrambled(t *testing.T) {
 	// 解除されていれば判定しない。少なすぎても判定しない
 	if (Signal{Packets: minPacketsToJudge, Scrambled: 10}).Undescrambled() || (Signal{Packets: 100, Scrambled: 100}).Undescrambled() {
 		t.Fatal("解除できているか、まだ判断できない")
+	}
+}
+
+func TestSignalJSONHasNoTEI(t *testing.T) {
+	// Mirakurun は TEI の付いたパケットを転送しないので、ライブの受信状況には TEI の数を出さない（欠けとして errors に入る）
+	b, err := json.Marshal(Signal{Packets: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["tei"]; ok {
+		t.Fatalf("tei を返しています: %s", b)
 	}
 }
