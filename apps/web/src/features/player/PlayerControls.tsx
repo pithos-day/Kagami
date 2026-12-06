@@ -580,14 +580,12 @@ const seekRecorded = (
 };
 
 type Bar = {
-  /** 0〜1 */
+  /** 再生位置（0〜1）。ここまでを再生済みの色にする */
   position: number;
-  /** 再生済み（赤）の終わり */
-  played: number;
   /** 再生できる範囲（白） */
   ranges: { from: number; to: number }[];
-  /** これより右は未来（ライブ） */
-  limit: number;
+  /** ここより右は未来（ライブ）で、ここまでしか動かせない（0〜1） */
+  maxSeekable: number;
   /** 番組の切れ目（0〜1） */
   marks?: number[];
   /** 0〜1 の位置へ動く */
@@ -629,9 +627,8 @@ const useBar = (
     const position = now !== undefined ? ratio(now) : 1;
     return {
       position,
-      played: position,
       ranges,
-      limit: ratio(Date.now()),
+      maxSeekable: ratio(Date.now()),
       // 伸ばした部分の番組の切れ目と、放送中の番組の開始
       marks: programBoundaries(programs, start, range.to)
         .filter((at) => programStart === undefined || at <= programStart)
@@ -651,10 +648,9 @@ const useBar = (
     const position = clamp01((offset + video.currentTime) / duration);
     return {
       position,
-      played: position,
       // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、全体を再生できる範囲にする
       ranges: [{ from: 0, to: 1 }],
-      limit: 1,
+      maxSeekable: 1,
       seek: (r) => seekRecorded(video, timeline, r * duration),
       label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
     };
@@ -664,11 +660,10 @@ const useBar = (
   if (!Number.isFinite(duration) || duration <= 0) return undefined;
   return {
     position: video.currentTime / duration,
-    played: video.currentTime / duration,
     // ファイルは Range で読めるのでどこへでも動ける。読み込み済みの範囲だけにすると、
     // シークした先より左が再生済みの色にならない
     ranges: [{ from: 0, to: 1 }],
-    limit: 1,
+    maxSeekable: 1,
     seek: (r) => {
       video.currentTime = r * duration;
     },
@@ -701,7 +696,7 @@ const SeekBar = ({
   const ratioOf = (e: ReactPointerEvent) => {
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return 0;
-    return Math.min(bar.limit, clamp01((e.clientX - rect.left) / rect.width));
+    return Math.min(bar.maxSeekable, clamp01((e.clientX - rect.left) / rect.width));
   };
   const position = drag ?? bar.position;
   const shown = drag ?? hover;
@@ -745,7 +740,7 @@ const SeekBar = ({
         {/* まだ放送していない部分 */}
         <div
           className="absolute inset-y-0 right-0 rounded-r-full bg-black/40"
-          style={{ left: `${bar.limit * 100}%` }}
+          style={{ left: `${bar.maxSeekable * 100}%` }}
         />
         {/* 再生できる区間（ライブでは見た区間） */}
         {bar.ranges.map((r) => (
@@ -765,7 +760,7 @@ const SeekBar = ({
         ))}
         {/* 再生済み。再生できる区間の中だけテーマの色にする */}
         {bar.ranges.map((r) => {
-          const to = Math.min(r.to, bar.played);
+          const to = Math.min(r.to, bar.position);
           if (to <= r.from) return null;
           return (
             <div
