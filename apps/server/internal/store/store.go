@@ -513,10 +513,20 @@ func (s *Store) SetStorageLimit(l StorageLimit) error {
 
 const storageEventMax = 50
 
+// StorageEvent の Kind
+const (
+	// StorageEventSkipped はルールの予約を除外した
+	StorageEventSkipped = "skipped"
+	// StorageEventCanceled は手動の予約を取り消した
+	StorageEventCanceled = "canceled"
+	// StorageEventRemoved は録画を消した
+	StorageEventRemoved = "removed"
+)
+
 // StorageEvent は上限のために止めた予約か消した録画
 type StorageEvent struct {
 	At int64 `json:"at"`
-	// skipped（予約を除外した）/ canceled（予約を取り消した）/ removed（録画を消した）
+	// StorageEventSkipped / StorageEventCanceled / StorageEventRemoved
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 }

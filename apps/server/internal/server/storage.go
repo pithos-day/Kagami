@@ -186,9 +186,9 @@ func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 			errs = append(errs, err)
 			continue
 		}
-		kind := "canceled"
+		kind := store.StorageEventCanceled
 		if r.RuleID != nil {
-			kind = "skipped"
+			kind = store.StorageEventSkipped
 		}
 		srv.cfg.Logger.Info("録画の容量が上限を超えているので予約を止めました", "reserveId", r.ID, "name", r.Name)
 		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: kind, Name: r.Name}))
@@ -213,7 +213,7 @@ func (srv *Server) removeOldest(ctx context.Context, usage storageUsage, limitBy
 		}
 		used -= f.Size
 		srv.cfg.Logger.Info(logMsg, "recordedId", f.ID, "name", f.Name)
-		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: "removed", Name: f.Name}))
+		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: store.StorageEventRemoved, Name: f.Name}))
 	}
 	srv.forgetUsage()
 	return errors.Join(errs...)

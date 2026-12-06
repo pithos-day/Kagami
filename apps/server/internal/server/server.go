@@ -677,6 +677,15 @@ func (srv *Server) recordings(ctx context.Context) ([]recordingItem, error) {
 	return recs.Records, nil
 }
 
+// homeChannel がチャンネルを選んだ理由（/api/kagami/home の reason）
+const (
+	homeViewing   = "viewing"
+	homeRecording = "recording"
+	homeLast      = "last"
+	homeDefault   = "default"
+	homeNone      = "none"
+)
+
 // homeChannel はトップページで流すチャンネルを決める。だれかが見ているチャンネル、録画中のチャンネル、
 // 最後に見られたチャンネル、最初のチャンネルの順に選ぶ。全員に同じものを返すので、チューナーを取り合わない
 func (srv *Server) homeChannel(ctx context.Context) (int64, string, error) {
@@ -685,17 +694,17 @@ func (srv *Server) homeChannel(ctx context.Context) (int64, string, error) {
 		return 0, "", fmt.Errorf("transcoder に接続できません: %w", err)
 	}
 	if ch := mostWatched(sessions); ch != 0 {
-		return ch, "viewing", nil
+		return ch, homeViewing, nil
 	}
 	recs, err := srv.recordings(ctx)
 	if err != nil {
 		return 0, "", fmt.Errorf("EPGStation に接続できません: %w", err)
 	}
 	if len(recs) > 0 {
-		return recs[0].ChannelID, "recording", nil
+		return recs[0].ChannelID, homeRecording, nil
 	}
 	if ch := srv.store.LastLiveChannel(); ch != 0 {
-		return ch, "last", nil
+		return ch, homeLast, nil
 	}
 	var channels []struct {
 		ID   int64 `json:"id"`
@@ -707,10 +716,10 @@ func (srv *Server) homeChannel(ctx context.Context) (int64, string, error) {
 	// 並びの先頭のテレビサービス（同じ物理チャンネルではサービス ID の小さい本チャンネルが先に来る）
 	for _, c := range channels {
 		if c.Type == 1 {
-			return c.ID, "default", nil
+			return c.ID, homeDefault, nil
 		}
 	}
-	return 0, "none", nil
+	return 0, homeNone, nil
 }
 
 func (srv *Server) home(w http.ResponseWriter, r *http.Request) {

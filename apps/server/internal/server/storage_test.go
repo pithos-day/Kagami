@@ -77,7 +77,7 @@ func TestStorageLimitBlock(t *testing.T) {
 		t.Fatalf("もうすぐ始まる予約だけ止める: %v", *deleted)
 	}
 	events := srv.store.StorageEvents()
-	if len(events) != 2 || events[0].Kind != "skipped" || events[1].Kind != "canceled" {
+	if len(events) != 2 || events[0].Kind != store.StorageEventSkipped || events[1].Kind != store.StorageEventCanceled {
 		t.Fatalf("止めた予約を記録する: %+v", events)
 	}
 	if srv.reserveBlocked(ctx) == "" {
