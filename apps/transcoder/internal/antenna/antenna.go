@@ -42,8 +42,8 @@ const (
 // cnStale より古い C/N は出さない
 const cnStale = 5 * time.Second
 
-// dropWindow は直近の TEI を数える長さ（受信状況の窓と同じ 10 秒）
-const dropWindow = 10 * time.Second
+// dropWindow は直近の TEI を数える長さ。受信状況（media.Signal）の窓とそろえる
+const dropWindow = media.SignalWindow
 
 type dropSample struct {
 	at    time.Time

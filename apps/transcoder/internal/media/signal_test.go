@@ -43,8 +43,8 @@ func TestSignalMeterCountsContinuityErrors(t *testing.T) {
 	}
 
 	// 窓より古いぶんは数えない
-	now = now.Add(signalWindow * time.Second)
-	if s := m.Signal(); s.Packets != 0 || s.IdleSeconds != signalWindow {
+	now = now.Add(signalWindowSeconds * time.Second)
+	if s := m.Signal(); s.Packets != 0 || s.IdleSeconds != signalWindowSeconds {
 		t.Fatalf("古いぶんは消える: %+v", s)
 	}
 	// 合計は窓が過ぎても残る

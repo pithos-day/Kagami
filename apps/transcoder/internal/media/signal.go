@@ -9,22 +9,24 @@ import (
 )
 
 const (
-	// signalWindow 秒ぶんの受信状況をまとめて返す
-	signalWindow = 10
+	// signalWindowSeconds 秒ぶんの受信状況をまとめて返す（1 秒ごとのバケットの数）
+	signalWindowSeconds = 10
+	// SignalWindow はまとめて返す受信状況の長さ
+	SignalWindow = signalWindowSeconds * time.Second
 	// minPacketsToJudge はスクランブルの判定に要るパケット数（地デジで 1 秒弱）
 	minPacketsToJudge = 10000
 )
 
 // Signal は直近の受信状況。チューナーの受信が悪いと TS パケットが欠けるので、その割合で表す
 type Signal struct {
-	// 直近 signalWindow 秒に受け取ったパケット数と、欠け・エラーの数
+	// 直近 signalWindowSeconds 秒に受け取ったパケット数と、欠け・エラーの数
 	Packets int64 `json:"packets"`
 	Errors  int64 `json:"errors"`
 	// TEI はチューナーが誤りを直せなかったとして印（transport_error_indicator）を付けたパケットの数（Errors に含む）
 	TEI int64 `json:"tei"`
 	// 最後にデータが届いてからの秒数（受信が止まったかどうか）
 	IdleSeconds float64 `json:"idleSeconds"`
-	// 直近 signalWindow 秒に受け取った、スクランブルが解除されていないパケットの数
+	// 直近 signalWindowSeconds 秒に受け取った、スクランブルが解除されていないパケットの数
 	Scrambled int64 `json:"scrambled"`
 }
 
@@ -57,7 +59,7 @@ type SignalMeter struct {
 	mu      sync.Mutex
 	cc      [mpegts.NullPID]int8 // PID ごとの直前の連続性カウンタ。-1 は未受信
 	rest    []byte               // 前回の読み込みで余ったパケットの途中
-	buckets [signalWindow]signalBucket
+	buckets [signalWindowSeconds]signalBucket
 	last    time.Time
 	total   SignalTotal
 }
@@ -157,7 +159,7 @@ func (m *SignalMeter) packetErrorLocked(p []byte) bool {
 }
 
 func (m *SignalMeter) bucketLocked(second int64) *signalBucket {
-	b := &m.buckets[second%signalWindow]
+	b := &m.buckets[second%signalWindowSeconds]
 	if b.second != second {
 		*b = signalBucket{second: second}
 	}
@@ -171,7 +173,7 @@ func (m *SignalMeter) Signal() Signal {
 	now := m.now()
 	var s Signal
 	for _, b := range m.buckets {
-		if now.Unix()-b.second < signalWindow {
+		if now.Unix()-b.second < signalWindowSeconds {
 			s.Packets += b.packets
 			s.Errors += b.errors
 			s.TEI += b.tei
