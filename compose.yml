@@ -5,3 +5,4 @@ include:
   - apps/web/compose.yml
   - apps/transcoder/compose.yml
   - apps/server/compose.yml
+  - apps/tuner-signal/compose.yml

@@ -1,0 +1,30 @@
+# チューナーの C/N を読んで transcoder に渡す（任意）。.env の COMPOSE_PROFILES に tuner-signal を足すと起動する。
+# いまは MB8AC031-Driver のフォーク（pithos-day/MB8AC031-Driver）で動く GV-M2TV だけに対応する
+services:
+  tuner-signal:
+    build: .
+    image: kagami-tuner-signal:local
+    container_name: kagami-tuner-signal
+    profiles: [tuner-signal]
+    environment:
+      TZ: Asia/Tokyo
+      TUNER_SIGNAL_LISTEN: :8084
+      # Mirakurun のチューナーの名前（/api/tuners の name）=種類:引数 をカンマで区切る。例: GV-M2TV=mb8:m2tv
+      TUNER_SIGNAL_TUNERS: ${TUNER_SIGNAL_TUNERS:-}
+    # USB のチューナーを読む（抜き差ししても使えるように /dev/bus/usb ごとつなぐ）
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8084/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "1"
+        max-size: 10m
