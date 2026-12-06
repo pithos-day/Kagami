@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
@@ -28,6 +29,26 @@ type env struct {
 	// チューナーが受信しているチャンネル（GET /api/play/tuners の channels）
 	tunerChannels string
 	lastBody      string
+	// server が出したログ
+	logs lockedBuffer
+}
+
+// lockedBuffer はハンドラーの goroutine とテストから同時に触れるログの書き先
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func newEnv(t *testing.T) *env {
@@ -71,7 +92,7 @@ func newEnv(t *testing.T) *env {
 	e.store = s
 	epgURL, _ := url.Parse(epg.URL)
 	trURL, _ := url.Parse(transcoder.URL)
-	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.DiscardHandler)}, s))
+	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.NewTextHandler(&e.logs, nil))}, s))
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -211,6 +232,15 @@ func TestReserveOwnerAndViewer(t *testing.T) {
 	e.tunerChannels = `[]`
 	if _, body := e.do(member, "GET", "/api/kagami/tuner", ""); !strings.Contains(body, `"viewers":[]`) {
 		t.Fatalf("チューナーが動いていなければ視聴者は出さない: %s", body)
+	}
+
+	// チューナーの状態を読めなければ視聴者は出さず、Config の Logger に理由を残す
+	e.tunerChannels = `x`
+	if _, body := e.do(member, "GET", "/api/kagami/tuner", ""); !strings.Contains(body, `"viewers":[]`) {
+		t.Fatalf("チューナーの状態が分からなければ視聴者は出さない: %s", body)
+	}
+	if !strings.Contains(e.logs.String(), "チューナーの状態を取得できません") {
+		t.Fatalf("Config の Logger に出す: %s", e.logs.String())
 	}
 }
 

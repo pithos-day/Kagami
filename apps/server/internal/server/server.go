@@ -616,7 +616,7 @@ func (srv *Server) tuner(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := srv.getJSON(r.Context(), srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil {
 		// Mirakurun に聞けないときは、受信していると確かめられないので視聴者は出さない（録画中は出す）
-		slog.Warn("チューナーの状態を取得できません", "err", err)
+		srv.cfg.Logger.Warn("チューナーの状態を取得できません", "err", err)
 	}
 	for _, s := range sessions {
 		if slices.Contains(tuners.Channels, s.Source.ChannelID) {
