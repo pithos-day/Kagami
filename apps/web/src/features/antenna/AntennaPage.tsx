@@ -107,7 +107,7 @@ export const AntennaPage = () => {
 
   return (
     <SettingsPage title={t('antenna.title')} description={t('antenna.description')}>
-      <SettingsPanel title={t('antenna.channels')} description={t('antenna.channels.description')}>
+      <SettingsPanel title={t('antenna.channels')}>
         {selected !== undefined && (
           <Detail
             name={channelName(selected)}
