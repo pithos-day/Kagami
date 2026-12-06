@@ -249,6 +249,12 @@ export const PlayerControls = ({
   const goFullscreen = () => {
     if (fullscreenTarget.current) toggleFullscreen(fullscreenTarget.current);
   };
+  // 実況コメントを流すか切り替える。流せないときは何もしない（ボタンでは押したときに理由を出す）
+  const toggleComments = () => {
+    if (comments && !comments.disabledReason) comments.onChange(!comments.value);
+  };
+  const commentsOn = comments?.value === true && !comments.disabledReason;
+  const commentsActionLabel = comments?.value ? t('comments.hide') : t('comments.show');
 
   const seekBy = (seconds: number) => {
     if (timeline.kind === 'recorded') {
@@ -286,12 +292,7 @@ export const PlayerControls = ({
       ['f', goFullscreen],
       ['s', takeScreenshot],
       ['c', () => captions?.onChange(!captions.value)],
-      [
-        'd',
-        () => {
-          if (comments && !comments.disabledReason) comments.onChange(!comments.value);
-        },
-      ],
+      ['d', toggleComments],
       ['ArrowLeft', () => seekBy(-10)],
       ['ArrowRight', () => seekBy(10)],
     ];
@@ -411,24 +412,19 @@ export const PlayerControls = ({
           )}
           {comments && (
             <IconButton
-              label={
-                comments.disabledReason ??
-                (comments.value ? t('comments.hide') : t('comments.show'))
-              }
+              label={comments.disabledReason ?? commentsActionLabel}
               title={
                 comments.disabledReason ??
-                [comments.value ? t('comments.hide') : t('comments.show'), comments.label]
-                  .filter(Boolean)
-                  .join('\n')
+                [commentsActionLabel, comments.label].filter(Boolean).join('\n')
               }
               pressed={comments.disabledReason ? undefined : comments.value}
               disabled={comments.disabledReason !== undefined}
               onClick={() => {
                 if (comments.disabledReason) flash(comments.disabledReason);
-                else comments.onChange(!comments.value);
+                else toggleComments();
               }}
             >
-              {comments.value && !comments.disabledReason ? (
+              {commentsOn ? (
                 <MessageSquareText className="size-5" />
               ) : (
                 <MessageSquareOff className="size-5" />
