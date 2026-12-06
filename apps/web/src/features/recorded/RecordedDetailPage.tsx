@@ -20,6 +20,7 @@ import { t } from '../../i18n/index.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
+import { archiveGaveUp } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import type { TrashedState } from './TrashedNotice.tsx';
 
@@ -54,6 +55,14 @@ export const RecordedDetailPage = () => {
     item.videoFiles?.find((file) => file.id === archive?.encodedVideoFileId) ??
     item.videoFiles?.find((file) => file.type === 'encoded') ??
     item.videoFiles?.find((file) => file.type === 'ts');
+  // 保存用のエンコードが終わった元の TS を消す日時（保護していれば消さない）
+  const tsDeleteAt =
+    archive?.state === 'done' &&
+    archive.doneAt !== undefined &&
+    meta.data?.archiveTsRetentionMs !== undefined &&
+    !item.isProtected
+      ? archive.doneAt + meta.data.archiveTsRetentionMs
+      : undefined;
 
   return (
     <article className="page recorded-detail">
@@ -72,7 +81,7 @@ export const RecordedDetailPage = () => {
           {item.isEncoding && <span className="badge">エンコード中</span>}
           {item.isProtected && <span className="badge">保護</span>}
           {archive?.state === 'encoding' && <span className="badge">保存用にエンコード中</span>}
-          {archive?.state === 'failed' && (archive.permanent || archive.attempts >= 3) && (
+          {archive && archiveGaveUp(archive) && (
             <span className="badge badge-danger" title={archive.error}>
               保存用のエンコードに失敗
             </span>
@@ -141,16 +150,9 @@ export const RecordedDetailPage = () => {
                   {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
                     <>　{archiveExtras(archive)}</>
                   )}
-                  {archive?.state === 'done' &&
-                    file.id === archive.tsVideoFileId &&
-                    archive.doneAt !== undefined &&
-                    meta.data?.archiveTsRetentionMs !== undefined &&
-                    !item.isProtected && (
-                      <>
-                        　{formatDateTimeShort(archive.doneAt + meta.data.archiveTsRetentionMs)}{' '}
-                        ごろ削除
-                      </>
-                    )}
+                  {tsDeleteAt !== undefined && file.id === archive?.tsVideoFileId && (
+                    <>　{formatDateTimeShort(tsDeleteAt)} ごろ削除</>
+                  )}
                 </p>
               </div>
               <div className="list-actions">
