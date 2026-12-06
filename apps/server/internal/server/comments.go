@@ -56,12 +56,14 @@ type savedComments struct {
 	Comments   []savedComment `json:"comments"`
 }
 
-func (srv *Server) commentsPath(id int64, pending bool) string {
-	name := strconv.FormatInt(id, 10)
-	if pending {
-		name += ".pending"
-	}
-	return filepath.Join(srv.cfg.CommentsDir, name+".json")
+// savedCommentsPath は録画が終わってから保存したコメントのファイル（<録画 ID>.json）
+func (srv *Server) savedCommentsPath(id int64) string {
+	return filepath.Join(srv.cfg.CommentsDir, strconv.FormatInt(id, 10)+".json")
+}
+
+// pendingCommentsPath は録画中に決めた実況チャンネルのファイル（<録画 ID>.pending.json）
+func (srv *Server) pendingCommentsPath(id int64) string {
+	return filepath.Join(srv.cfg.CommentsDir, strconv.FormatInt(id, 10)+".pending.json")
 }
 
 func readJSONFile(name string, v any) error {
@@ -166,7 +168,7 @@ func (srv *Server) stepComments(ctx context.Context, now time.Time) error {
 func (srv *Server) matchRecordings(ctx context.Context, recs []recordingProgram, now time.Time) error {
 	var todo []recordingProgram
 	for _, r := range recs {
-		if !exists(srv.commentsPath(r.ID, true)) && !exists(srv.commentsPath(r.ID, false)) {
+		if !exists(srv.pendingCommentsPath(r.ID)) && !exists(srv.savedCommentsPath(r.ID)) {
 			todo = append(todo, r)
 		}
 	}
@@ -195,7 +197,7 @@ func (srv *Server) matchRecordings(ctx context.Context, recs []recordingProgram,
 			continue
 		}
 		p := pendingComments{RecordedID: r.ID, JikkyoID: c.ID, JikkyoName: c.Name, StartAt: r.StartAt, EndAt: r.EndAt, MatchedAt: now}
-		if err := writeJSONFile(srv.commentsPath(r.ID, true), p); err != nil {
+		if err := writeJSONFile(srv.pendingCommentsPath(r.ID), p); err != nil {
 			return err
 		}
 		srv.cfg.Logger.Info("録画の実況チャンネルを決めました", "recordedId", r.ID, "name", r.Name, "jikkyo", c.ID)
@@ -235,7 +237,7 @@ func (srv *Server) saveComments(ctx context.Context, p pendingComments) error {
 	}
 	// スレッドの一覧は新しい順なので、時刻順に並べ直す（再生では時刻順で探す）
 	slices.SortStableFunc(out.Comments, func(a, b savedComment) int { return cmp.Compare(a.At, b.At) })
-	if err := writeJSONFile(srv.commentsPath(p.RecordedID, false), out); err != nil {
+	if err := writeJSONFile(srv.savedCommentsPath(p.RecordedID), out); err != nil {
 		return err
 	}
 	srv.cfg.Logger.Info("録画のコメントを保存しました", "recordedId", p.RecordedID, "jikkyo", p.JikkyoID, "comments", len(out.Comments))
@@ -328,12 +330,12 @@ func (srv *Server) recordedComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var saved savedComments
-	if err := readJSONFile(srv.commentsPath(id, false), &saved); err == nil {
+	if err := readJSONFile(srv.savedCommentsPath(id), &saved); err == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "jikkyoName": saved.JikkyoName, "comments": saved.Comments})
 		return
 	}
 	var p pendingComments
-	if err := readJSONFile(srv.commentsPath(id, true), &p); err == nil {
+	if err := readJSONFile(srv.pendingCommentsPath(id), &p); err == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "pending", "jikkyoName": p.JikkyoName})
 		return
 	}

@@ -123,8 +123,8 @@ func (srv *Server) forgetRecorded(id int64) {
 	if srv.cfg.CommentsDir == "" {
 		return
 	}
-	for _, pending := range []bool{false, true} {
-		if err := os.Remove(srv.commentsPath(id, pending)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	for _, path := range []string{srv.savedCommentsPath(id), srv.pendingCommentsPath(id)} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			srv.cfg.Logger.Warn("録画のコメントを消せません", "recordedId", id, "err", err)
 		}
 	}
