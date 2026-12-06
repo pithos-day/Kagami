@@ -4,6 +4,7 @@ import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgst
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
+import { commentsControl } from '../jikkyo/commentsControl.ts';
 import { LiveComments } from '../jikkyo/LiveComments.tsx';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
@@ -155,12 +156,7 @@ export const LivePage = () => {
                     }}
                     fullscreenTarget={playerRef}
                     captions={{ value: captions, onChange: setCaptions }}
-                    comments={{
-                      value: comments,
-                      onChange: setComments,
-                      label: jikkyo.available ? jikkyo.label : undefined,
-                      disabledReason: jikkyo.available ? undefined : jikkyo.reason,
-                    }}
+                    comments={commentsControl(comments, setComments, jikkyo)}
                     audio={{
                       value: audio,
                       onChange: (next) => {

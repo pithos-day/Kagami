@@ -3,6 +3,7 @@ import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
 import { useCommentAppearance } from '../jikkyo/commentStyle.ts';
+import { commentsControl } from '../jikkyo/commentsControl.ts';
 import { commentHeatmap } from '../jikkyo/heatmap.ts';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
@@ -26,12 +27,7 @@ const useComments = (recorded: Recorded, durationSec: number | undefined) => {
   const saved = useRecordedComments(recorded.id);
   const [enabled, setEnabled] = useCommentsSetting();
   const { heatmap: showHeatmap } = useCommentAppearance();
-  const controls = {
-    value: enabled,
-    onChange: setEnabled,
-    label: saved.available ? saved.label : undefined,
-    disabledReason: saved.available ? undefined : saved.reason,
-  };
+  const controls = commentsControl(enabled, setEnabled, saved);
   /** position: 録画の先頭からの再生位置（秒）、duration: 録画ファイルの長さ（秒） */
   const layer = (
     video: HTMLVideoElement,
