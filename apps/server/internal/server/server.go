@@ -43,6 +43,8 @@ type Config struct {
 	JikkyoURL *url.URL
 	// AvatarDir はアップロードされたアイコンの置き場所
 	AvatarDir string
+	// HistoryDir は視聴履歴のサムネイルの置き場所
+	HistoryDir string
 	// CommentsDir は録画の実況コメントの置き場所（空なら保存しない）
 	CommentsDir string
 	// AppName・AppIcon は画面に出すアプリ名とアイコンの画像（空なら Kagami のまま）
@@ -134,6 +136,15 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireUser(http.HandlerFunc(srv.putProgress)))
 	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
 	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
+
+	mux.Handle("GET /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.history)))
+	mux.Handle("POST /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.recordHistory)))
+	mux.Handle("DELETE /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.deleteHistory)))
+	mux.Handle("DELETE /api/kagami/history/{id}", srv.requireUser(http.HandlerFunc(srv.deleteHistory)))
+	mux.Handle("GET /api/kagami/history/{id}/thumbnail", srv.requireUser(http.HandlerFunc(srv.historyThumbnail)))
+	mux.Handle("PUT /api/kagami/history/{id}/thumbnail", srv.requireUser(http.HandlerFunc(srv.putHistoryThumbnail)))
+	mux.Handle("GET /api/kagami/history-settings", srv.requireUser(http.HandlerFunc(srv.historySettings)))
+	mux.Handle("PUT /api/kagami/history-settings", srv.requireAdmin(http.HandlerFunc(srv.updateHistorySettings)))
 
 	mux.Handle("GET /api/kagami/folders", srv.requireUser(http.HandlerFunc(srv.folders)))
 	mux.Handle("POST /api/kagami/folders", srv.requireAdmin(http.HandlerFunc(srv.createFolder)))
@@ -599,9 +610,16 @@ func (srv *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (srv *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
-	if err := srv.store.DeleteUser(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := srv.store.DeleteUser(id); err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	// 視聴履歴はその人だけのものなので、サムネイルも消す
+	if srv.cfg.HistoryDir != "" {
+		if err := os.RemoveAll(srv.historyUserDir(id)); err != nil {
+			srv.cfg.Logger.Warn("視聴履歴のサムネイルを消せません", "err", err)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

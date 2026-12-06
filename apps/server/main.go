@@ -102,6 +102,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		TranscoderURL:      transcoder,
 		JikkyoURL:          jikkyo,
 		AvatarDir:          filepath.Join(dataDir, "avatars"),
+		HistoryDir:         filepath.Join(dataDir, "history"),
 		CommentsDir:        filepath.Join(dataDir, "comments"),
 		AppName:            env("APP_NAME", ""),
 		AppIcon:            appIcon,
@@ -130,6 +131,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepRecordedOwners(ctx, cfg, s)
 	go server.KeepArchive(ctx, cfg, s)
 	go server.KeepTrash(ctx, cfg, s)
+	go server.KeepHistory(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()

@@ -95,6 +95,10 @@ type data struct {
 	RecordedFolders map[string]string `json:"recordedFolders,omitempty"`
 	// ルール ID → そのルールの録画を入れるフォルダの指定
 	RuleFolders map[string]RuleFolder `json:"ruleFolders,omitempty"`
+	// ユーザーの ID → 視聴履歴（新しい順）
+	History map[string][]HistoryEntry `json:"history,omitempty"`
+	// 視聴履歴を残す日数（0 は無制限、未設定なら DefaultHistoryRetentionDays）
+	HistoryRetentionDays *int `json:"historyRetentionDays,omitempty"`
 }
 
 var (
@@ -158,6 +162,9 @@ func Open(path string) (*Store, error) {
 	}
 	if s.d.RuleFolders == nil {
 		s.d.RuleFolders = map[string]RuleFolder{}
+	}
+	if s.d.History == nil {
+		s.d.History = map[string][]HistoryEntry{}
 	}
 	return s, nil
 }
@@ -394,8 +401,9 @@ func (s *Store) DeleteUser(id string) error {
 	}
 	s.d.Users = slices.DeleteFunc(s.d.Users, func(x User) bool { return x.ID == id })
 	s.deleteSessionsLocked(id)
-	// 視聴位置とお気に入りはその人だけのものなので消す（予約した人の記録は「削除されたユーザー」として残す）
+	// 視聴位置・視聴履歴とお気に入りはその人だけのものなので消す（予約した人の記録は「削除されたユーザー」として残す）
 	delete(s.d.Progress, id)
+	delete(s.d.History, id)
 	for rec, users := range s.d.Favorites {
 		s.setFavoriteUsersLocked(rec, slices.DeleteFunc(users, func(u string) bool { return u == id }))
 	}
