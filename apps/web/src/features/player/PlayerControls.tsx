@@ -23,6 +23,7 @@ import {
   useState,
 } from 'react';
 import { t } from '../../i18n/index.ts';
+import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { formatTime } from '../../lib/time.ts';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
@@ -107,6 +108,8 @@ export const PlayerControls = ({
   const { video, hls } = media;
   // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
   const sound = media.sound ?? video;
+  // 前に合わせた音量にする。画質や音声を変えると要素が作り直されるので、そのたびに付け直す
+  useEffect(() => applyPlayerVolume(sound), [sound]);
   const playback = usePlayback(video, sound);
   const fragments = useFragments(hls);
   const [visible, setVisible] = useState(true);
@@ -189,9 +192,11 @@ export const PlayerControls = ({
     if (video.paused) void video.play().catch(() => {});
     else video.pause();
   };
+  // 音量は操作したときだけ覚える（副音声の切り替えなどでプログラムから消した音は覚えない）
   const toggleMute = () => {
     sound.muted = !sound.muted;
     if (!sound.muted && sound.volume === 0) sound.volume = 0.5;
+    savePlayerVolume({ volume: sound.volume, muted: sound.muted });
   };
   const goFullscreen = () => {
     if (fullscreenTarget.current) toggleFullscreen(fullscreenTarget.current);
@@ -776,6 +781,7 @@ const Volume = ({
         onChange={(e) => {
           sound.volume = Number(e.target.value);
           sound.muted = sound.volume === 0;
+          savePlayerVolume({ volume: sound.volume, muted: sound.muted });
         }}
       />
     </div>
