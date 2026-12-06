@@ -66,6 +66,22 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+func TestSetPasswordByName(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.Setup("pithos", "password1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPasswordByName("PITHOS", "password2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate("pithos", "password2"); err != nil {
+		t.Fatalf("名前で探したユーザーのパスワードが変わる: %v", err)
+	}
+	if err := s.SetPasswordByName("nobody", "password2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("いない名前: %v", err)
+	}
+}
+
 func TestLastAdmin(t *testing.T) {
 	s, _ := open(t)
 	admin, _ := s.Setup("pithos", "password1")

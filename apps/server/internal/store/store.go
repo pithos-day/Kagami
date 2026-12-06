@@ -292,13 +292,17 @@ func (s *Store) deleteSessionsLocked(userID string) {
 
 // SetPasswordByName はコマンドラインからのパスワードの再設定に使う
 func (s *Store) SetPasswordByName(name, password string) error {
+	// u は s.d.Users の要素を指すので、ロックを外す前に ID をコピーする（外したあとに Users が書き換わりうる）
 	s.mu.Lock()
-	u := s.findByNameLocked(name)
+	var id string
+	if u := s.findByNameLocked(name); u != nil {
+		id = u.ID
+	}
 	s.mu.Unlock()
-	if u == nil {
+	if id == "" {
 		return ErrNotFound
 	}
-	return s.SetPassword(u.ID, password)
+	return s.SetPassword(id, password)
 }
 
 func (s *Store) adminCountLocked() int {
