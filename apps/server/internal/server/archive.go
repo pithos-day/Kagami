@@ -118,8 +118,7 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 		}
 	}
 	// transcoder にジョブがないのにエンコード中の記録があれば、transcoder が途中で止まった（再起動など）
-	for key, a := range srv.store.Archives() {
-		id, _ := strconv.ParseInt(key, 10, 64)
+	for id, a := range srv.store.Archives() {
 		if _, ok := running[id]; ok || a.State != store.ArchiveEncoding {
 			continue
 		}
@@ -160,7 +159,7 @@ func (srv *Server) startFollowArchives(ctx context.Context, running map[int64]ar
 		if _, busy := running[rec.ID]; !ok || busy {
 			continue
 		}
-		if a, seen := archives[strconv.FormatInt(rec.ID, 10)]; seen && !retryable(a) {
+		if a, seen := archives[rec.ID]; seen && !retryable(a) {
 			continue
 		}
 		if err := srv.requestArchive(ctx, rec, ts, true); err != nil {
@@ -317,7 +316,7 @@ func (srv *Server) startArchive(ctx context.Context) error {
 		if !ok || rec.IsRecording || rec.IsEncoding || srv.store.IsTrashed(rec.ID) {
 			continue
 		}
-		if a, seen := archives[strconv.FormatInt(rec.ID, 10)]; seen && !retryable(a) {
+		if a, seen := archives[rec.ID]; seen && !retryable(a) {
 			continue
 		}
 		// 前に途中で止まったときに登録された mp4 が残っていれば消してからやり直す（TS が残っているので録画は消えない）
@@ -346,11 +345,10 @@ func mp4Name(tsName string) string {
 // 保護した録画、録画中のもの、mp4 が EPGStation から消えているものは消さない
 func (srv *Server) deleteArchivedTS(ctx context.Context) error {
 	now := time.Now()
-	for key, a := range srv.store.Archives() {
+	for id, a := range srv.store.Archives() {
 		if a.State != store.ArchiveDone || a.TSDeletedAt != 0 || now.Sub(time.UnixMilli(a.DoneAt)) < srv.cfg.ArchiveTSRetention {
 			continue
 		}
-		id, _ := strconv.ParseInt(key, 10, 64)
 		rec, err := srv.archiveRecordedByID(ctx, id)
 		if errors.Is(err, errRecordedNotFound) {
 			continue // 録画ごと消えた（記録は cleanupRecorded が片付ける）

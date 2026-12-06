@@ -1,6 +1,6 @@
 package store
 
-import "maps"
+import "strconv"
 
 // ArchiveState は保存用の mp4 へのエンコードの状態
 type ArchiveState string
@@ -50,8 +50,14 @@ func (s *Store) SetArchive(recordedID int64, a Archive) error {
 }
 
 // Archives はすべての録画のエンコードの記録（録画 ID → 記録）
-func (s *Store) Archives() map[string]Archive {
+func (s *Store) Archives() map[int64]Archive {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return maps.Clone(s.d.Archives)
+	out := make(map[int64]Archive, len(s.d.Archives))
+	for key, a := range s.d.Archives {
+		if id, err := strconv.ParseInt(key, 10, 64); err == nil {
+			out[id] = a
+		}
+	}
+	return out
 }
