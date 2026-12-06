@@ -105,16 +105,11 @@ func (srv *Server) matchOwners(recs []recordingProgram, reserves []reserveSlot) 
 // cleanupRecorded は EPGStation で消された録画の記録（予約した人・お気に入り・視聴位置・エンコードの記録）を消す
 func (srv *Server) cleanupRecorded(ctx context.Context) error {
 	for _, id := range srv.store.KnownRecorded() {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10)).String(), nil)
+		found, err := srv.recordedExists(ctx, id)
 		if err != nil {
 			return err
 		}
-		res, err := srv.client.Do(req)
-		if err != nil {
-			return err
-		}
-		res.Body.Close()
-		if res.StatusCode == http.StatusNotFound {
+		if !found {
 			srv.removeArchiveFiles(id)
 			if err := srv.store.ForgetRecorded(id); err != nil {
 				return err
@@ -122,6 +117,21 @@ func (srv *Server) cleanupRecorded(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// recordedExists は EPGStation に録画がまだあるか。404 のときだけ「ない」とし、
+// ほかの失敗の返事は「ある」として扱う（一時的な失敗で記録を片付けないため）
+func (srv *Server) recordedExists(ctx context.Context, id int64) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10)).String(), nil)
+	if err != nil {
+		return false, err
+	}
+	res, err := srv.client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	res.Body.Close()
+	return res.StatusCode != http.StatusNotFound, nil
 }
 
 // recordedMeta は録画ごとの予約した人・お気に入りの数と、自分のお気に入り・視聴位置

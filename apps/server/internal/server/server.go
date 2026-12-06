@@ -765,9 +765,23 @@ func (srv *Server) getJSON(ctx context.Context, u *url.URL, v any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return errors.New(res.Status)
+		return &httpStatusError{Code: res.StatusCode, Status: res.Status}
 	}
 	return json.NewDecoder(res.Body).Decode(v)
+}
+
+// httpStatusError は getJSON が 200 以外の返事を受け取ったときのエラー。メッセージは res.Status（"404 Not Found" など）
+type httpStatusError struct {
+	Code   int
+	Status string
+}
+
+func (e *httpStatusError) Error() string { return e.Status }
+
+// isNotFound は getJSON のエラーが 404 なら true
+func isNotFound(err error) bool {
+	var se *httpStatusError
+	return errors.As(err, &se) && se.Code == http.StatusNotFound
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

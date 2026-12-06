@@ -43,7 +43,7 @@ func (srv *Server) fetchTrashRecorded(ctx context.Context, id int64) (trashRecor
 	u.RawQuery = "isHalfWidth=true"
 	var rec trashRecordedInfo
 	err := srv.getJSON(ctx, u, &rec)
-	if err != nil && strings.HasPrefix(err.Error(), "404") {
+	if isNotFound(err) {
 		return rec, errRecordedNotFound
 	}
 	return rec, err

@@ -334,16 +334,11 @@ func (srv *Server) cleanupComments(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.cfg.EPGStationURL.JoinPath("/api/recorded", strconv.FormatInt(id, 10)).String(), nil)
+		found, err := srv.recordedExists(ctx, id)
 		if err != nil {
 			return err
 		}
-		res, err := srv.client.Do(req)
-		if err != nil {
-			return err
-		}
-		res.Body.Close()
-		if res.StatusCode == http.StatusNotFound {
+		if !found {
 			srv.forgetRecorded(id)
 		}
 	}

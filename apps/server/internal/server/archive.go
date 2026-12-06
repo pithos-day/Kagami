@@ -392,7 +392,7 @@ func (srv *Server) archiveRecordedByID(ctx context.Context, id int64) (archiveRe
 	u.RawQuery = "isHalfWidth=true"
 	var rec archiveRecorded
 	err := srv.getJSON(ctx, u, &rec)
-	if err != nil && strings.HasPrefix(err.Error(), "404") {
+	if isNotFound(err) {
 		return rec, errRecordedNotFound
 	}
 	return rec, err
