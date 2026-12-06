@@ -138,74 +138,19 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	}
 
 	// Mirakurun（ライブ）か EPGStation（録画）→ tsreadex → ffmpeg とつなぐ
-	var body io.ReadCloser
-	// base は録画から巻き戻し用のセグメントを作るときの、変換の先頭の放送時刻
-	var base time.Time
-	switch {
-	case p.feed != nil:
-		b, at, err := rt.openFeed(ctx, *p.feed)
-		if err != nil {
-			return err
-		}
-		body, base = b, at
-	default:
-		switch src.Kind {
-		case Live:
-			b, err := rt.openLive(ctx, src.ChannelID)
-			if err != nil {
-				return err
-			}
-			body = b
-			if rt.RawTS != nil {
-				w := rt.RawTS.Tee(src.ChannelID)
-				defer w.Close()
-				body = teeReadCloser{Reader: io.TeeReader(b, w), Closer: b}
-			}
-		case Recorded:
-			b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
-			if err != nil {
-				return err
-			}
-			body = b
-			p.mu.Lock()
-			p.start = start
-			p.mu.Unlock()
-		}
+	body, base, closeTee, err := rt.openInput(ctx, p, src)
+	if err != nil {
+		return err
 	}
+	defer closeTee()
 	defer body.Close()
 
-	var stdin io.Reader
-	var filter *exec.Cmd
-	filterStderr := &tailBuffer{max: 2048}
-	{
-		r, w, err := os.Pipe()
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		filter = exec.CommandContext(ctx, rt.TSReadEx, TSReadExArgs...)
-		filter.Stdin = body
-		if p.signal != nil {
-			filter.Stdin = p.signal.Reader(body)
-		}
-		filter.Stdout = w
-		filter.Stderr = filterStderr
-		filter.WaitDelay = 5 * time.Second
-		err = filter.Start()
-		// 書き込み側は tsreadex だけが持つ。親が持ったままだと、tsreadex が止まっても ffmpeg に EOF が届かない
-		w.Close()
-		if err != nil {
-			return fmt.Errorf("tsreadex を起動できません: %w", err)
-		}
-		defer func() {
-			// ffmpeg が先に終わったときは、Mirakurun の接続を閉じて tsreadex の入力を止める
-			body.Close()
-			if err := filter.Wait(); err != nil && ctx.Err() == nil {
-				rt.Logger.Debug("tsreadex が終了しました", "err", err, "stderr", filterStderr.String())
-			}
-		}()
-		stdin = r
+	filter, stdin, filterStderr, err := rt.startFilter(ctx, p, body)
+	if err != nil {
+		return err
 	}
+	defer stdin.Close()
+	defer rt.waitFilter(ctx, filter, body, filterStderr)
 
 	stderr := &tailBuffer{max: 4096}
 	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q)...)
@@ -213,15 +158,11 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Start()
+	err = cmd.Start()
 	// 読み込み側は ffmpeg だけが持つ。ffmpeg が止まれば tsreadex の書き込みが失敗して終わる
-	if f, ok := stdin.(*os.File); ok {
-		f.Close()
-	}
+	stdin.Close()
 	if err != nil {
-		if filter != nil {
-			_ = filter.Process.Kill()
-		}
+		_ = filter.Process.Kill()
 		return fmt.Errorf("ffmpeg を起動できません: %w", err)
 	}
 
@@ -250,6 +191,73 @@ func (rt Runtime) run(ctx context.Context, p *Pipeline, src Source, q Quality) e
 		return ErrLiveInterrupted
 	}
 	return nil // 録画を最後まで変換した
+}
+
+// openInput は変換の入力を開く。録画中のファイルを追いかける feed、Mirakurun のライブ、EPGStation の録画のどれか。
+// base は feed のときの変換の先頭の放送時刻。closeTee は生の TS を残す書き込みを閉じる（残さないときは何もしない）
+func (rt Runtime) openInput(ctx context.Context, p *Pipeline, src Source) (body io.ReadCloser, base time.Time, closeTee func(), err error) {
+	closeTee = func() {}
+	if p.feed != nil {
+		body, base, err = rt.openFeed(ctx, *p.feed)
+		return body, base, closeTee, err
+	}
+	switch src.Kind {
+	case Live:
+		b, err := rt.openLive(ctx, src.ChannelID)
+		if err != nil {
+			return nil, time.Time{}, closeTee, err
+		}
+		body = b
+		if rt.RawTS != nil {
+			w := rt.RawTS.Tee(src.ChannelID)
+			closeTee = func() { w.Close() }
+			body = teeReadCloser{Reader: io.TeeReader(b, w), Closer: b}
+		}
+	case Recorded:
+		b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
+		if err != nil {
+			return nil, time.Time{}, closeTee, err
+		}
+		body = b
+		p.mu.Lock()
+		p.start = start
+		p.mu.Unlock()
+	}
+	return body, base, closeTee, nil
+}
+
+// startFilter は body を tsreadex に通し始め、その出力を読むパイプを返す。
+// 返したパイプは呼び出し側が閉じ、tsreadex は waitFilter で待つ
+func (rt Runtime) startFilter(ctx context.Context, p *Pipeline, body io.Reader) (*exec.Cmd, *os.File, *tailBuffer, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	filterStderr := &tailBuffer{max: 2048}
+	filter := exec.CommandContext(ctx, rt.TSReadEx, TSReadExArgs...)
+	filter.Stdin = body
+	if p.signal != nil {
+		filter.Stdin = p.signal.Reader(body)
+	}
+	filter.Stdout = w
+	filter.Stderr = filterStderr
+	filter.WaitDelay = 5 * time.Second
+	err = filter.Start()
+	// 書き込み側は tsreadex だけが持つ。親が持ったままだと、tsreadex が止まっても ffmpeg に EOF が届かない
+	w.Close()
+	if err != nil {
+		r.Close()
+		return nil, nil, nil, fmt.Errorf("tsreadex を起動できません: %w", err)
+	}
+	return filter, r, filterStderr, nil
+}
+
+// waitFilter は tsreadex の終了を待つ。ffmpeg が先に終わったときは、Mirakurun の接続を閉じて tsreadex の入力を止める
+func (rt Runtime) waitFilter(ctx context.Context, filter *exec.Cmd, body io.Closer, filterStderr *tailBuffer) {
+	body.Close()
+	if err := filter.Wait(); err != nil && ctx.Err() == nil {
+		rt.Logger.Debug("tsreadex が終了しました", "err", err, "stderr", filterStderr.String())
+	}
 }
 
 // openFeed は録画中のファイルを、巻き戻し用のセグメントがまだない時刻から追いかけて読み、その位置の放送時刻を返す。
