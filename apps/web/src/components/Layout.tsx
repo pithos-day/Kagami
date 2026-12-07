@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
 import { startPreferenceSync, usePreferenceSyncError } from '../lib/preferenceSync.ts';
 import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
+import { useScrollRestoration } from '../lib/useScrollRestoration.ts';
 import { AppFooter } from './AppFooter.tsx';
 import { BrandIcon } from './BrandIcon.tsx';
 import { UserMenu } from './UserMenu.tsx';
@@ -32,6 +33,8 @@ const AppShell = () => {
   // 番組表は中身の高さが画面に合わせて決まっていて、隠すと上に空きができるので隠さない。
   // 視聴画面はヘッダーを中身と一緒に流し、プレイヤーだけを固定する（CSS で切り替える）
   const headerHidden = useHideOnScroll(mainRef) && footer && !watching;
+  // 戻る・進むで一覧に戻ったとき、見ていた位置から続けられるようにする
+  useScrollRestoration(mainRef);
 
   return (
     <div className="app" data-watching={watching || undefined}>

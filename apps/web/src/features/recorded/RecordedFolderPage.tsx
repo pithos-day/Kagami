@@ -1,11 +1,12 @@
 import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { RECORDED_PAGE_SIZE, useRecordedByIds } from '../../api/epgstation/queries.ts';
 import { useDeleteFolder, useFolders, useRenameFolder } from '../../api/kagami/folders.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { t } from '../../i18n/index.ts';
 import { folderPageIds } from '../../lib/folders.ts';
+import { pageFromParams, withPage } from '../../lib/pageParam.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { FolderNameDialog } from './FolderNameDialog.tsx';
 import { Pager } from './Pager.tsx';
@@ -19,7 +20,9 @@ export const RecordedFolderPage = () => {
   const isAdmin = useIsAdmin();
   const rename = useRenameFolder();
   const remove = useDeleteFolder();
-  const [page, setPage] = useState(0);
+  // ページは URL に持たせ、詳細から戻ったときに同じページを開く
+  const [searchParams, setSearchParams] = useSearchParams();
+  const page = pageFromParams(searchParams);
   const [dialog, setDialog] = useState<'rename' | 'delete'>();
 
   const folder = folders.data?.folders.find((f) => f.id === folderId);
@@ -107,7 +110,11 @@ export const RecordedFolderPage = () => {
               </li>
             ))}
           </ul>
-          <Pager page={page} pageCount={pageCount} onChange={setPage} />
+          <Pager
+            page={page}
+            pageCount={pageCount}
+            onChange={(next) => setSearchParams((prev) => withPage(prev, next))}
+          />
         </>
       )}
     </section>

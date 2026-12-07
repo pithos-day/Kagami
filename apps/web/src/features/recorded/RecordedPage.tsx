@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { RECORDED_PAGE_SIZE, useRecordedList } from '../../api/epgstation/queries.ts';
 import { t } from '../../i18n/index.ts';
+import { pageFromParams, withPage } from '../../lib/pageParam.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import { FolderGrid } from './FolderGrid.tsx';
 import { Pager } from './Pager.tsx';
@@ -10,9 +12,36 @@ import { StorageLimitPanel, StorageSummary } from './StorageStatus.tsx';
 import { TrashedNotice } from './TrashedNotice.tsx';
 
 export const RecordedPage = () => {
-  const [input, setInput] = useState('');
-  const keyword = useDebounced(input.trim());
-  const [page, setPage] = useState(0);
+  // 検索語（?q=）とページ（?page=）は URL に持たせ、詳細から戻ったときに同じ一覧を開く
+  const [searchParams, setSearchParams] = useSearchParams();
+  const keyword = searchParams.get('q') ?? '';
+  const page = pageFromParams(searchParams);
+  const [input, setInput] = useState(keyword);
+  const typed = useDebounced(input.trim());
+
+  // 打ち終えた検索語を URL に書く。打つたびに履歴が増えないよう置き換え、1 ページ目に戻す
+  const keywordRef = useRef(keyword);
+  keywordRef.current = keyword;
+  useEffect(() => {
+    if (typed === keywordRef.current) return;
+    setSearchParams(
+      (prev) => {
+        const next = withPage(prev, 0);
+        if (typed === '') next.delete('q');
+        else next.set('q', typed);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [typed, setSearchParams]);
+
+  // ナビゲーションの「録画」を押したときなど、URL の検索語が外から変わったら入力欄も合わせる
+  const [shownKeyword, setShownKeyword] = useState(keyword);
+  if (keyword !== shownKeyword) {
+    setShownKeyword(keyword);
+    if (keyword !== input.trim()) setInput(keyword);
+  }
+
   const recorded = useRecordedList({ keyword, page });
   const pageCount = recorded.data ? Math.ceil(recorded.data.total / RECORDED_PAGE_SIZE) : 0;
 
@@ -32,7 +61,6 @@ export const RecordedPage = () => {
         placeholder={t('recorded.search')}
         onChange={(e) => {
           setInput(e.target.value);
-          setPage(0);
         }}
       />
 
@@ -52,7 +80,11 @@ export const RecordedPage = () => {
         ))}
       </ul>
 
-      <Pager page={page} pageCount={pageCount} onChange={setPage} />
+      <Pager
+        page={page}
+        pageCount={pageCount}
+        onChange={(next) => setSearchParams((prev) => withPage(prev, next))}
+      />
     </section>
   );
 };
