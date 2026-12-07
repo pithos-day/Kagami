@@ -57,7 +57,7 @@ export const SettingsMenu = ({
   const back = () => setPanel('root');
 
   return (
-    <div className="absolute right-0 bottom-11 z-10 max-h-[calc(100cqh-4rem)] w-72 max-w-[calc(100cqw-1.5rem)] overflow-y-auto rounded-xl bg-black/90 py-2 text-sm shadow-lg">
+    <div className="absolute right-3 bottom-[calc(100%-1.5rem)] z-10 max-h-[calc(100cqh-4rem)] w-72 max-w-[calc(100cqw-1.5rem)] overflow-y-auto rounded-xl bg-black/90 py-2 text-sm shadow-lg">
       {panel === 'root' && (
         <>
           {clock && (

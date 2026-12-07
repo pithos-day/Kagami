@@ -505,7 +505,8 @@ export const PlayerControls = ({
             </IconButton>
           )}
           {(audio || quality || speed || wallClock) && (
-            <div className="relative">
+            // メニューは操作部の枠（右端）に合わせて出すので、ここでは位置の基準を作らない
+            <div>
               <IconButton
                 label={t('player.settings')}
                 pressed={menuOpen}
