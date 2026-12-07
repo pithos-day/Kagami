@@ -3,10 +3,11 @@ import {
   commentBadge,
   commentForce,
   commentOrigin,
+  commentRowHeight,
   commentsInRanges,
   DEFAULT_COMMENT_COLUMNS,
   displayUserId,
-  estimateCommentRowHeight,
+  estimateCommentLines,
   lastIndexAtOrBefore,
   parseCommentColumns,
   rawNicoId,
@@ -122,25 +123,34 @@ describe('parseCommentColumns', () => {
   });
 });
 
-describe('estimateCommentRowHeight', () => {
+describe('commentRowHeight', () => {
+  it('行の上下の余白（0.5rem）と 1 行ぶん（1.25rem）を足す。0 行でも 1 行ぶんの高さにする', () => {
+    expect(commentRowHeight(1, 15)).toBe(26.25);
+    expect(commentRowHeight(2, 15)).toBe(45);
+    expect(commentRowHeight(0, 16)).toBe(28);
+  });
+});
+
+describe('estimateCommentLines', () => {
+  // 1rem = 16px のとき、本文の文字は 14px
   it('幅に収まれば 1 行', () => {
-    expect(estimateCommentRowHeight('草', 200)).toBe(28);
-    expect(estimateCommentRowHeight('', 200)).toBe(28);
+    expect(estimateCommentLines('草', 200, 16)).toBe(1);
+    expect(estimateCommentLines('', 200, 16)).toBe(1);
   });
 
-  it('全角は 14px、半角はその半分くらいで数えて折り返す', () => {
+  it('全角は文字の大きさ、半角はその半分くらいで数えて折り返す', () => {
     // 全角 20 文字 = 280px → 140px の幅なら 2 行
-    expect(estimateCommentRowHeight('あ'.repeat(20), 140)).toBe(48);
+    expect(estimateCommentLines('あ'.repeat(20), 140, 16)).toBe(2);
     // 半角 20 文字 ≒ 154px → 140px の幅なら 2 行、160px なら 1 行
-    expect(estimateCommentRowHeight('w'.repeat(20), 140)).toBe(48);
-    expect(estimateCommentRowHeight('w'.repeat(20), 160)).toBe(28);
+    expect(estimateCommentLines('w'.repeat(20), 140, 16)).toBe(2);
+    expect(estimateCommentLines('w'.repeat(20), 160, 16)).toBe(1);
   });
 
   it('改行はそこで行を分ける', () => {
-    expect(estimateCommentRowHeight('a\nb\nc', 200)).toBe(68);
+    expect(estimateCommentLines('a\nb\nc', 200, 16)).toBe(3);
   });
 
   it('幅が分からなければ 1 行とみなす', () => {
-    expect(estimateCommentRowHeight('あ'.repeat(100), undefined)).toBe(28);
+    expect(estimateCommentLines('あ'.repeat(100), undefined, 16)).toBe(1);
   });
 });

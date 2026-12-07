@@ -1,4 +1,4 @@
-import { measureElement, useVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { cn } from 'cn';
 import { ArrowDown, ChevronDown, Ellipsis, MessageSquareText } from 'lucide-react';
 import {
@@ -28,16 +28,17 @@ import {
   type CommentColumns,
   commentBadge,
   commentForce,
+  commentRowHeight,
   commentsInRanges,
   displayUserId,
-  estimateCommentRowHeight,
+  estimateCommentLines,
   lastIndexAtOrBefore,
   rawNicoId,
 } from './commentList.ts';
 import { useCommentColumns, useCommentListOpen } from './commentListSettings.ts';
 import { type NicoUser, useNicoUsers } from './nicoUsers.ts';
 import type { JikkyoComment } from './socket.ts';
-import { loadCommentFonts, measureCommentRowHeight, resetTextMeasure } from './textMeasure.ts';
+import { loadCommentFonts, measureCommentLines, resetTextMeasure } from './textMeasure.ts';
 
 /** 再生位置に合わせて描き直す間隔 */
 const TICK_MS = 500;
@@ -87,9 +88,11 @@ const columnTemplate = (columns: CommentColumns) => {
     .join(' ');
 };
 
+/** 1rem の px（Kagami は 16px ではない） */
+const rootRem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
 /** リストの幅が width（px）のときの、本文の折り返す幅（px） */
-const bodyTextWidth = (columns: CommentColumns, width: number) => {
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+const bodyTextWidth = (columns: CommentColumns, width: number, rem: number) => {
   let fixed = 0;
   for (const column of COMMENT_COLUMNS) if (columns[column]) fixed += COLUMN_REM[column];
   return Math.max(BODY_MIN_REM * rem, width - fixed * rem) - BODY_PADDING_REM * rem;
@@ -302,6 +305,7 @@ const CommentRows = ({
     width: number;
     singleLine: boolean;
     font: string;
+    rem: number;
   }>();
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -312,6 +316,7 @@ const CommentRows = ({
         width: el.clientWidth,
         singleLine: matchMedia(SINGLE_LINE_QUERY).matches,
         font: `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+        rem: rootRem(),
       });
     };
     update();
@@ -319,10 +324,13 @@ const CommentRows = ({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  const rem = listWidth?.rem ?? 16;
   const textWidth =
-    listWidth && !listWidth.singleLine ? bodyTextWidth(columns, listWidth.width) : undefined;
+    listWidth && !listWidth.singleLine
+      ? bodyTextWidth(columns, listWidth.width, listWidth.rem)
+      : undefined;
   const font = listWidth?.font;
-  const layout = listWidth ? String(textWidth) : undefined;
+  const layout = listWidth ? `${textWidth}/${rem}` : undefined;
 
   // 本文に使う文字のフォントを読み込み、読み込めたら測り直す（読み込む前は代わりのフォントで測っている）
   const [fontVersion, setFontVersion] = useState(0);
@@ -344,17 +352,22 @@ const CommentRows = ({
 
   // getItemKey が変わると全行の位置を計算し直すので、コメントが替わったときだけ作り直す
   const getItemKey = useCallback((i: number) => comments[i].key, [comments]);
-  // 測る前の行は、測ったことがあればその高さ、なければ本文の幅とフォントから求める。
+  // 描く前の行の高さを、本文の幅とフォントから求める。
   // 外れると、測ったときに高さの合計が変わってスクロールバーのつまみがずれる
+  const computeSize = useCallback(
+    (text: string) =>
+      commentRowHeight(
+        font && textWidth !== undefined
+          ? measureCommentLines(text, font, textWidth)
+          : estimateCommentLines(text, textWidth, rem),
+        rem,
+      ),
+    [font, textWidth, rem],
+  );
+  // 測ったことがあれば、その高さを使う
   const estimateSize = useCallback(
-    (i: number) => {
-      const c = comments[i];
-      const measured = rowSizes.sizes.get(c.key);
-      if (measured !== undefined) return measured;
-      if (font && textWidth !== undefined) return measureCommentRowHeight(c.text, font, textWidth);
-      return estimateCommentRowHeight(c.text, textWidth);
-    },
-    [comments, rowSizes, font, textWidth],
+    (i: number) => rowSizes.sizes.get(comments[i].key) ?? computeSize(comments[i].text),
+    [comments, rowSizes, computeSize],
   );
   const virtualizer = useVirtualizer({
     count: comments.length,
@@ -362,11 +375,16 @@ const CommentRows = ({
     estimateSize,
     overscan: OVERSCAN,
     getItemKey,
-    // 測った高さを覚えておく（リストを閉じて開き直したときに使う）
-    measureElement: (el, entry, instance) => {
-      const size = measureElement(el, entry, instance);
+    // 行の高さは 26.25px のように端数が出るので、丸めずに測る（既定の測り方は整数に丸める）。
+    // 求めた高さとの差が丸めの誤差くらいなら、求めた高さにそろえる（ずらさない）。
+    // 測った高さは、リストを閉じて開き直したときのために覚えておく
+    measureElement: (el, entry) => {
       const comment = comments[Number(el.getAttribute('data-index'))];
-      if (comment) rowSizes.sizes.set(comment.key, size);
+      const measured = entry?.borderBoxSize[0]?.blockSize ?? el.getBoundingClientRect().height;
+      if (!comment) return measured;
+      const computed = computeSize(comment.text);
+      const size = Math.abs(measured - computed) < 0.5 ? computed : measured;
+      rowSizes.sizes.set(comment.key, size);
       return size;
     },
     // 再生に合わせたスクロールを描画の中から呼ぶので、flushSync を使わない

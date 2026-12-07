@@ -1,8 +1,7 @@
 import { clearCache, layout, type PreparedText, prepare } from '@chenglou/pretext';
-import { commentRowHeight, LINE_PX } from './commentList.ts';
 
 /**
- * コメントリストの行の高さを、DOM に描かずに求める。
+ * コメントリストの行の本文が何行に折り返すかを、DOM に描かずに求める。
  * 測る前の行の位置を決めるのに使う。外れると、描いて測ったときに高さの合計が変わり、
  * スクロールバーのつまみがカーソルからずれる。
  * 文字の幅は canvas でフォントから測る（pretext）。同じ本文は一度だけ測る
@@ -17,8 +16,8 @@ export const resetTextMeasure = () => {
   prepared.clear();
 };
 
-/** 本文 text をフォント font、幅 width（px）で折り返したときの行の高さ（px） */
-export const measureCommentRowHeight = (text: string, font: string, width: number) => {
+/** 本文 text をフォント font、幅 width（px）で折り返したときの行数 */
+export const measureCommentLines = (text: string, font: string, width: number) => {
   if (font !== preparedFont) {
     prepared.clear();
     preparedFont = font;
@@ -29,7 +28,8 @@ export const measureCommentRowHeight = (text: string, font: string, width: numbe
     p = prepare(text, font, { whiteSpace: 'pre-wrap' });
     prepared.set(text, p);
   }
-  return commentRowHeight(layout(p, width, LINE_PX).lineCount);
+  // 行の高さは使わない（行数だけ使う）ので 1 を渡す
+  return layout(p, width, 1).lineCount;
 };
 
 /** フォントの読み込みを頼んだ文字 */

@@ -102,13 +102,18 @@ export const parseCommentColumns = (stored: string | null): CommentColumns => {
   return columns;
 };
 
-/** 本文の文字の大きさ（text-sm）と行の高さ（leading-5）、行の上下の余白（py-1）。CommentList の行に合わせる */
-const BODY_FONT_PX = 14;
-export const LINE_PX = 20;
-const ROW_PADDING_PX = 8;
+/**
+ * 行の大きさ（rem）。CommentList の行に合わせる。
+ * 本文の文字は text-sm、1 行の高さは leading-5、行の上下の余白は py-1
+ */
+const BODY_FONT_REM = 0.875;
+const LINE_REM = 1.25;
+const ROW_PADDING_REM = 0.5;
 
-/** 本文が lines 行のときの行の高さ（px） */
-export const commentRowHeight = (lines: number) => ROW_PADDING_PX + LINE_PX * Math.max(1, lines);
+/** 本文が lines 行のときの行の高さ（px）。rem は 1rem の px */
+export const commentRowHeight = (lines: number, rem: number) =>
+  (ROW_PADDING_REM + LINE_REM * Math.max(1, lines)) * rem;
+
 /** 半角の文字の幅（全角の何倍か）のおおよそ */
 const HALF_WIDTH = 0.55;
 
@@ -116,19 +121,20 @@ const HALF_WIDTH = 0.55;
 const isHalfWidth = (code: number) => code < 0x0370 || (code >= 0xff61 && code <= 0xff9f);
 
 /**
- * 本文を幅 width（px）に折り返したときの行の高さのおおよそ（px）。
+ * 本文を幅 width（px）に折り返したときの行数のおおよそ。
  * フォントが分かる前に使う（分かったら textMeasure.ts で文字の幅を測って数える）。
  * 幅が分からなければ 1 行とみなす
  */
-export const estimateCommentRowHeight = (text: string, width: number | undefined) => {
-  if (!width || width <= 0) return commentRowHeight(1);
+export const estimateCommentLines = (text: string, width: number | undefined, rem: number) => {
+  if (!width || width <= 0) return 1;
+  const fontPx = BODY_FONT_REM * rem;
   let lines = 0;
   for (const paragraph of text.split('\n')) {
     let px = 0;
     for (const char of paragraph) {
-      px += (isHalfWidth(char.codePointAt(0) ?? 0) ? HALF_WIDTH : 1) * BODY_FONT_PX;
+      px += (isHalfWidth(char.codePointAt(0) ?? 0) ? HALF_WIDTH : 1) * fontPx;
     }
     lines += Math.max(1, Math.ceil(px / width));
   }
-  return commentRowHeight(lines);
+  return lines;
 };
