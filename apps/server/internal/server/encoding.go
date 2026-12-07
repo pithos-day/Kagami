@@ -13,8 +13,10 @@ type activeEncoding struct {
 	// server から読めずに既定の値で動いているとき、その理由
 	Error string   `json:"error,omitempty"`
 	Fixed []string `json:"fixed,omitempty"`
-	// vaapi か software。vaapi ならプリセットは使わない
+	// GPU を使えるか（vaapi / software）
 	HWAccel string `json:"hwaccel"`
+	// GPU を選んだのに使えず、CPU で変換しているものの説明
+	Notes []string `json:"notes,omitempty"`
 }
 
 // internalEncoding は transcoder が起動したときに読むエンコード設定。

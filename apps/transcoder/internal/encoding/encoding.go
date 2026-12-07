@@ -2,8 +2,8 @@
 // transcoder は起動したときに server から読み、次に起動するまで同じ設定で変換する
 // （同じチャンネルのライブを共有したり、巻き戻し用に残したセグメントをつないだりするので、途中で変えない）。
 //
-// 再生（ライブと録画の HLS）と保存用の mp4 は、プロファイルとインターレース解除を共通にする。
-// 再生はビットレート、保存用の mp4 は品質（CRF）で量を決める。GOP やセグメント長、画素形式、音声の形式は HLS の作りに関わるので変えさせない。
+// 再生（ライブと録画の HLS）と録画の保存用の mp4 は別々に決める。再生はビットレート、保存用の mp4 は品質（CRF・QP）で量を決める。
+// GOP やセグメント長、画素形式、音声の形式は HLS の作りに関わるので変えさせない。
 package encoding
 
 import (
@@ -16,18 +16,26 @@ import (
 	"time"
 )
 
+// エンコーダー。GPU は TRANSCODER_HWACCEL=vaapi のときだけ使える
+const (
+	VAAPI    = "vaapi"
+	Software = "software"
+)
+
 type Settings struct {
-	// H.264 のプロファイル（high / main）
-	Profile string `json:"profile"`
-	// インターレース解除（yadif / bwdif / none）。GPU（VAAPI）では none 以外は deinterlace_vaapi にする
-	Deinterlace string  `json:"deinterlace"`
-	Live        Live    `json:"live"`
-	Archive     Archive `json:"archive"`
+	Live    Live    `json:"live"`
+	Archive Archive `json:"archive"`
 }
 
 // Live はライブと録画の再生（HLS）
 type Live struct {
-	// libx264 のプリセット。GPU（VAAPI）では使わない
+	// vaapi（h264_vaapi）か software（libx264）
+	Encoder string `json:"encoder"`
+	// H.264 のプロファイル（high / main）
+	Profile string `json:"profile"`
+	// インターレース解除（yadif / bwdif / none）。GPU では none 以外は deinterlace_vaapi にする
+	Deinterlace string `json:"deinterlace"`
+	// libx264 のプリセット。GPU では使わない
 	Preset    string    `json:"preset"`
 	Qualities []Quality `json:"qualities"`
 }
@@ -39,16 +47,24 @@ type Quality struct {
 	AudioBitrate int    `json:"audioBitrateKbps"`
 }
 
-// Archive は録画の保存用の mp4（いつも libx264 で、解像度はそのまま）
+// Archive は録画の保存用の mp4（解像度はそのまま）
 type Archive struct {
-	Preset       string `json:"preset"`
-	CRF          int    `json:"crf"`
-	AudioBitrate int    `json:"audioBitrateKbps"`
+	// software（libx264）か vaapi（h264_vaapi）
+	Encoder     string `json:"encoder"`
+	Profile     string `json:"profile"`
+	Deinterlace string `json:"deinterlace"`
+	// libx264 のプリセットと品質。GPU では使わない
+	Preset string `json:"preset"`
+	CRF    int    `json:"crf"`
+	// GPU の品質（固定 QP）。CPU では使わない
+	QP           int `json:"qp"`
+	AudioBitrate int `json:"audioBitrateKbps"`
 	// 副音声だけの m4a
 	SubAudioBitrate int `json:"subAudioBitrateKbps"`
 }
 
 var (
+	Encoders     = []string{VAAPI, Software}
 	Profiles     = []string{"high", "main"}
 	Deinterlaces = []string{"yadif", "bwdif", "none"}
 	Presets      = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
@@ -59,24 +75,29 @@ const (
 	maxVideoBitrate = 50000
 	minAudioBitrate = 32
 	maxAudioBitrate = 512
-	minCRF          = 1
-	maxCRF          = 51
+	minQuality      = 1
+	maxQuality      = 51
 )
 
-// Defaults は設定を変えていないときの値（設定を入れる前に固定していた値）
+// Defaults は設定を変えていないときの値（設定を入れる前に固定していた値）。
+// 再生は GPU で、使えなければ CPU で変換する（Resolve）
 func Defaults() Settings {
 	return Settings{
-		Profile:     "high",
-		Deinterlace: "yadif",
 		Live: Live{
-			Preset: "veryfast",
+			Encoder:     VAAPI,
+			Profile:     "high",
+			Deinterlace: "yadif",
+			Preset:      "veryfast",
 			Qualities: []Quality{
 				{Name: "1080p", VideoBitrate: 6000, AudioBitrate: 192},
 				{Name: "720p", VideoBitrate: 3000, AudioBitrate: 192},
 				{Name: "480p", VideoBitrate: 1200, AudioBitrate: 128},
 			},
 		},
-		Archive: Archive{Preset: "medium", CRF: 23, AudioBitrate: 192, SubAudioBitrate: 128},
+		Archive: Archive{
+			Encoder: Software, Profile: "high", Deinterlace: "yadif",
+			Preset: "medium", CRF: 23, QP: 23, AudioBitrate: 192, SubAudioBitrate: 128,
+		},
 	}
 }
 
@@ -97,8 +118,9 @@ func Normalize(s Settings) (Settings, []string) {
 			*v = def
 		}
 	}
-	pick("profile", &s.Profile, Profiles, d.Profile)
-	pick("deinterlace", &s.Deinterlace, Deinterlaces, d.Deinterlace)
+	pick("live.encoder", &s.Live.Encoder, Encoders, d.Live.Encoder)
+	pick("live.profile", &s.Live.Profile, Profiles, d.Live.Profile)
+	pick("live.deinterlace", &s.Live.Deinterlace, Deinterlaces, d.Live.Deinterlace)
 	pick("live.preset", &s.Live.Preset, Presets, d.Live.Preset)
 	// 画質は既定と同じ名前・順番にする。ないもの・知らないものは既定の値を使う
 	qualities := make([]Quality, len(d.Live.Qualities))
@@ -115,11 +137,32 @@ func Normalize(s Settings) (Settings, []string) {
 		qualities[i] = q
 	}
 	s.Live.Qualities = qualities
+	pick("archive.encoder", &s.Archive.Encoder, Encoders, d.Archive.Encoder)
+	pick("archive.profile", &s.Archive.Profile, Profiles, d.Archive.Profile)
+	pick("archive.deinterlace", &s.Archive.Deinterlace, Deinterlaces, d.Archive.Deinterlace)
 	pick("archive.preset", &s.Archive.Preset, Presets, d.Archive.Preset)
-	within("archive.crf", &s.Archive.CRF, minCRF, maxCRF, d.Archive.CRF)
+	within("archive.crf", &s.Archive.CRF, minQuality, maxQuality, d.Archive.CRF)
+	within("archive.qp", &s.Archive.QP, minQuality, maxQuality, d.Archive.QP)
 	within("archive.audioBitrateKbps", &s.Archive.AudioBitrate, minAudioBitrate, maxAudioBitrate, d.Archive.AudioBitrate)
 	within("archive.subAudioBitrateKbps", &s.Archive.SubAudioBitrate, minAudioBitrate, maxAudioBitrate, d.Archive.SubAudioBitrate)
 	return s, fixed
+}
+
+// Resolve は GPU を使えないとき（gpu が false）、GPU を選んだ変換を CPU にする。そうしたものの説明を返す
+func Resolve(s Settings, gpu bool) (Settings, []string) {
+	if gpu {
+		return s, nil
+	}
+	var notes []string
+	if s.Live.Encoder == VAAPI {
+		s.Live.Encoder = Software
+		notes = append(notes, "GPU を使えないので、再生は CPU（libx264）で変換しています")
+	}
+	if s.Archive.Encoder == VAAPI {
+		s.Archive.Encoder = Software
+		notes = append(notes, "GPU を使えないので、保存用の mp4 は CPU（libx264）で変換しています")
+	}
+	return s, notes
 }
 
 // Quality は画質 name のビットレート。なければ false

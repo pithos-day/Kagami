@@ -1,5 +1,10 @@
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
-import { type Encoding, useEncoding, useUpdateEncoding } from '../../api/kagami/encoding.ts';
+import { type FormEvent, useEffect, useId, useState } from 'react';
+import {
+  type Encoder,
+  type Encoding,
+  useEncoding,
+  useUpdateEncoding,
+} from '../../api/kagami/encoding.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
@@ -7,17 +12,25 @@ import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   AUDIO_BITRATE,
-  CRF,
   DEINTERLACES,
   encodingProblems,
   PRESETS,
   PROFILES,
+  QUALITY,
   sameEncoding,
   VIDEO_BITRATE,
 } from '../../lib/encodingSettings.ts';
 
+type Tab = 'live' | 'archive';
+const TABS: Tab[] = ['live', 'archive'];
+
+const tabClass =
+  'rounded-md px-3 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground';
+const activeTabClass = 'bg-background text-foreground shadow-sm';
+
 /**
- * H.264 の変換設定。transcoder は起動したときに読むので、保存しても transcoder を再起動するまでは前の設定で変換する。
+ * H.264 の変換設定。再生（HLS）と録画の保存用の mp4 をタブで切り替えて決める。
+ * transcoder は起動したときに読むので、保存しても transcoder を再起動するまでは前の設定で変換する。
  * 保存した設定と transcoder がいま使っている設定が違えば、まだ反映されていないと出す
  */
 export const EncodingSettings = () => {
@@ -26,6 +39,8 @@ export const EncodingSettings = () => {
   const saved = status.data?.saved;
   const active = status.data?.active;
   const [draft, setDraft] = useState<Encoding>();
+  const [tab, setTab] = useState<Tab>('live');
+  const tabsId = useId();
   useEffect(() => {
     if (saved) setDraft(saved);
   }, [saved]);
@@ -33,13 +48,16 @@ export const EncodingSettings = () => {
   const problems = draft ? encodingProblems(draft) : [];
   const changed = draft !== undefined && saved !== undefined && !sameEncoding(draft, saved);
   const pending = saved !== undefined && active != null && !sameEncoding(saved, active.settings);
-  const gpu = active?.hwaccel === 'vaapi';
+  // transcoder に届かないときは分からないので、GPU も選べるようにしておく
+  const gpuAvailable = active?.hwaccel !== 'software';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (draft && problems.length === 0) update.mutate(draft);
   };
   const edit = (change: (d: Encoding) => Encoding) => setDraft((d) => d && change(d));
+  const setLive = (patch: Partial<Encoding['live']>) =>
+    edit((d) => ({ ...d, live: { ...d.live, ...patch } }));
   const setArchive = (patch: Partial<Encoding['archive']>) =>
     edit((d) => ({ ...d, archive: { ...d.archive, ...patch } }));
   const setQuality = (name: string, patch: Partial<Encoding['live']['qualities'][number]>) =>
@@ -89,87 +107,157 @@ export const EncodingSettings = () => {
             <code className="ml-1 rounded bg-muted px-1">docker compose restart transcoder</code>
           </p>
         )}
+        {active?.notes?.map((note) => (
+          <p
+            key={note}
+            className="m-0 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+          >
+            {note}
+          </p>
+        ))}
         {active?.error && <p className="error m-0">{active.error}</p>}
         {status.data?.activeError && <p className="error m-0">{status.data.activeError}</p>}
         {status.error && <p className="error m-0">{status.error.message}</p>}
         {draft && (
           <>
-            <Section title={t('appSettings.encoding.common')}>
-              <Choice
-                label={t('appSettings.encoding.profile')}
-                value={draft.profile}
-                options={PROFILES}
-                onChange={(profile) => edit((d) => ({ ...d, profile }))}
-              />
-              <Choice
-                label={t('appSettings.encoding.deinterlace')}
-                value={draft.deinterlace}
-                options={DEINTERLACES}
-                optionLabel={(v) => (v === 'none' ? t('appSettings.encoding.deinterlace.none') : v)}
-                hint={gpu ? t('appSettings.encoding.deinterlace.gpu') : undefined}
-                onChange={(deinterlace) => edit((d) => ({ ...d, deinterlace }))}
-              />
-            </Section>
-            <Section
-              title={t('appSettings.encoding.live')}
-              description={t('appSettings.encoding.live.description')}
+            <div
+              role="tablist"
+              aria-label={t('appSettings.encoding.tabs')}
+              className="inline-flex gap-1 self-start rounded-lg bg-muted p-1"
             >
-              <Choice
-                label={t('appSettings.encoding.preset')}
-                value={draft.live.preset}
-                options={PRESETS}
-                hint={gpu ? t('appSettings.encoding.preset.gpu') : undefined}
-                onChange={(preset) => edit((d) => ({ ...d, live: { ...d.live, preset } }))}
-              />
-              {draft.live.qualities.map((q) => (
-                <div key={q.name} className="flex flex-wrap gap-5">
-                  <NumberField
-                    label={t('appSettings.encoding.videoBitrate', { name: q.name })}
-                    value={q.videoBitrateKbps}
-                    range={VIDEO_BITRATE}
-                    onChange={(v) => setQuality(q.name, { videoBitrateKbps: v })}
-                  />
-                  <NumberField
-                    label={t('appSettings.encoding.audioBitrate', { name: q.name })}
-                    value={q.audioBitrateKbps}
-                    range={AUDIO_BITRATE}
-                    onChange={(v) => setQuality(q.name, { audioBitrateKbps: v })}
-                  />
-                </div>
+              {TABS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  id={`${tabsId}-${key}`}
+                  aria-selected={tab === key}
+                  aria-controls={`${tabsId}-${key}-panel`}
+                  className={`${tabClass} ${tab === key ? activeTabClass : ''}`}
+                  onClick={() => setTab(key)}
+                >
+                  {t(`appSettings.encoding.${key}`)}
+                </button>
               ))}
-            </Section>
-            <Section
-              title={t('appSettings.encoding.archive')}
-              description={t('appSettings.encoding.archive.description')}
+            </div>
+            <div
+              role="tabpanel"
+              id={`${tabsId}-${tab}-panel`}
+              aria-labelledby={`${tabsId}-${tab}`}
+              className="flex flex-col gap-4"
             >
-              <Choice
-                label={t('appSettings.encoding.preset')}
-                value={draft.archive.preset}
-                options={PRESETS}
-                onChange={(preset) => setArchive({ preset })}
-              />
-              <div className="flex flex-wrap gap-5">
-                <NumberField
-                  label={t('appSettings.encoding.crf')}
-                  hint={t('appSettings.encoding.crf.hint')}
-                  value={draft.archive.crf}
-                  range={CRF}
-                  onChange={(crf) => setArchive({ crf })}
-                />
-                <NumberField
-                  label={t('appSettings.encoding.archiveAudio')}
-                  value={draft.archive.audioBitrateKbps}
-                  range={AUDIO_BITRATE}
-                  onChange={(v) => setArchive({ audioBitrateKbps: v })}
-                />
-                <NumberField
-                  label={t('appSettings.encoding.subAudio')}
-                  value={draft.archive.subAudioBitrateKbps}
-                  range={AUDIO_BITRATE}
-                  onChange={(v) => setArchive({ subAudioBitrateKbps: v })}
-                />
-              </div>
-            </Section>
+              <p className="m-0 text-xs text-muted-foreground">
+                {t(`appSettings.encoding.${tab}.description`)}
+              </p>
+              {tab === 'live' ? (
+                <>
+                  <EncoderChoice
+                    value={draft.live.encoder}
+                    gpuAvailable={gpuAvailable}
+                    onChange={(encoder) => setLive({ encoder })}
+                  />
+                  <div className="flex flex-wrap gap-5">
+                    <Choice
+                      label={t('appSettings.encoding.profile')}
+                      value={draft.live.profile}
+                      options={PROFILES}
+                      onChange={(profile) => setLive({ profile })}
+                    />
+                    <DeinterlaceChoice
+                      value={draft.live.deinterlace}
+                      gpu={draft.live.encoder === 'vaapi'}
+                      onChange={(deinterlace) => setLive({ deinterlace })}
+                    />
+                    {draft.live.encoder === 'software' && (
+                      <Choice
+                        label={t('appSettings.encoding.preset')}
+                        value={draft.live.preset}
+                        options={PRESETS}
+                        onChange={(preset) => setLive({ preset })}
+                      />
+                    )}
+                  </div>
+                  <p className="m-0 text-xs text-muted-foreground">
+                    {t('appSettings.encoding.live.bitrate')}
+                  </p>
+                  {draft.live.qualities.map((q) => (
+                    <div key={q.name} className="flex flex-wrap gap-5">
+                      <NumberField
+                        label={t('appSettings.encoding.videoBitrate', { name: q.name })}
+                        value={q.videoBitrateKbps}
+                        range={VIDEO_BITRATE}
+                        onChange={(v) => setQuality(q.name, { videoBitrateKbps: v })}
+                      />
+                      <NumberField
+                        label={t('appSettings.encoding.audioBitrate', { name: q.name })}
+                        value={q.audioBitrateKbps}
+                        range={AUDIO_BITRATE}
+                        onChange={(v) => setQuality(q.name, { audioBitrateKbps: v })}
+                      />
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <EncoderChoice
+                    value={draft.archive.encoder}
+                    gpuAvailable={gpuAvailable}
+                    onChange={(encoder) => setArchive({ encoder })}
+                  />
+                  <div className="flex flex-wrap gap-5">
+                    <Choice
+                      label={t('appSettings.encoding.profile')}
+                      value={draft.archive.profile}
+                      options={PROFILES}
+                      onChange={(profile) => setArchive({ profile })}
+                    />
+                    <DeinterlaceChoice
+                      value={draft.archive.deinterlace}
+                      onChange={(deinterlace) => setArchive({ deinterlace })}
+                    />
+                    {draft.archive.encoder === 'software' && (
+                      <Choice
+                        label={t('appSettings.encoding.preset')}
+                        value={draft.archive.preset}
+                        options={PRESETS}
+                        onChange={(preset) => setArchive({ preset })}
+                      />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-5">
+                    {draft.archive.encoder === 'software' ? (
+                      <NumberField
+                        label={t('appSettings.encoding.crf')}
+                        hint={t('appSettings.encoding.quality.hint')}
+                        value={draft.archive.crf}
+                        range={QUALITY}
+                        onChange={(crf) => setArchive({ crf })}
+                      />
+                    ) : (
+                      <NumberField
+                        label={t('appSettings.encoding.qp')}
+                        hint={t('appSettings.encoding.quality.hint')}
+                        value={draft.archive.qp}
+                        range={QUALITY}
+                        onChange={(qp) => setArchive({ qp })}
+                      />
+                    )}
+                    <NumberField
+                      label={t('appSettings.encoding.archiveAudio')}
+                      value={draft.archive.audioBitrateKbps}
+                      range={AUDIO_BITRATE}
+                      onChange={(v) => setArchive({ audioBitrateKbps: v })}
+                    />
+                    <NumberField
+                      label={t('appSettings.encoding.subAudio')}
+                      value={draft.archive.subAudioBitrateKbps}
+                      range={AUDIO_BITRATE}
+                      onChange={(v) => setArchive({ subAudioBitrateKbps: v })}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
             <p className="m-0 text-xs text-muted-foreground">{t('appSettings.encoding.fixed')}</p>
           </>
         )}
@@ -186,22 +274,58 @@ export const EncodingSettings = () => {
   );
 };
 
-const Section = ({
-  title,
-  description,
-  children,
+/** GPU か CPU か。GPU を使えない環境では GPU を選べない（選んであれば transcoder が CPU で変換する） */
+const EncoderChoice = ({
+  value,
+  gpuAvailable,
+  onChange,
 }: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) => (
-  <fieldset className="m-0 flex flex-col gap-4 border-0 p-0">
-    <div>
-      <legend className="text-sm font-semibold">{title}</legend>
-      {description && <p className="m-0 mt-1 text-xs text-muted-foreground">{description}</p>}
+  value: Encoder;
+  gpuAvailable: boolean;
+  onChange: (value: Encoder) => void;
+}) => {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{t('appSettings.encoding.encoder')}</Label>
+      <select
+        id={id}
+        className="w-56"
+        value={value}
+        onChange={(e) => onChange(e.target.value as Encoder)}
+      >
+        <option value="vaapi" disabled={!gpuAvailable}>
+          {t('appSettings.encoding.encoder.vaapi')}
+        </option>
+        <option value="software">{t('appSettings.encoding.encoder.software')}</option>
+      </select>
+      {!gpuAvailable && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {t('appSettings.encoding.encoder.noGpu')}
+        </p>
+      )}
     </div>
-    {children}
-  </fieldset>
+  );
+};
+
+const DeinterlaceChoice = ({
+  value,
+  gpu = false,
+  onChange,
+}: {
+  value: string;
+  /** 再生を GPU で変換するときは deinterlace_vaapi になる */
+  gpu?: boolean;
+  onChange: (value: string) => void;
+}) => (
+  <Choice
+    label={t('appSettings.encoding.deinterlace')}
+    value={value}
+    options={DEINTERLACES}
+    optionLabel={(v) => (v === 'none' ? t('appSettings.encoding.deinterlace.none') : v)}
+    hint={gpu ? t('appSettings.encoding.deinterlace.gpu') : undefined}
+    onChange={onChange}
+  />
 );
 
 const Choice = ({
@@ -221,7 +345,7 @@ const Choice = ({
 }) => {
   const id = useId();
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex max-w-56 flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
       <select id={id} className="w-40" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (

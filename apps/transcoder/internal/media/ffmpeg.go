@@ -46,15 +46,14 @@ var Probes = []Probe{
 const PlaylistName = "index.m3u8"
 
 type Encoder struct {
-	HWAccel     string // vaapi か software
 	VAAPIDevice string
-	// 変換設定。空なら既定の値
-	Settings encoding.Settings
+	// 再生の変換設定（エンコーダーは GPU を使えるか確かめたあとのもの）。空なら既定の値
+	Settings encoding.Live
 }
 
-func (e Encoder) settings() encoding.Settings {
-	if e.Settings.Profile == "" {
-		return encoding.Defaults()
+func (e Encoder) settings() encoding.Live {
+	if e.Settings.Encoder == "" {
+		return encoding.Defaults().Live
 	}
 	return e.Settings
 }
@@ -72,7 +71,7 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
 	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", probe.Duration, "-probesize", probe.Size)
-	if e.HWAccel == "vaapi" {
+	if e.settings().Encoder == encoding.VAAPI {
 		args = append(args,
 			"-hwaccel", "vaapi",
 			"-hwaccel_device", e.VAAPIDevice,
@@ -99,7 +98,7 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	size := strconv.Itoa(q.Width) + ":" + strconv.Itoa(q.Height)
 
 	s := e.settings()
-	if e.HWAccel == "vaapi" {
+	if s.Encoder == encoding.VAAPI {
 		// GPU の解除は 1 種類だけ。プリセットは libx264 のものなので使わない
 		filter := "scale_vaapi=w=" + strconv.Itoa(q.Width) + ":h=" + strconv.Itoa(q.Height)
 		if s.Deinterlace != "none" {
@@ -112,7 +111,7 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	} else {
 		args = append(args,
 			"-vf", DeinterlaceFilter(s.Deinterlace)+"scale="+size+",setsar=1",
-			"-c:v", "libx264", "-preset", s.Live.Preset, "-profile:v", s.Profile, "-pix_fmt", "yuv420p",
+			"-c:v", "libx264", "-preset", s.Preset, "-profile:v", s.Profile, "-pix_fmt", "yuv420p",
 		)
 	}
 	args = append(args,

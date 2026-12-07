@@ -49,12 +49,17 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	enc := encoding.Fetch(ctx, cfg.ServerURL, logger)
-	qualities := media.QualitiesFor(enc.Settings)
+	// GPU を選んでいても、使えない環境（TRANSCODER_HWACCEL=software）なら CPU で変換する
+	effective, encodingNotes := encoding.Resolve(enc.Settings, cfg.HWAccel == encoding.VAAPI)
+	for _, note := range encodingNotes {
+		logger.Warn(note)
+	}
+	qualities := media.QualitiesFor(effective)
 
 	rt := media.Runtime{
 		FFmpeg:            cfg.FFmpeg,
 		TSReadEx:          cfg.TSReadEx,
-		Encoder:           media.Encoder{HWAccel: cfg.HWAccel, VAAPIDevice: cfg.VAAPIDevice, Settings: enc.Settings},
+		Encoder:           media.Encoder{VAAPIDevice: cfg.VAAPIDevice, Settings: effective.Live},
 		MirakurunURL:      cfg.MirakurunURL,
 		EPGStationURL:     cfg.EPGStationURL,
 		MirakurunPriority: cfg.MirakurunPriority,
@@ -118,7 +123,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer archives.Close()
-	archives.SetEncoding(enc.Settings)
+	archives.SetEncoding(effective.Archive, cfg.VAAPIDevice)
 	// 番組の途中から始まった録画は、その前を視聴した分を保存用の mp4 の先頭に足す
 	if raw != nil {
 		archives.SetPrefixes(raw)
@@ -144,8 +149,10 @@ func run(logger *slog.Logger) error {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(struct {
 			encoding.Loaded
-			HWAccel string `json:"hwaccel"`
-		}{enc, cfg.HWAccel})
+			// GPU を使えるか（vaapi / software）と、GPU を選んだのに CPU で変換しているものの説明
+			HWAccel string   `json:"hwaccel"`
+			Notes   []string `json:"notes,omitempty"`
+		}{enc, cfg.HWAccel, encodingNotes})
 	})
 	mux.Handle("/", api.NewHandler(sessions, qualities, rt.Tuners, ts, probe, logger))
 
@@ -156,7 +163,7 @@ func run(logger *slog.Logger) error {
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
-	logger.Info("起動しました", "listen", cfg.ListenAddr, "hwaccel", cfg.HWAccel, "encoding", enc.Settings, "encodingError", enc.Error)
+	logger.Info("起動しました", "listen", cfg.ListenAddr, "hwaccel", cfg.HWAccel, "encoding", effective, "encodingError", enc.Error)
 
 	select {
 	case err := <-errCh:

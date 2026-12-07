@@ -7,18 +7,20 @@ import (
 )
 
 // Encoding は H.264 の変換設定（transcoder の encoding.Settings と同じ形）。
-// transcoder が起動したときに読むので、変えたら transcoder を再起動して反映する
+// 再生（HLS）と録画の保存用の mp4 を別々に決める。transcoder が起動したときに読むので、変えたら transcoder を再起動して反映する
 type Encoding struct {
-	// H.264 のプロファイル（high / main）。再生と保存用の mp4 で共通
-	Profile string `json:"profile"`
-	// インターレース解除（yadif / bwdif / none）。再生と保存用の mp4 で共通
-	Deinterlace string          `json:"deinterlace"`
-	Live        EncodingLive    `json:"live"`
-	Archive     EncodingArchive `json:"archive"`
+	Live    EncodingLive    `json:"live"`
+	Archive EncodingArchive `json:"archive"`
 }
 
 // EncodingLive はライブと録画の再生（HLS）
 type EncodingLive struct {
+	// vaapi（GPU）か software（CPU の libx264）
+	Encoder string `json:"encoder"`
+	// H.264 のプロファイル（high / main）
+	Profile string `json:"profile"`
+	// インターレース解除（yadif / bwdif / none）
+	Deinterlace string `json:"deinterlace"`
 	// libx264 のプリセット（GPU で変換するときは使わない）
 	Preset    string            `json:"preset"`
 	Qualities []EncodingQuality `json:"qualities"`
@@ -33,13 +35,20 @@ type EncodingQuality struct {
 
 // EncodingArchive は録画の保存用の mp4
 type EncodingArchive struct {
-	Preset          string `json:"preset"`
-	CRF             int    `json:"crf"`
-	AudioBitrate    int    `json:"audioBitrateKbps"`
-	SubAudioBitrate int    `json:"subAudioBitrateKbps"`
+	Encoder     string `json:"encoder"`
+	Profile     string `json:"profile"`
+	Deinterlace string `json:"deinterlace"`
+	// CPU のプリセットと品質
+	Preset string `json:"preset"`
+	CRF    int    `json:"crf"`
+	// GPU の品質（固定 QP）
+	QP              int `json:"qp"`
+	AudioBitrate    int `json:"audioBitrateKbps"`
+	SubAudioBitrate int `json:"subAudioBitrateKbps"`
 }
 
 var (
+	encodingEncoders     = []string{"vaapi", "software"}
 	encodingProfiles     = []string{"high", "main"}
 	encodingDeinterlaces = []string{"yadif", "bwdif", "none"}
 	encodingPresets      = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
@@ -50,25 +59,61 @@ const (
 	maxVideoBitrate = 50000
 	minAudioBitrate = 32
 	maxAudioBitrate = 512
-	minCRF          = 1
-	maxCRF          = 51
+	minQuality      = 1
+	maxQuality      = 51
 )
 
-// DefaultEncoding は設定を変えていないときの値（設定を入れる前に固定していた値）
+// DefaultEncoding は設定を変えていないときの値（設定を入れる前に固定していた値）。
+// 再生は GPU で、使えない環境では transcoder が CPU で変換する
 func DefaultEncoding() Encoding {
 	return Encoding{
-		Profile:     "high",
-		Deinterlace: "yadif",
 		Live: EncodingLive{
-			Preset: "veryfast",
+			Encoder:     "vaapi",
+			Profile:     "high",
+			Deinterlace: "yadif",
+			Preset:      "veryfast",
 			Qualities: []EncodingQuality{
 				{Name: "1080p", VideoBitrate: 6000, AudioBitrate: 192},
 				{Name: "720p", VideoBitrate: 3000, AudioBitrate: 192},
 				{Name: "480p", VideoBitrate: 1200, AudioBitrate: 128},
 			},
 		},
-		Archive: EncodingArchive{Preset: "medium", CRF: 23, AudioBitrate: 192, SubAudioBitrate: 128},
+		Archive: EncodingArchive{
+			Encoder: "software", Profile: "high", Deinterlace: "yadif",
+			Preset: "medium", CRF: 23, QP: 23, AudioBitrate: 192, SubAudioBitrate: 128,
+		},
 	}
+}
+
+// withDefaults は保存したときになかった項目（あとから足した項目）を既定の値で埋める
+func (e Encoding) withDefaults() Encoding {
+	d := DefaultEncoding()
+	str := func(v *string, def string) {
+		if *v == "" {
+			*v = def
+		}
+	}
+	num := func(v *int, def int) {
+		if *v == 0 {
+			*v = def
+		}
+	}
+	str(&e.Live.Encoder, d.Live.Encoder)
+	str(&e.Live.Profile, d.Live.Profile)
+	str(&e.Live.Deinterlace, d.Live.Deinterlace)
+	str(&e.Live.Preset, d.Live.Preset)
+	if len(e.Live.Qualities) == 0 {
+		e.Live.Qualities = d.Live.Qualities
+	}
+	str(&e.Archive.Encoder, d.Archive.Encoder)
+	str(&e.Archive.Profile, d.Archive.Profile)
+	str(&e.Archive.Deinterlace, d.Archive.Deinterlace)
+	str(&e.Archive.Preset, d.Archive.Preset)
+	num(&e.Archive.CRF, d.Archive.CRF)
+	num(&e.Archive.QP, d.Archive.QP)
+	num(&e.Archive.AudioBitrate, d.Archive.AudioBitrate)
+	num(&e.Archive.SubAudioBitrate, d.Archive.SubAudioBitrate)
+	return e
 }
 
 var ErrInvalidEncoding = errors.New("エンコード設定が正しくありません")
@@ -92,11 +137,16 @@ func (e Encoding) validate() error {
 		return nil
 	}
 	errs := []error{
-		choice("プロファイル", e.Profile, encodingProfiles),
-		choice("インターレース解除", e.Deinterlace, encodingDeinterlaces),
+		choice("再生のエンコーダー", e.Live.Encoder, encodingEncoders),
+		choice("再生のプロファイル", e.Live.Profile, encodingProfiles),
+		choice("再生のインターレース解除", e.Live.Deinterlace, encodingDeinterlaces),
 		choice("再生のプリセット", e.Live.Preset, encodingPresets),
-		choice("保存用のプリセット", e.Archive.Preset, encodingPresets),
-		within("CRF", e.Archive.CRF, minCRF, maxCRF),
+		choice("録画のエンコーダー", e.Archive.Encoder, encodingEncoders),
+		choice("録画のプロファイル", e.Archive.Profile, encodingProfiles),
+		choice("録画のインターレース解除", e.Archive.Deinterlace, encodingDeinterlaces),
+		choice("録画のプリセット", e.Archive.Preset, encodingPresets),
+		within("CRF", e.Archive.CRF, minQuality, maxQuality),
+		within("QP", e.Archive.QP, minQuality, maxQuality),
 		within("保存用の音声のビットレート", e.Archive.AudioBitrate, minAudioBitrate, maxAudioBitrate),
 		within("副音声のビットレート", e.Archive.SubAudioBitrate, minAudioBitrate, maxAudioBitrate),
 	}
@@ -130,7 +180,7 @@ func (s *Store) Encoding() Encoding {
 	if s.d.Encoding == nil {
 		return DefaultEncoding()
 	}
-	e := *s.d.Encoding
+	e := s.d.Encoding.withDefaults()
 	e.Live.Qualities = slices.Clone(e.Live.Qualities)
 	return e
 }

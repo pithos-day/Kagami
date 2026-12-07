@@ -20,7 +20,8 @@ export const PRESETS = [
 
 export const VIDEO_BITRATE = { min: 100, max: 50000 } as const;
 export const AUDIO_BITRATE = { min: 32, max: 512 } as const;
-export const CRF = { min: 1, max: 51 } as const;
+/** CRF（CPU）と QP（GPU）の範囲 */
+export const QUALITY = { min: 1, max: 51 } as const;
 
 const within = (v: number, range: { min: number; max: number }) =>
   Number.isInteger(v) && v >= range.min && v <= range.max;
@@ -32,30 +33,28 @@ export const encodingProblems = (e: Encoding): string[] => {
     if (!within(v, r)) problems.push(`${label}は ${r.min}〜${r.max} の整数にしてください`);
   };
   for (const q of e.live.qualities) {
-    range(`${q.name} の映像のビットレート`, q.videoBitrateKbps, VIDEO_BITRATE);
-    range(`${q.name} の音声のビットレート`, q.audioBitrateKbps, AUDIO_BITRATE);
+    range(`再生の ${q.name} の映像のビットレート`, q.videoBitrateKbps, VIDEO_BITRATE);
+    range(`再生の ${q.name} の音声のビットレート`, q.audioBitrateKbps, AUDIO_BITRATE);
   }
-  range('CRF（品質）', e.archive.crf, CRF);
-  range('保存用の音声のビットレート', e.archive.audioBitrateKbps, AUDIO_BITRATE);
-  range('副音声のビットレート', e.archive.subAudioBitrateKbps, AUDIO_BITRATE);
+  // 使わない方（GPU なら CRF、CPU なら QP）も保存するので、どちらも確かめる
+  range('録画の品質（CRF）', e.archive.crf, QUALITY);
+  range('録画の品質（QP）', e.archive.qp, QUALITY);
+  range('録画の音声のビットレート', e.archive.audioBitrateKbps, AUDIO_BITRATE);
+  range('録画の副音声のビットレート', e.archive.subAudioBitrateKbps, AUDIO_BITRATE);
   return problems;
 };
 
+/** 値が同じか（オブジェクトと配列は中身で比べる） */
+const same = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
+};
+
 /** 2 つの設定が同じか（保存した設定が transcoder に反映済みかを見る） */
-export const sameEncoding = (a: Encoding, b: Encoding) =>
-  a.profile === b.profile &&
-  a.deinterlace === b.deinterlace &&
-  a.live.preset === b.live.preset &&
-  a.live.qualities.length === b.live.qualities.length &&
-  a.live.qualities.every((q, i) => {
-    const other = b.live.qualities[i];
-    return (
-      q.name === other.name &&
-      q.videoBitrateKbps === other.videoBitrateKbps &&
-      q.audioBitrateKbps === other.audioBitrateKbps
-    );
-  }) &&
-  a.archive.preset === b.archive.preset &&
-  a.archive.crf === b.archive.crf &&
-  a.archive.audioBitrateKbps === b.archive.audioBitrateKbps &&
-  a.archive.subAudioBitrateKbps === b.archive.subAudioBitrateKbps;
+export const sameEncoding = (a: Encoding, b: Encoding) => same(a, b);

@@ -1,17 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { json, request } from './request.ts';
 
-/** H.264 の変換設定（server の store.Encoding）。再生と保存用の mp4 で、プロファイルとインターレース解除は共通 */
+/** エンコーダー。vaapi は GPU（h264_vaapi）、software は CPU（libx264） */
+export type Encoder = 'vaapi' | 'software';
+
+/** H.264 の変換設定（server の store.Encoding）。再生（HLS）と録画の保存用の mp4 を別々に決める */
 export type Encoding = {
-  profile: string;
-  deinterlace: string;
   live: {
+    encoder: Encoder;
+    profile: string;
+    deinterlace: string;
     preset: string;
     qualities: { name: string; videoBitrateKbps: number; audioBitrateKbps: number }[];
   };
   archive: {
+    encoder: Encoder;
+    profile: string;
+    deinterlace: string;
     preset: string;
     crf: number;
+    qp: number;
     audioBitrateKbps: number;
     subAudioBitrateKbps: number;
   };
@@ -24,7 +32,10 @@ type ActiveEncoding = {
   error?: string;
   /** 正しくなかったので既定の値にした項目 */
   fixed?: string[];
-  hwaccel: 'vaapi' | 'software';
+  /** GPU を使えるか */
+  hwaccel: Encoder;
+  /** GPU を選んだのに使えず、CPU で変換しているものの説明 */
+  notes?: string[];
 };
 
 type EncodingStatus = {

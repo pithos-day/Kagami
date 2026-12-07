@@ -13,7 +13,7 @@ import (
 
 func TestNormalizeKeepsValidSettings(t *testing.T) {
 	s := Defaults()
-	s.Profile = "main"
+	s.Live.Profile, s.Archive.Encoder = "main", VAAPI
 	s.Live.Qualities[1].VideoBitrate = 4000
 	got, fixed := Normalize(s)
 	if len(fixed) != 0 || !reflect.DeepEqual(got, s) {
@@ -23,8 +23,9 @@ func TestNormalizeKeepsValidSettings(t *testing.T) {
 
 func TestNormalizeFixesFieldByField(t *testing.T) {
 	s := Defaults()
-	s.Deinterlace = "weird"
+	s.Live.Deinterlace = "weird"
 	s.Archive.CRF = 99
+	s.Archive.Encoder = "nvenc"
 	// 画質は順番が違っても名前で合わせ、ないものと知らないものは既定にする
 	s.Live.Qualities = []Quality{
 		{Name: "480p", VideoBitrate: 900, AudioBitrate: 96},
@@ -32,12 +33,12 @@ func TestNormalizeFixesFieldByField(t *testing.T) {
 		{Name: "4k", VideoBitrate: 20000, AudioBitrate: 192},
 	}
 	got, fixed := Normalize(s)
-	want := []string{"deinterlace", "live.qualities.1080p.videoBitrateKbps", "live.qualities.720p", "archive.crf"}
+	want := []string{"live.deinterlace", "live.qualities.1080p.videoBitrateKbps", "live.qualities.720p", "archive.encoder", "archive.crf"}
 	if !reflect.DeepEqual(fixed, want) {
 		t.Fatalf("直した項目: %v", fixed)
 	}
 	d := Defaults()
-	if got.Deinterlace != d.Deinterlace || got.Archive.CRF != d.Archive.CRF {
+	if got.Live.Deinterlace != d.Live.Deinterlace || got.Archive.CRF != d.Archive.CRF || got.Archive.Encoder != Software {
 		t.Fatalf("既定に戻す: %+v", got)
 	}
 	wantQ := []Quality{{Name: "1080p", VideoBitrate: 6000, AudioBitrate: 192}, d.Live.Qualities[1], {Name: "480p", VideoBitrate: 900, AudioBitrate: 96}}
@@ -71,5 +72,17 @@ func TestFetch(t *testing.T) {
 	}
 	if got := Fetch(context.Background(), "", logger); got.Error == "" || !reflect.DeepEqual(got.Settings, Defaults()) {
 		t.Fatalf("SERVER_URL がなければ既定: %+v", got)
+	}
+}
+
+func TestResolveUsesCPUWithoutGPU(t *testing.T) {
+	s := Defaults()
+	s.Archive.Encoder = VAAPI
+	if got, notes := Resolve(s, true); !reflect.DeepEqual(got, s) || notes != nil {
+		t.Fatalf("GPU を使えるならそのまま: %+v %v", got, notes)
+	}
+	got, notes := Resolve(s, false)
+	if got.Live.Encoder != Software || got.Archive.Encoder != Software || len(notes) != 2 {
+		t.Fatalf("GPU を使えなければ CPU にする: %+v %v", got, notes)
 	}
 }

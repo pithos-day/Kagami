@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -96,7 +97,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		return result{}, err
 	}
 	settings := m.settings()
-	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir, settings))
+	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir, settings, m.vaapiDevice))
 	subCmd, subStderr := m.ffmpeg(runCtx, subArgs(dir, settings))
 	mainIn, err := mainCmd.StdinPipe()
 	if err != nil {
@@ -253,23 +254,41 @@ func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailbu
 
 // mainArgs は映像と主音声の mp4、字幕のデータの TS を書き出す。
 // 2 つの出力は同じ時間軸になるので、字幕の TS の PTS がそのまま mp4 の再生位置になる
-func mainArgs(dir string, s encoding.Settings) []string {
-	args := []string{
-		"-hide_banner", "-loglevel", "error", "-nostdin",
+func mainArgs(dir string, s encoding.Archive, vaapiDevice string) []string {
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
+	gpu := s.Encoder == encoding.VAAPI
+	if gpu {
+		// デコードとインターレース解除は CPU で行い、エンコードだけ GPU に渡す
+		args = append(args, "-init_hw_device", "vaapi=va:"+vaapiDevice, "-filter_hw_device", "va")
+	}
+	args = append(args,
 		"-fflags", "+discardcorrupt", "-analyzeduration", "10M", "-probesize", "10M",
 		// 二か国語のときは主音声（左）を使う。デコーダーのオプションなので -i の前に置く
 		"-dual_mono_mode", "main",
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:v:0", "-map", "0:a:0",
-	}
+	)
 	// 解像度と画素の縦横比はそのまま（1440x1080 は SAR 4:3 のまま mp4 に入れる）
+	var filters []string
 	if s.Deinterlace != "none" {
-		args = append(args, "-vf", s.Deinterlace)
+		filters = append(filters, s.Deinterlace)
+	}
+	if gpu {
+		filters = append(filters, "format=nv12", "hwupload")
+	}
+	if len(filters) > 0 {
+		args = append(args, "-vf", strings.Join(filters, ","))
+	}
+	if gpu {
+		args = append(args, "-c:v", "h264_vaapi", "-profile:v", s.Profile, "-rc_mode", "CQP", "-qp", strconv.Itoa(s.QP))
+	} else {
+		args = append(args,
+			"-c:v", "libx264", "-preset", s.Preset, "-crf", strconv.Itoa(s.CRF),
+			"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
+		)
 	}
 	return append(args,
-		"-c:v", "libx264", "-preset", s.Archive.Preset, "-crf", strconv.Itoa(s.Archive.CRF),
-		"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.Archive.AudioBitrate)+"k",
+		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.AudioBitrate)+"k",
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, videoFile),
 		"-map", "0:d", "-c:d", "copy",
@@ -280,14 +299,14 @@ func mainArgs(dir string, s encoding.Settings) []string {
 
 // subArgs は副音声だけの m4a を書き出す。二か国語のときは副音声（右）を使う。
 // 第 2 音声がない番組では tsreadex が第 1 音声を複製するので、そのときは捨てる
-func subArgs(dir string, s encoding.Settings) []string {
+func subArgs(dir string, s encoding.Archive) []string {
 	return []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin",
 		"-fflags", "+discardcorrupt", "-analyzeduration", "10M", "-probesize", "10M",
 		"-dual_mono_mode", "sub",
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:a:1",
-		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.Archive.SubAudioBitrate) + "k",
+		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.SubAudioBitrate) + "k",
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, SubAudioFile),
 	}

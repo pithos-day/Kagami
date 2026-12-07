@@ -199,29 +199,36 @@ export const ja = {
   'appSettings.encoding.description':
     'ライブと録画の再生（HLS）と、録画の保存用の mp4 を H.264 に変換する設定です。',
   'appSettings.encoding.restart':
-    '変更は transcoder を再起動すると反映されます。再起動すると視聴中の再生とエンコード中の録画は止まり、巻き戻し用に残した区間も消えます。',
+    '変更は transcoder を再起動すると反映されます。再起動すると視聴中の再生とエンコード中の録画は止まり、巻き戻し用に残した区間も消えます。すでに作った mp4 は作り直しません。',
   'appSettings.encoding.pending':
     '保存した設定はまだ反映されていません。transcoder を再起動してください:',
   'appSettings.encoding.savedRestart': '保存しました。transcoder を再起動すると反映されます',
   'appSettings.encoding.reset': '既定に戻す',
-  'appSettings.encoding.common': '共通（再生と保存用の mp4）',
+  'appSettings.encoding.tabs': '設定する変換',
+  'appSettings.encoding.live': '再生',
+  'appSettings.encoding.live.description':
+    'ライブと録画を見るときの変換（HLS）です。同じチャンネルのライブは全員で 1 本の変換を共有します。',
+  'appSettings.encoding.archive': '録画',
+  'appSettings.encoding.archive.description':
+    '録画を保存用の mp4 にする変換です。解像度はそのままで、字幕と副音声は別に残します。',
+  'appSettings.encoding.encoder': 'エンコーダー',
+  'appSettings.encoding.encoder.vaapi': 'GPU（VAAPI・h264_vaapi）',
+  'appSettings.encoding.encoder.software': 'CPU（libx264）',
+  'appSettings.encoding.encoder.noGpu':
+    'この環境では GPU を使えません（TRANSCODER_HWACCEL=software）',
   'appSettings.encoding.profile': 'プロファイル',
   'appSettings.encoding.deinterlace': 'インターレース解除',
   'appSettings.encoding.deinterlace.none': 'しない',
   'appSettings.encoding.deinterlace.gpu':
-    'GPU（VAAPI）で変換する再生では、しないとき以外は deinterlace_vaapi で解除します',
-  'appSettings.encoding.live': '再生（ライブ・録画の HLS）',
-  'appSettings.encoding.live.description':
-    '画質ごとのビットレートです。最大ビットレートは 4/3 倍、バッファは 2 倍にします。',
+    'GPU では、しないとき以外は deinterlace_vaapi で解除します',
   'appSettings.encoding.preset': 'プリセット',
-  'appSettings.encoding.preset.gpu': 'いまは GPU（VAAPI）で変換しているので使いません',
+  'appSettings.encoding.live.bitrate':
+    '画質ごとのビットレートです。最大ビットレートは 4/3 倍、バッファは 2 倍にします。',
   'appSettings.encoding.videoBitrate': '{name} 映像（kbps）',
   'appSettings.encoding.audioBitrate': '{name} 音声（kbps）',
-  'appSettings.encoding.archive': '保存用の mp4',
-  'appSettings.encoding.archive.description':
-    'いつも CPU（libx264）で、解像度はそのまま変換します。',
-  'appSettings.encoding.crf': 'CRF（品質）',
-  'appSettings.encoding.crf.hint': '小さいほど高画質で大きくなる',
+  'appSettings.encoding.crf': '品質（CRF）',
+  'appSettings.encoding.qp': '品質（QP）',
+  'appSettings.encoding.quality.hint': '小さいほど高画質で大きくなる',
   'appSettings.encoding.archiveAudio': '音声（kbps）',
   'appSettings.encoding.subAudio': '副音声（kbps）',
   'appSettings.encoding.fixed':

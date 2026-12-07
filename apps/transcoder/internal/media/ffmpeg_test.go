@@ -10,9 +10,16 @@ import (
 
 func indexOf(args []string, v string) int { return slices.Index(args, v) }
 
+// liveWith は既定の再生の設定で、エンコーダーだけを変えたもの
+func liveWith(encoder string) encoding.Live {
+	l := encoding.Defaults().Live
+	l.Encoder = encoder
+	return l
+}
+
 func TestArgsVAAPILive(t *testing.T) {
 	q, _ := FindQuality("720p")
-	args := Encoder{HWAccel: "vaapi", VAAPIDevice: "/dev/dri/renderD128"}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0])
+	args := Encoder{VAAPIDevice: "/dev/dri/renderD128", Settings: liveWith(encoding.VAAPI)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0])
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -45,7 +52,7 @@ func TestArgsVAAPILive(t *testing.T) {
 
 func TestArgsSoftwareRecorded(t *testing.T) {
 	q, _ := FindQuality("480p")
-	args := Encoder{HWAccel: "software"}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, Probes[1])
+	args := Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, Probes[1])
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -73,11 +80,11 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 
 func TestArgsSubAudio(t *testing.T) {
 	q, _ := FindQuality("720p")
-	joined := strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q, Probes[0]), " ")
+	joined := strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q, Probes[0]), " ")
 	if !strings.Contains(joined, "-dual_mono_mode sub") || !strings.Contains(joined, "-map 0:a:1") {
 		t.Errorf("副音声は第 2 音声の右: %s", joined)
 	}
-	joined = strings.Join(Encoder{HWAccel: "software"}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	joined = strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
 	if !strings.Contains(joined, "-dual_mono_mode main") || !strings.Contains(joined, "-map 0:a:0") {
 		t.Errorf("既定は主音声: %s", joined)
 	}
@@ -120,24 +127,26 @@ func TestValidate(t *testing.T) {
 
 func TestArgsFollowEncodingSettings(t *testing.T) {
 	s := encoding.Defaults()
-	s.Profile, s.Deinterlace, s.Live.Preset = "main", "none", "fast"
+	s.Live.Profile, s.Live.Deinterlace, s.Live.Preset = "main", "none", "fast"
 	s.Live.Qualities[1].VideoBitrate = 4500
 	q, _ := QualitiesFor(s).Find("720p")
 	if q.VideoBitrate != 4500 || q.Width != 1280 {
 		t.Fatalf("設定のビットレートで、解像度はそのまま: %+v", q)
 	}
-	soft := strings.Join(Encoder{HWAccel: "software", Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	s.Live.Encoder = encoding.Software
+	soft := strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
 	for _, want := range []string{"-vf scale=1280:720,setsar=1", "-preset fast -profile:v main", "-b:v 4500k -maxrate 6000k -bufsize 9000k"} {
 		if !strings.Contains(soft, want) {
 			t.Fatalf("%q がない: %s", want, soft)
 		}
 	}
-	gpu := strings.Join(Encoder{HWAccel: "vaapi", Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	s.Live.Encoder = encoding.VAAPI
+	gpu := strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
 	if !strings.Contains(gpu, "-vf scale_vaapi=w=1280:h=720 -c:v h264_vaapi -profile:v main") || strings.Contains(gpu, "-preset") {
 		t.Fatalf("GPU は解除せず、プリセットも使わない: %s", gpu)
 	}
-	s.Deinterlace = "bwdif"
-	soft = strings.Join(Encoder{HWAccel: "software", Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	s.Live.Encoder, s.Live.Deinterlace = encoding.Software, "bwdif"
+	soft = strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
 	if !strings.Contains(soft, "-vf bwdif,scale=1280:720,setsar=1") {
 		t.Fatalf("bwdif で解除する: %s", soft)
 	}

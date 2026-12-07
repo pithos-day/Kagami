@@ -98,8 +98,10 @@ type Manager struct {
 	// prefixes は視聴したときの巻き戻し用のセグメント。nil なら録画の前に足さない
 	prefixes Prefixes
 	// 変換設定（SetEncoding で決める）。空なら既定の値
-	encoding encoding.Settings
-	now      func() time.Time
+	encoding encoding.Archive
+	// GPU で変換するときのデバイス
+	vaapiDevice string
+	now         func() time.Time
 
 	mu   sync.Mutex
 	jobs map[int64]*job
@@ -130,12 +132,14 @@ func New(dir string, tools Tools, epgStationURL string, follower Follower, logge
 	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, follower: follower, logger: logger, now: time.Now, jobs: map[int64]*job{}}, nil
 }
 
-// SetEncoding は変換設定を決める。ジョブを始める前に呼ぶ
-func (m *Manager) SetEncoding(s encoding.Settings) { m.encoding = s }
+// SetEncoding は変換設定と、GPU で変換するときのデバイスを決める。ジョブを始める前に呼ぶ
+func (m *Manager) SetEncoding(s encoding.Archive, vaapiDevice string) {
+	m.encoding, m.vaapiDevice = s, vaapiDevice
+}
 
-func (m *Manager) settings() encoding.Settings {
-	if m.encoding.Profile == "" {
-		return encoding.Defaults()
+func (m *Manager) settings() encoding.Archive {
+	if m.encoding.Encoder == "" {
+		return encoding.Defaults().Archive
 	}
 	return m.encoding
 }
