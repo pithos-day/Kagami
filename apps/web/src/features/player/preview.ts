@@ -4,7 +4,18 @@
  */
 
 import type { AudioTrack } from './session.ts';
+import {
+  type ReadyStoryboard,
+  type StoryboardCell,
+  storyboardCell,
+  storyboardSheetUrl,
+} from './storyboard.ts';
 import type { Range } from './timeline.ts';
+
+/** 再生バーに出す画像。sprite はスプライト画像の 1 マスを切り出す */
+export type PreviewImage =
+  | { kind: 'image'; url: string }
+  | ({ kind: 'sprite'; url: string } & StoryboardCell);
 
 /** ライブで見た区間の画像を区切る間隔（HLS のセグメント長と同じ） */
 const LIVE_STEP_MS = 2000;
@@ -23,6 +34,28 @@ export const recordedPreviewUrl = (videoFileId: number, position: number, durati
   const step = recordedPreviewStep(duration);
   const rounded = Math.max(0, Math.floor(position / step) * step);
   return `/api/play/preview/recorded/${videoFileId}?position=${rounded}`;
+};
+
+/** 読み込み済みのスプライト画像（useStoryboard） */
+type LoadedStoryboard = {
+  videoFileId: number;
+  board: ReadyStoryboard;
+  loaded: ReadonlySet<number>;
+};
+
+/** 録画の position 秒の画像。スプライト画像を読み込み済みならそこから切り出し、まだなら 1 枚ずつ作る */
+export const recordedPreview = (
+  videoFileId: number,
+  position: number,
+  duration: number,
+  storyboard?: LoadedStoryboard,
+): PreviewImage => {
+  if (storyboard?.videoFileId === videoFileId) {
+    const cell = storyboardCell(storyboard.board, position);
+    if (storyboard.loaded.has(cell.sheet))
+      return { kind: 'sprite', url: storyboardSheetUrl(videoFileId, cell.sheet), ...cell };
+  }
+  return { kind: 'image', url: recordedPreviewUrl(videoFileId, position, duration) };
 };
 
 /**

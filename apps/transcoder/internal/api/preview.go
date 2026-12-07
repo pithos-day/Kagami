@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/storyboard"
 )
 
 // Previewer は再生バーにカーソルを合わせたときの縮小画像を作る
@@ -18,9 +19,50 @@ type Previewer interface {
 	Live(ctx context.Context, key string, at time.Time) ([]byte, error)
 }
 
+// Storyboards は録画の全体を何枚かにまとめたスプライト画像。nil なら使わない
+type Storyboards interface {
+	Get(ctx context.Context, videoFileID int64) (storyboard.State, *storyboard.Manifest)
+	Sheet(videoFileID int64, n int) (string, bool)
+}
+
 // NewPreviewHandler は /api/play/preview/* を返す。だれでも見られる（server がログインを確かめる）
-func NewPreviewHandler(p Previewer, logger *slog.Logger) http.Handler {
+func NewPreviewHandler(p Previewer, sb Storyboards, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
+	// 録画のスプライト画像の並び。まだなければ作り始めて pending を返す（画面はそれまで 1 枚ずつの画像を使う）
+	mux.HandleFunc("GET /api/play/preview/recorded/{videoFileId}/storyboard", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("videoFileId"), 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "録画の指定が正しくありません")
+			return
+		}
+		state, m := storyboard.Unavailable, (*storyboard.Manifest)(nil)
+		if sb != nil {
+			state, m = sb.Get(r.Context(), id)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, struct {
+			State storyboard.State `json:"state"`
+			*storyboard.Manifest
+		}{state, m})
+	})
+	// n 枚目のスプライト画像
+	mux.HandleFunc("GET /api/play/preview/recorded/{videoFileId}/storyboard/{sheet}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("videoFileId"), 10, 64)
+		n, nerr := strconv.Atoi(r.PathValue("sheet"))
+		if err != nil || nerr != nil || sb == nil {
+			writeError(w, http.StatusNotFound, media.ErrNoPreview.Error())
+			return
+		}
+		path, ok := sb.Sheet(id, n)
+		if !ok {
+			writeError(w, http.StatusNotFound, media.ErrNoPreview.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		// 作り直しても同じ画像になる
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeFile(w, r, path)
+	})
 	// 録画ファイル（TS か mp4）の position 秒
 	mux.HandleFunc("GET /api/play/preview/recorded/{videoFileId}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("videoFileId"), 10, 64)

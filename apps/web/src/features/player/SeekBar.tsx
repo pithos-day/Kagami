@@ -3,8 +3,9 @@ import { t } from '../../i18n/index.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
-import { livePreviewUrl, recordedPreviewUrl } from './preview.ts';
+import { livePreviewUrl, type PreviewImage, recordedPreview } from './preview.ts';
 import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
+import { useStoryboard } from './storyboard.ts';
 import {
   availableRanges,
   formatClock,
@@ -32,8 +33,8 @@ type Bar = {
   seek: (ratio: number) => void;
   /** 0〜1 の位置の時刻の表示 */
   label: (ratio: number) => string;
-  /** 0〜1 の位置の画像の URL。画像がない位置（未来や見ていない区間）なら undefined */
-  preview?: (ratio: number) => string | undefined;
+  /** 0〜1 の位置の画像。画像がない位置（未来や見ていない区間）なら undefined */
+  preview?: (ratio: number) => PreviewImage | undefined;
 };
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -45,6 +46,8 @@ const useBar = (
 ): Bar | undefined => {
   useTick(video);
   const fragments = useFragments(hls);
+  // 録画は全体のスプライト画像を使う（ライブの録画中のファイルは伸びていくので作らない）
+  const storyboard = useStoryboard(timeline.kind === 'live' ? undefined : timeline.videoFileId);
 
   if (timeline.kind === 'live') {
     if (!hls) return undefined;
@@ -83,11 +86,11 @@ const useBar = (
         const wall = start + r * span;
         if (wall > Date.now()) return undefined;
         const live = timeline.preview && livePreviewUrl(timeline.preview, received, wall);
-        if (live) return live;
+        if (live) return { kind: 'image', url: live };
         // 見ていない区間は録画中のファイルから
         if (recording?.videoFileId === undefined || wall < recording.from) return undefined;
         const recorded = (Date.now() - recording.from) / 1000;
-        return recordedPreviewUrl(recording.videoFileId, (wall - recording.from) / 1000, recorded);
+        return recordedPreview(recording.videoFileId, (wall - recording.from) / 1000, recorded);
       },
     };
   }
@@ -106,7 +109,7 @@ const useBar = (
       preview: (r) =>
         timeline.videoFileId === undefined
           ? undefined
-          : recordedPreviewUrl(timeline.videoFileId, r * duration, duration),
+          : recordedPreview(timeline.videoFileId, r * duration, duration, storyboard),
     };
   }
 
@@ -125,7 +128,7 @@ const useBar = (
     preview: (r) =>
       timeline.videoFileId === undefined
         ? undefined
-        : recordedPreviewUrl(timeline.videoFileId, r * duration, duration),
+        : recordedPreview(timeline.videoFileId, r * duration, duration, storyboard),
   };
 };
 
@@ -240,13 +243,15 @@ export const SeekBar = ({
   );
 };
 
-/** 縮小画像の幅（px）。transcoder は 16:9 で作る */
+/** 縮小画像の大きさ（px）。transcoder は 16:9 で作る */
 const PREVIEW_WIDTH = 176;
+const PREVIEW_HEIGHT = (PREVIEW_WIDTH * 9) / 16;
 /** カーソルを止めてから画像を読むまで（ms）。動かしている間は読まない */
 const PREVIEW_DELAY = 120;
 
 /**
  * カーソルの位置の時刻と、その位置の画像。画像はバーの端で切れないよう、バーの内側に収める。
+ * スプライト画像は読み込み済みなので待たずに切り出す。1 枚ずつの画像はカーソルが止まってから読み、
  * 読めない画像（見ていない区間や消えたセグメント）は出さず、時刻だけにする
  */
 const SeekTooltip = ({
@@ -256,16 +261,18 @@ const SeekTooltip = ({
 }: {
   ratio: number;
   label: string;
-  preview: string | undefined;
+  preview: PreviewImage | undefined;
 }) => {
-  const url = useDebounced(preview, PREVIEW_DELAY);
+  const sprite = preview?.kind === 'sprite' ? preview : undefined;
+  const single = preview?.kind === 'image' ? preview.url : undefined;
+  const url = useDebounced(single, PREVIEW_DELAY);
   const [loaded, setLoaded] = useState<string>();
   const [failed, setFailed] = useState<string>();
   // 位置が画像のない区間に入ったら、前の画像を出し続けない
   useEffect(() => {
-    if (preview === undefined) setLoaded(undefined);
-  }, [preview]);
-  const showImage = preview !== undefined && loaded !== undefined;
+    if (single === undefined) setLoaded(undefined);
+  }, [single]);
+  const showImage = sprite !== undefined || (single !== undefined && loaded !== undefined);
   const half = PREVIEW_WIDTH / 2;
   return (
     <div
@@ -276,12 +283,26 @@ const SeekTooltip = ({
           : `${ratio * 100}%`,
       }}
     >
-      {preview !== undefined && url !== undefined && url !== failed && (
+      {sprite && (
+        <div
+          className="rounded border border-white/30 bg-black shadow-lg"
+          style={{
+            width: PREVIEW_WIDTH,
+            height: PREVIEW_HEIGHT,
+            backgroundImage: `url(${sprite.url})`,
+            // 枠の下まで含めた大きさで 1 マスを合わせる
+            backgroundOrigin: 'border-box',
+            backgroundSize: `${sprite.columns * PREVIEW_WIDTH}px ${sprite.sheetRows * PREVIEW_HEIGHT}px`,
+            backgroundPosition: `-${sprite.column * PREVIEW_WIDTH}px -${sprite.row * PREVIEW_HEIGHT}px`,
+          }}
+        />
+      )}
+      {single !== undefined && url !== undefined && url !== failed && (
         <img
           src={url}
           alt=""
           width={PREVIEW_WIDTH}
-          height={(PREVIEW_WIDTH * 9) / 16}
+          height={PREVIEW_HEIGHT}
           className={
             showImage
               ? 'aspect-video rounded border border-white/30 bg-black object-cover shadow-lg'

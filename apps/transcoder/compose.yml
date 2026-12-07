@@ -17,6 +17,8 @@ services:
       MIRAKURUN_URL: ${MIRAKURUN_URL:?MIRAKURUN_URL を .env に設定してください}
       EPGSTATION_URL: ${EPGSTATION_URL:?EPGSTATION_URL を .env に設定してください}
       TRANSCODER_ARCHIVE_DIR: /archive
+      # 再生バーのスプライト画像（録画 1 本で 1〜2MB、500 本まで）
+      TRANSCODER_STORYBOARD_DIR: /storyboard
       # チューナーの C/N を読む tuner-signal の URL（任意）。例: http://tuner-signal:8084
       TUNER_SIGNAL_URL: ${TUNER_SIGNAL_URL:-}
       # 起動したときにエンコード設定（アプリ設定で変える）を読む server。変えた設定は transcoder を再起動すると反映される
@@ -24,6 +26,7 @@ services:
     # 録画を保存用の mp4 にエンコードする作業場所（1 本あたり数 GB）
     volumes:
       - ../../data/transcoder:/archive
+      - ../../data/transcoder-storyboard:/storyboard
     # VAAPI を使わない環境（TRANSCODER_HWACCEL=software）では devices と group_add を消す
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128

@@ -22,6 +22,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/storyboard"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tunersignal"
 )
@@ -143,7 +144,13 @@ func run(logger *slog.Logger) error {
 		probe.SetCN(signals.CN)
 	}
 	go probe.Run(ctx)
-	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), logger))
+	// 録画の再生バーのスプライト画像。録画を開いたときに 1 本ずつ作る
+	storyboards, err := storyboard.New(cfg.StoryboardDir, cfg.StoryboardKeep, media.StoryboardSource{Runtime: rt}, logger)
+	if err != nil {
+		return err
+	}
+	go storyboards.Run(ctx)
+	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

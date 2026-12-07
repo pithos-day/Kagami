@@ -38,7 +38,11 @@ type Config struct {
 	LiveLinger time.Duration
 	// 録画を保存用の mp4 にエンコードする作業場所。数 GB 使うので、永続化したディスクに置く
 	ArchiveDir string
-	FFprobe    string
+	// 再生バーのスプライト画像（録画 1 本で 1〜2MB）を置く場所。作り直しを減らすため、永続化したディスクに置く
+	StoryboardDir string
+	// スプライト画像を残す録画の数。超えたら古いものから消す
+	StoryboardKeep int
+	FFprobe        string
 	// tuner-signal の URL（チューナーの C/N を読む）。空なら C/N は出さない
 	TunerSignalURL string
 	// Kagami の server の URL。起動したときにエンコード設定を読む。空なら既定の設定で変換する
@@ -54,6 +58,8 @@ func Load() (Config, error) {
 		FFmpeg:            env("FFMPEG", "ffmpeg"),
 		FFprobe:           env("FFPROBE", "ffprobe"),
 		ArchiveDir:        env("TRANSCODER_ARCHIVE_DIR", "/tmp/kagami-archive"),
+		StoryboardDir:     env("TRANSCODER_STORYBOARD_DIR", "/tmp/kagami-storyboard"),
+		StoryboardKeep:    500,
 		TSReadEx:          env("TSREADEX", "tsreadex"),
 		HWAccel:           env("TRANSCODER_HWACCEL", "vaapi"),
 		VAAPIDevice:       env("VAAPI_DEVICE", "/dev/dri/renderD128"),
