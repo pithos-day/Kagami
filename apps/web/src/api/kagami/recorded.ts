@@ -9,6 +9,8 @@ export type RecordedMeta = {
   favorites: Record<string, number>;
   /** 自分がお気に入りにした録画 */
   myFavorites: string[];
+  /** 保存した実況コメントの数。0 件の録画とまだ保存していない録画は入らない */
+  comments: Record<string, number>;
   /** 自分がどこまで見たか（録画の先頭からの秒） */
   progress: Record<string, number>;
   /** 保存用の mp4 にエンコードした記録 */

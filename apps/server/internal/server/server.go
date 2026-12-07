@@ -63,17 +63,18 @@ type Config struct {
 }
 
 type Server struct {
-	cfg        Config
-	store      *store.Store
-	epg        *httputil.ReverseProxy
-	socket     *httputil.ReverseProxy
-	transcoder *httputil.ReverseProxy
-	client     *http.Client
-	usage      usageCache
-	jikkyo     jikkyoCache
-	threads    threadCache
-	nicoCache  nicoUserCache
-	related    relatedCache
+	cfg               Config
+	store             *store.Store
+	epg               *httputil.ReverseProxy
+	socket            *httputil.ReverseProxy
+	transcoder        *httputil.ReverseProxy
+	client            *http.Client
+	usage             usageCache
+	jikkyo            jikkyoCache
+	threads           threadCache
+	nicoCache         nicoUserCache
+	related           relatedCache
+	commentCountCache commentCountCache
 }
 
 type ctxKey struct{}

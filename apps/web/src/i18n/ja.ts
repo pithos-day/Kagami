@@ -65,6 +65,7 @@ export const ja = {
   'recorded.mine': 'マイ録画',
   'recorded.mine.empty': '自分が予約した録画はありません。',
   'recorded.favorites': 'お気に入り',
+  'recorded.comments': 'コメント {count} 件',
   'recorded.favorites.empty': 'お気に入りにした録画はありません。録画のページの☆で追加できます。',
   'recorded.count': '{count} 件',
   'recorded.favorite.add': 'お気に入りに追加',

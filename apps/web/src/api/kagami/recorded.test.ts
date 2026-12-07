@@ -5,6 +5,7 @@ const meta: RecordedMeta = {
   owners: {},
   favorites: { '1': 2 },
   myFavorites: [],
+  comments: {},
   progress: {},
   archives: {},
 };

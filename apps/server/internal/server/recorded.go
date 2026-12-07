@@ -196,8 +196,10 @@ func listAllRecorded[T any](ctx context.Context, srv *Server) ([]T, error) {
 func (srv *Server) recordedMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		store.RecordedMeta
-		ArchiveTSRetentionMs int64 `json:"archiveTsRetentionMs"`
-	}{srv.store.RecordedMeta(userFrom(r.Context()).ID), srv.cfg.ArchiveTSRetention.Milliseconds()})
+		// 録画 ID → 保存した実況コメントの数
+		Comments             map[string]int `json:"comments"`
+		ArchiveTSRetentionMs int64          `json:"archiveTsRetentionMs"`
+	}{srv.store.RecordedMeta(userFrom(r.Context()).ID), srv.commentCounts(), srv.cfg.ArchiveTSRetention.Milliseconds()})
 }
 
 func recordedID(w http.ResponseWriter, r *http.Request) (int64, bool) {

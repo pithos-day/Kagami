@@ -1,4 +1,4 @@
-import { Star } from 'lucide-react';
+import { MessageSquareText, Star } from 'lucide-react';
 import { Link } from 'react-router';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
@@ -16,11 +16,13 @@ type Item = Omit<Parameters<typeof RecordedThumbnail>[0]['item'], 'videoFiles'> 
   videoFiles?: { id: number; type: 'ts' | 'encoded'; size: number }[];
 };
 
-/** 録画の一覧の 1 件。サムネイル・チャンネルと時刻・番組名・予約した人・お気に入りの数 */
+/** 録画の一覧の 1 件。サムネイル・チャンネルと時刻・番組名・予約した人・お気に入りとコメントの数 */
 export const RecordedCard = ({ item }: { item: Item }) => {
   const meta = useRecordedMeta();
   const owner = meta.data?.owners[item.id];
   const favorites = meta.data?.favorites[item.id] ?? 0;
+  const comments = meta.data?.comments[item.id] ?? 0;
+  const commentsLabel = t('recorded.comments', { count: comments.toLocaleString() });
   const size = item.videoFiles?.reduce((sum, file) => sum + file.size, 0) ?? 0;
   return (
     <Link to={`/recorded/${item.id}`} className="recorded-card">
@@ -39,6 +41,17 @@ export const RecordedCard = ({ item }: { item: Item }) => {
               aria-label={t('recorded.favorites')}
             />
             {favorites}
+          </span>
+        )}
+        {comments > 0 && (
+          <span
+            role="img"
+            className="inline-flex items-center gap-0.5 tabular-nums"
+            title={commentsLabel}
+            aria-label={commentsLabel}
+          >
+            <MessageSquareText className="size-3.5" aria-hidden />
+            <span aria-hidden>{comments.toLocaleString()}</span>
           </span>
         )}
         {size > 0 && <span>{formatBytes(size)}</span>}
