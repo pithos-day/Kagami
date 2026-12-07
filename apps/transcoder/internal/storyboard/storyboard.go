@@ -196,6 +196,12 @@ func (s *Store) path(videoFileID int64) string {
 	return filepath.Join(s.dir, strconv.FormatInt(videoFileID, 10))
 }
 
+// Ready は作り終えたスプライト画像の並び。まだなければ作り始めずに false を返す
+func (s *Store) Ready(videoFileID int64) (*Manifest, bool) {
+	m, err := s.read(videoFileID)
+	return m, err == nil
+}
+
 func (s *Store) read(videoFileID int64) (*Manifest, error) {
 	b, err := os.ReadFile(filepath.Join(s.path(videoFileID), manifestName))
 	if err != nil {

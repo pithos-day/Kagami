@@ -75,6 +75,11 @@ func (f *fakeStoryboards) Get(_ context.Context, id int64) (storyboard.State, *s
 	return storyboard.Pending, nil
 }
 
+func (f *fakeStoryboards) Ready(id int64) (*storyboard.Manifest, bool) {
+	_, m := f.Get(context.Background(), id)
+	return m, m != nil
+}
+
 func (f *fakeStoryboards) Sheet(id int64, n int) (string, bool) { return f.sheet, id == 1 && n == 0 }
 
 func TestStoryboardHandler(t *testing.T) {
@@ -91,6 +96,9 @@ func TestStoryboardHandler(t *testing.T) {
 	for path, want := range map[string]string{
 		"/api/play/preview/recorded/1/storyboard": `{"state":"ready","step":2,"count":15,"sheets":1,"columns":10,"rows":10,"width":192,"height":108}`,
 		"/api/play/preview/recorded/2/storyboard": `{"state":"pending"}`,
+		// peek は作り始めない
+		"/api/play/preview/recorded/1/storyboard?peek=1": `{"state":"ready","step":2,"count":15,"sheets":1,"columns":10,"rows":10,"width":192,"height":108}`,
+		"/api/play/preview/recorded/2/storyboard?peek=1": `{"state":"unavailable"}`,
 	} {
 		w := get(h, path)
 		if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusOK || got != want {

@@ -22,13 +22,16 @@ type Previewer interface {
 // Storyboards は録画の全体を何枚かにまとめたスプライト画像。nil なら使わない
 type Storyboards interface {
 	Get(ctx context.Context, videoFileID int64) (storyboard.State, *storyboard.Manifest)
+	// Ready は作り終えていれば返す（作り始めない）
+	Ready(videoFileID int64) (*storyboard.Manifest, bool)
 	Sheet(videoFileID int64, n int) (string, bool)
 }
 
 // NewPreviewHandler は /api/play/preview/* を返す。だれでも見られる（server がログインを確かめる）
 func NewPreviewHandler(p Previewer, sb Storyboards, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	// 録画のスプライト画像の並び。まだなければ作り始めて pending を返す（画面はそれまで 1 枚ずつの画像を使う）
+	// 録画のスプライト画像の並び。まだなければ作り始めて pending を返す（画面はそれまで 1 枚ずつの画像を使う）。
+	// ?peek=1 なら作り始めず、できていなければ unavailable を返す（server がサムネイルの候補を選ぶときに使う）
 	mux.HandleFunc("GET /api/play/preview/recorded/{videoFileId}/storyboard", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("videoFileId"), 10, 64)
 		if err != nil || id <= 0 {
@@ -36,7 +39,13 @@ func NewPreviewHandler(p Previewer, sb Storyboards, logger *slog.Logger) http.Ha
 			return
 		}
 		state, m := storyboard.Unavailable, (*storyboard.Manifest)(nil)
-		if sb != nil {
+		switch {
+		case sb == nil:
+		case r.URL.Query().Get("peek") == "1":
+			if ready, ok := sb.Ready(id); ok {
+				state, m = storyboard.Ready, ready
+			}
+		default:
 			state, m = sb.Get(r.Context(), id)
 		}
 		w.Header().Set("Cache-Control", "no-store")

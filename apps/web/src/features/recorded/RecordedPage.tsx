@@ -9,7 +9,9 @@ import { Pager } from './Pager.tsx';
 import { RecordedCard } from './RecordedCard.tsx';
 import { RecordedTabs } from './RecordedTabs.tsx';
 import { StorageLimitPanel, StorageSummary } from './StorageStatus.tsx';
+import { ThumbnailPatternSwitch } from './ThumbnailPatternSwitch.tsx';
 import { TrashedNotice } from './TrashedNotice.tsx';
+import { useThumbnailPattern } from './thumbnailPattern.ts';
 
 export const RecordedPage = () => {
   // 検索語（?q=）とページ（?page=）は URL に持たせ、詳細から戻ったときに同じ一覧を開く
@@ -43,11 +45,17 @@ export const RecordedPage = () => {
   }
 
   const recorded = useRecordedList({ keyword, page });
+  // サムネイルの選び方（試験的な機能を出していなければ undefined）
+  const pattern = useThumbnailPattern();
   const pageCount = recorded.data ? Math.ceil(recorded.data.total / RECORDED_PAGE_SIZE) : 0;
 
   return (
     <section className="page">
-      <RecordedTabs />
+      {/* 右上はサムネイルの選び方の切り替え（試験的な機能を出しているときだけ） */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
+        <RecordedTabs />
+        <ThumbnailPatternSwitch />
+      </div>
       <TrashedNotice />
       <div className="page-header">
         <h1>{t('recorded.title', { count: recorded.data?.total ?? '' })}</h1>
@@ -75,7 +83,7 @@ export const RecordedPage = () => {
       <ul className="recorded-grid">
         {recorded.data?.records.map((item) => (
           <li key={item.id}>
-            <RecordedCard item={item} />
+            <RecordedCard item={item} pattern={pattern} />
           </li>
         ))}
       </ul>
