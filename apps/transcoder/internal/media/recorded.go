@@ -126,38 +126,66 @@ func (rt Runtime) Recordings(ctx context.Context) ([]Recording, error) {
 	return out, nil
 }
 
-func (rt Runtime) seekRecorded(ctx context.Context, url string, position float64) (int64, float64, error) {
+// recordedClock は録画の TS で時刻からバイト位置を見積もるための値。ok が false なら時刻が分からない
+type recordedClock struct {
+	duration float64
+	size     int64
+	pid      int
+	first    int64
+	ok       bool
+}
+
+// readClock は録画の長さ・大きさと、先頭の PCR を読む
+func readClock(ctx context.Context, url string) (recordedClock, error) {
 	duration, err := epgstation.VideoDuration(ctx, url)
 	if err != nil {
-		return 0, 0, err
+		return recordedClock{}, err
 	}
 	head, size, err := readChunk(ctx, url, 0)
 	if err != nil {
-		return 0, 0, err
+		return recordedClock{}, err
 	}
 	pid, first, ok := firstPCR(head, -1)
-	if !ok || duration <= 0 || size <= probeBytes {
+	return recordedClock{
+		duration: duration,
+		size:     size,
+		pid:      pid,
+		first:    first,
+		ok:       ok && duration > 0 && size > probeBytes,
+	}, nil
+}
+
+func (rt Runtime) seekRecorded(ctx context.Context, url string, position float64) (int64, float64, error) {
+	clock, err := readClock(ctx, url)
+	if err != nil {
+		return 0, 0, err
+	}
+	return seekWithClock(ctx, url, clock, position)
+}
+
+// seekWithClock は position 秒のバイト位置を、平均ビットレートで見積もってから PCR で補正して探す
+func seekWithClock(ctx context.Context, url string, clock recordedClock, position float64) (int64, float64, error) {
+	if !clock.ok {
 		// 時刻が分からないときは先頭から再生する
 		return 0, 0, nil
 	}
-
-	bytesPerSecond := float64(size) / duration
-	offset := clampOffset(int64(position*bytesPerSecond), size)
+	bytesPerSecond := float64(clock.size) / clock.duration
+	offset := clampOffset(int64(position*bytesPerSecond), clock.size)
 	start := 0.0
 	for range seekAttempts {
 		chunk, _, err := readChunk(ctx, url, offset)
 		if err != nil {
 			return 0, 0, err
 		}
-		_, pcr, ok := firstPCR(chunk, pid)
+		_, pcr, ok := firstPCR(chunk, clock.pid)
 		if !ok {
 			return offset, position, nil
 		}
-		start = float64((pcr-first+pcrWrap)%pcrWrap) / pcrHz
+		start = float64((pcr-clock.first+pcrWrap)%pcrWrap) / pcrHz
 		if math.Abs(start-position) <= seekTolerance {
 			break
 		}
-		offset = clampOffset(offset+int64((position-start)*bytesPerSecond), size)
+		offset = clampOffset(offset+int64((position-start)*bytesPerSecond), clock.size)
 	}
 	return offset, start, nil
 }
