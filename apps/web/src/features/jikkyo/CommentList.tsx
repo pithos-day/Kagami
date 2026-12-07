@@ -1,7 +1,7 @@
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { cn } from 'cn';
 import { ArrowDown, ChevronDown, Ellipsis, MessageSquareText } from 'lucide-react';
 import {
-  type CSSProperties,
   memo,
   type RefObject,
   useCallback,
@@ -40,6 +40,11 @@ import type { JikkyoComment } from './socket.ts';
 const TICK_MS = 500;
 /** 「コピーしました」を出しておく時間 */
 const NOTICE_MS = 1500;
+/** 測る前の行の高さの見積もり（1 行の本文の高さ）。描いたあとに測った高さで置き換わる */
+const ROW_ESTIMATE_PX = 28;
+/** 見えている行の上下に余分に描く行の数（速くスクロールしても空白が見えないように） */
+const OVERSCAN = 15;
+const estimateRowSize = () => ROW_ESTIMATE_PX;
 
 const COLUMN_LABEL = {
   no: 'commentList.column.no',
@@ -261,6 +266,21 @@ const CommentRows = ({
   const stopFollowing = () => setFollowing(false);
   const anchor = wall === undefined ? comments.length - 1 : lastIndexAtOrBefore(comments, wall);
 
+  // 数千〜数万行になるので、見えている行とその上下だけを描く。
+  // 行の高さは本文の折り返しで変わるので、描いた行を測って位置を決める
+  // getItemKey が変わると全行の位置を計算し直すので、コメントが替わったときだけ作り直す
+  const getItemKey = useCallback((i: number) => comments[i].key, [comments]);
+  const virtualizer = useVirtualizer({
+    count: comments.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: estimateRowSize,
+    overscan: OVERSCAN,
+    getItemKey,
+    // 再生に合わせたスクロールを描画の中から呼ぶので、flushSync を使わない
+    useFlushSync: false,
+  });
+  const items = virtualizer.getVirtualItems();
+
   // 再生位置のコメントが一番下に来るようにスクロールする
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -268,25 +288,21 @@ const CommentRows = ({
     // 本文を選んでいる間は動かさない（選んだところがずれる）
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
-    if (anchor < 0) {
-      el.scrollTop = 0;
-      return;
-    }
-    const row = el.querySelector<HTMLElement>(`[data-index="${anchor}"]`);
-    if (row) el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
+    if (anchor < 0) el.scrollTop = 0;
+    else virtualizer.scrollToIndex(anchor, { align: 'end' });
   });
 
-  // 名前とアイコンは、出す列があるときだけ引く（既定ではニコニコに問い合わせない）
+  // 名前とアイコンは、出す列があるときだけ、描いている行の分だけ引く（既定ではニコニコに問い合わせない）
   const wantUsers = columns.name || columns.icon;
   const userIds = useMemo(() => {
     if (!wantUsers) return [];
     const ids = new Set<string>();
-    for (const c of comments) {
-      const id = rawNicoId(c.userId);
+    for (const item of items) {
+      const id = rawNicoId(comments[item.index]?.userId);
       if (id) ids.add(id);
     }
     return [...ids];
-  }, [comments, wantUsers]);
+  }, [comments, items, wantUsers]);
   const users = useNicoUsers(userIds, wantUsers);
 
   const seek = useCallback(
@@ -345,22 +361,28 @@ const CommentRows = ({
             )}
           </div>
         ) : (
-          comments.map((c, i) => {
-            const id = rawNicoId(c.userId);
-            return (
-              <CommentRow
-                key={c.key}
-                index={i}
-                comment={c}
-                columns={columns}
-                template={template}
-                time={timeLabel(c.at)}
-                user={id === undefined ? undefined : (users.get(id) ?? undefined)}
-                onSeek={seek}
-                onCopy={copy}
-              />
-            );
-          })
+          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+            {items.map((item) => {
+              const c = comments[item.index];
+              if (!c) return null;
+              const id = rawNicoId(c.userId);
+              return (
+                <CommentRow
+                  key={item.key}
+                  index={item.index}
+                  start={item.start}
+                  measure={virtualizer.measureElement}
+                  comment={c}
+                  columns={columns}
+                  template={template}
+                  time={timeLabel(c.at)}
+                  user={id === undefined ? undefined : (users.get(id) ?? undefined)}
+                  onSeek={seek}
+                  onCopy={copy}
+                />
+              );
+            })}
+          </div>
         )}
       </div>
       {!following && comments.length > 0 && (
@@ -377,15 +399,11 @@ const CommentRows = ({
   );
 };
 
-/** 画面の外の行は描かない（数千〜数万行になるので、ブラウザに任せて描くのを省く） */
-const ROW_STYLE: CSSProperties = {
-  contentVisibility: 'auto',
-  containIntrinsicSize: 'auto 1.75rem',
-};
-
 const CommentRow = memo(
   ({
     index,
+    start,
+    measure,
     comment,
     columns,
     template,
@@ -395,6 +413,10 @@ const CommentRow = memo(
     onCopy,
   }: {
     index: number;
+    /** 行の上端の位置（px） */
+    start: number;
+    /** 描いた行の高さを測らせる */
+    measure: (el: HTMLElement | null) => void;
     comment: JikkyoComment;
     columns: CommentColumns;
     template: string;
@@ -411,9 +433,10 @@ const CommentRow = memo(
       // biome-ignore lint/a11y/useKeyWithClickEvents: コピーは補助の操作で、文字の選択でもできる
       // biome-ignore lint/a11y/noStaticElementInteractions: 同上
       <div
+        ref={measure}
         data-index={index}
-        className="grid cursor-pointer hover:bg-accent/60"
-        style={{ ...ROW_STYLE, gridTemplateColumns: template }}
+        className="absolute top-0 left-0 grid w-full cursor-pointer hover:bg-accent/60"
+        style={{ transform: `translateY(${start}px)`, gridTemplateColumns: template }}
         onClick={() => onCopy(comment.text)}
       >
         {columns.no && (
