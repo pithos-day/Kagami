@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { Link as LinkIcon, Star } from 'lucide-react';
+import { Link as LinkIcon, Pencil, Star } from 'lucide-react';
 import { type FormEvent, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -197,11 +197,18 @@ const ClipTitle = ({ clip, canManage }: { clip: Clip; canManage: boolean }) => {
   const [editing, setEditing] = useState<string>();
   if (editing === undefined) {
     return (
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h1>{clip.title}</h1>
+      <div className="flex items-start gap-1">
+        <h1 className="min-w-0">{clip.title}</h1>
         {canManage && (
-          <Button variant="link" size="sm" onClick={() => setEditing(clip.title)}>
-            {t('clip.rename')}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="shrink-0 text-muted-foreground"
+            aria-label={t('clip.rename')}
+            title={t('clip.rename')}
+            onClick={() => setEditing(clip.title)}
+          >
+            <Pencil />
           </Button>
         )}
       </div>
