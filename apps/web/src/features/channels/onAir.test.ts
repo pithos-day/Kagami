@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { nextProgramEnd, onAirProgram, programProgress } from './onAir.ts';
+
+const at = (minute: number) => Date.UTC(2026, 11, 7, 12, minute);
+const news = { name: 'ニュース', startAt: at(0), endAt: at(30) };
+const drama = { name: 'ドラマ', startAt: at(30), endAt: at(60) };
+
+describe('onAirProgram', () => {
+  it('いまの時刻を含む番組を返す', () => {
+    expect(onAirProgram([news, drama], at(10))).toBe(news);
+    expect(onAirProgram([news, drama], at(30))).toBe(drama);
+  });
+
+  it('番組が終わって次の番組がまだないときは、最後に始まった番組を返す', () => {
+    expect(onAirProgram([news], at(31))).toBe(news);
+  });
+
+  it('始まった番組がなければ undefined', () => {
+    expect(onAirProgram([drama], at(10))).toBeUndefined();
+    expect(onAirProgram([], at(10))).toBeUndefined();
+  });
+});
+
+describe('programProgress', () => {
+  it('進み具合を 0〜1 で返し、終わった番組は 1 で止める', () => {
+    expect(programProgress(news, at(15))).toBe(0.5);
+    expect(programProgress(news, at(45))).toBe(1);
+    expect(programProgress(news, at(-5))).toBe(0);
+  });
+});
+
+describe('nextProgramEnd', () => {
+  it('取得したあとに終わる番組のうち、一番早い終わりを返す', () => {
+    expect(nextProgramEnd([drama, news], at(10))).toBe(at(30));
+  });
+
+  it('取得した時点で終わっている番組は数えない', () => {
+    expect(nextProgramEnd([news, drama], at(30))).toBe(at(60));
+    expect(nextProgramEnd([news], at(30))).toBeUndefined();
+  });
+});

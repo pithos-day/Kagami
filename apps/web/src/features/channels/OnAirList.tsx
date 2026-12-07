@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import { MessageSquareOff, MessageSquareText } from 'lucide-react';
+import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { useBroadcasting } from '../../api/epgstation/queries.ts';
 import { t } from '../../i18n/index.ts';
@@ -8,6 +9,7 @@ import { useNow } from '../../lib/useNow.ts';
 import { type OnAirJikkyo, onAirJikkyo } from '../jikkyo/match.ts';
 import { useJikkyoChannels } from '../jikkyo/useJikkyo.ts';
 import { ChannelLogo } from './ChannelLogo.tsx';
+import { nextProgramEnd, onAirProgram, programProgress } from './onAir.ts';
 import { useChannelFilter } from './useChannelFilter.ts';
 
 /**
@@ -21,9 +23,21 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
   const now = useNow(30 * 1000);
 
   const items = (broadcasting.data ?? []).flatMap(({ channel, programs }) => {
-    const program = programs.find((p) => p.startAt <= now && now < p.endAt);
+    const program = onAirProgram(programs, now);
     return program && isShown(channel.id) ? [{ channel, program }] : [];
   });
+
+  // 番組が終わったらすぐ再取得して次の番組を取る（定期の再取得を待たない）
+  const { dataUpdatedAt, refetch } = broadcasting;
+  const nextEnd = nextProgramEnd(
+    items.map(({ program }) => program),
+    dataUpdatedAt,
+  );
+  useEffect(() => {
+    if (nextEnd === undefined) return;
+    const id = setTimeout(() => refetch(), Math.max(0, nextEnd - Date.now()));
+    return () => clearTimeout(id);
+  }, [nextEnd, refetch]);
 
   if (broadcasting.error) return <p className="error">{broadcasting.error.message}</p>;
   if (!broadcasting.data) return <p className="muted">読み込み中…</p>;
@@ -31,7 +45,7 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
   return (
     <ul className="m-0 flex list-none flex-col gap-1 p-0">
       {items.map(({ channel, program }) => {
-        const progress = (now - program.startAt) / (program.endAt - program.startAt);
+        const progress = programProgress(program, now);
         const jikkyo = onAirJikkyo(
           { ...program, channelType: channel.channelType },
           jikkyoChannels.data,
