@@ -4,7 +4,14 @@ import { json, request } from './request.ts';
 export type StorageAction = 'block' | 'remove' | 'warn';
 export type StorageLimit = { bytes: number; action: StorageAction };
 type StorageEvent = { at: number; kind: 'skipped' | 'canceled' | 'removed'; name: string };
-type StorageStatus = { used: number; limit: StorageLimit; over: boolean; events: StorageEvent[] };
+type StorageStatus = {
+  used: number;
+  limit: StorageLimit;
+  over: boolean;
+  events: StorageEvent[];
+  /** クリップの数と mp4 の合計（ゴミ箱のものも含む。録画の上限には数えない） */
+  clips?: { count: number; bytes: number };
+};
 
 const storageKey = ['storage'] as const;
 

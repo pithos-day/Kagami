@@ -312,15 +312,7 @@ func mainArgs(dir string, s encoding.Archive, vaapiDevice string) []string {
 }
 
 // videoCodecArgs は映像のエンコーダーの引数。視聴した TS から保存するときの黒い画面も、同じ引数でエンコードしてつなげる
-func videoCodecArgs(s encoding.Archive) []string {
-	if s.Encoder == encoding.VAAPI {
-		return []string{"-c:v", "h264_vaapi", "-profile:v", s.Profile, "-rc_mode", "CQP", "-qp", strconv.Itoa(s.QP)}
-	}
-	return []string{
-		"-c:v", "libx264", "-preset", s.Preset, "-crf", strconv.Itoa(s.CRF),
-		"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
-	}
-}
+func videoCodecArgs(s encoding.Archive) []string { return s.VideoCodecArgs() }
 
 // subArgs は副音声だけの m4a を書き出す。二か国語のときは副音声（右）を使う。
 // 第 2 音声がない番組では tsreadex が第 1 音声を複製するので、そのときは捨てる

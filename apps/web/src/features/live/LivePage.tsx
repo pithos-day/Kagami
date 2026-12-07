@@ -2,11 +2,14 @@ import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgstation/queries.ts';
 import { channelLogoUrl } from '../../api/epgstation/urls.ts';
+import type { Clip } from '../../api/kagami/clips.ts';
 import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
+import { ClipCreatedNotice, leaveFullscreen, MuteWhile, useClipParam } from '../clips/clipHost.tsx';
+import { LiveClipEditor } from '../clips/clipSources.tsx';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { commentsControl } from '../jikkyo/commentsControl.ts';
 import { LiveComments } from '../jikkyo/LiveComments.tsx';
@@ -19,7 +22,7 @@ import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandl
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import type { AudioTrack, PlaybackSource, Signal } from '../player/session.ts';
-import { chaseWallTime, TIMESHIFT_SPAN_MS } from '../player/timeline.ts';
+import { chaseWallTime, programAt, TIMESHIFT_SPAN_MS } from '../player/timeline.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import { useLiveRecording } from './liveRecording.ts';
 import { RawSavablePrograms } from './RawSavablePrograms.tsx';
@@ -106,6 +109,28 @@ export const LivePage = () => {
     : `live:${channelId}:${audio}`;
   /** 録画から再生していれば、いまの位置から再生し直す（画質や音声を変えたとき） */
   const restartChase = () => setChase((c) => c && { ...c, position: currentPositionRef.current });
+  // クリップのエディタ（押した位置の放送時刻）。録画から再生しているあいだは巻き戻し用のセグメントがないので作れない
+  const clipParam = useClipParam();
+  const clipAnchor =
+    clipParam.anchor !== undefined && clipParam.anchor > Date.now() - TIMESHIFT_SPAN_MS
+      ? clipParam.anchor
+      : undefined;
+  const [createdClip, setCreatedClip] = useState<Clip>();
+  const clipDisabledReason = activeChase ? t('clip.unavailable.recording') : undefined;
+  // エディタは開いたときに見ていた画質・音声のセグメントを見る（リロードしても同じものを使う）
+  const clipQuality = clipParam.extra('quality') ?? quality;
+  const clipAudio: AudioTrack = clipParam.extra('audio') === 'sub' ? 'sub' : 'main';
+  // エディタを出すときだけ、番組の音を消す
+  const clipEditorOpen =
+    clipAnchor !== undefined &&
+    channelId !== undefined &&
+    clipQuality !== undefined &&
+    !activeChase;
+  const clipProgramName = (at: number) =>
+    programAt([...(recent.data ?? []), ...(program ? [program] : [])], at)?.name ??
+    program?.name ??
+    channel?.name ??
+    '';
 
   return (
     // スマホではプレイヤーを余白なしでヘッダーの下に固定し、下の番組情報や放送中の一覧だけスクロールする
@@ -169,6 +194,7 @@ export const LivePage = () => {
                       />
                     )}
                     <LivePlaybackHandle media={media} timeline={timeline} handle={playbackRef} />
+                    <MuteWhile media={media} active={clipEditorOpen} />
                     <PlayerControls
                       media={media}
                       timeline={timeline}
@@ -192,6 +218,18 @@ export const LivePage = () => {
                       }
                       captions={{ value: captions, onChange: setCaptions }}
                       comments={commentsControl(comments, setComments, jikkyo)}
+                      clip={{
+                        onStart: () => {
+                          leaveFullscreen();
+                          setCreatedClip(undefined);
+                          clipParam.open(playbackRef.current?.wallTime() ?? Date.now(), {
+                            quality,
+                            audio,
+                          });
+                          return undefined;
+                        },
+                        disabledReason: clipDisabledReason,
+                      }}
                       audio={{
                         value: audio,
                         onChange: (next) => {
@@ -214,6 +252,29 @@ export const LivePage = () => {
             />
           )}
         </div>
+
+        {createdClip && (
+          <ClipCreatedNotice clip={createdClip} onClose={() => setCreatedClip(undefined)} />
+        )}
+        {clipEditorOpen &&
+          clipAnchor !== undefined &&
+          channelId !== undefined &&
+          clipQuality !== undefined && (
+            <LiveClipEditor
+              key={clipAnchor}
+              channelId={channelId}
+              quality={clipQuality}
+              audio={clipAudio}
+              programName={clipProgramName(clipAnchor)}
+              jikkyoId={jikkyoId}
+              anchor={clipAnchor}
+              onClose={clipParam.close}
+              onCreated={(clip) => {
+                clipParam.close();
+                setCreatedClip(clip);
+              }}
+            />
+          )}
 
         {/* 受信状況は番組名の長さで位置が変わらないよう、右端に固定する */}
         <div className="flex items-start gap-3 max-sm:px-4">

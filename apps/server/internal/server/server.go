@@ -50,6 +50,8 @@ type Config struct {
 	HistoryDir string
 	// CommentsDir は録画の実況コメントの置き場所（空なら保存しない）
 	CommentsDir string
+	// ClipsDir はクリップの mp4・縮小画像・実況コメントの置き場所（空ならクリップを作れない）
+	ClipsDir string
 	// AppName・AppIcon は画面に出すアプリ名とアイコンの画像（空なら Kagami のまま）
 	AppName string
 	AppIcon string
@@ -176,7 +178,21 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("PUT /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.putRuleFolder)))
 	mux.Handle("DELETE /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.deleteRuleFolder)))
 
-	mux.Handle("GET /api/kagami/trash", srv.requireAdmin(http.HandlerFunc(srv.listTrash)))
+	mux.Handle("GET /api/kagami/clips", srv.requireUser(http.HandlerFunc(srv.listClips)))
+	mux.Handle("POST /api/kagami/clips", srv.requireUser(http.HandlerFunc(srv.createClip)))
+	mux.Handle("GET /api/kagami/clips/{id}", srv.requireUser(http.HandlerFunc(srv.getClip)))
+	mux.Handle("PATCH /api/kagami/clips/{id}", srv.requireUser(http.HandlerFunc(srv.updateClip)))
+	mux.Handle("DELETE /api/kagami/clips/{id}", srv.requireUser(http.HandlerFunc(srv.trashClip)))
+	mux.Handle("PUT /api/kagami/clips/{id}/favorite", srv.requireUser(srv.setClipFavorite(true)))
+	mux.Handle("DELETE /api/kagami/clips/{id}/favorite", srv.requireUser(srv.setClipFavorite(false)))
+	mux.Handle("GET /api/kagami/clips/{id}/video", srv.requireUser(srv.serveClipFile(clipVideoExt, "video/mp4")))
+	mux.Handle("GET /api/kagami/clips/{id}/thumbnail", srv.requireUser(srv.serveClipFile(clipThumbnailExt, "image/jpeg")))
+	mux.Handle("GET /api/kagami/clips/{id}/comments", srv.requireUser(http.HandlerFunc(srv.clipComments)))
+
+	// ゴミ箱の一覧はだれでも見られるが、録画は管理者だけ、クリップは自分が作ったものだけ（管理者は全部）を返す
+	mux.Handle("GET /api/kagami/trash", srv.requireUser(http.HandlerFunc(srv.listTrash)))
+	mux.Handle("POST /api/kagami/trash/clips/{id}/restore", srv.requireUser(http.HandlerFunc(srv.restoreClip)))
+	mux.Handle("DELETE /api/kagami/trash/clips/{id}", srv.requireUser(http.HandlerFunc(srv.purgeClipHandler)))
 	mux.Handle("POST /api/kagami/trash/{id}/restore", srv.requireAdmin(http.HandlerFunc(srv.restoreTrash)))
 	mux.Handle("DELETE /api/kagami/trash/{id}", srv.requireAdmin(http.HandlerFunc(srv.purgeTrashHandler)))
 

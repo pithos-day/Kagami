@@ -3,6 +3,7 @@ import { useRecordedByIds } from '../../api/epgstation/queries.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { t } from '../../i18n/index.ts';
 import { useCurrentUser } from '../auth/currentUser.ts';
+import { FavoritesTabs } from './FavoritesTabs.tsx';
 import { RecordedCard } from './RecordedCard.tsx';
 
 type Kind = 'mine' | 'favorites';
@@ -25,6 +26,7 @@ export const RecordedCollectionPage = ({ kind }: { kind: Kind }) => {
 
   return (
     <section className="page">
+      {kind === 'favorites' && <FavoritesTabs />}
       <div className="page-header">
         <h1>
           {t(kind === 'mine' ? 'recorded.mine' : 'recorded.favorites')}{' '}

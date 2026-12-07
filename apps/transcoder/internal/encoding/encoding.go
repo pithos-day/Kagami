@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -258,4 +259,15 @@ func fetch(ctx context.Context, url string) (Settings, error) {
 		return Settings{}, err
 	}
 	return s, nil
+}
+
+// VideoCodecArgs は保存用の映像のエンコーダーの ffmpeg の引数（録画の mp4 とクリップで同じものを使う）
+func (s Archive) VideoCodecArgs() []string {
+	if s.Encoder == VAAPI {
+		return []string{"-c:v", "h264_vaapi", "-profile:v", s.Profile, "-rc_mode", "CQP", "-qp", strconv.Itoa(s.QP)}
+	}
+	return []string{
+		"-c:v", "libx264", "-preset", s.Preset, "-crf", strconv.Itoa(s.CRF),
+		"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
+	}
 }

@@ -27,7 +27,10 @@ export type RecordedComments =
   | { available: false; reason: string };
 
 /** API の応答を、再生で使う形にする */
-const toRecordedComments = (data: Response): RecordedComments => {
+const toRecordedComments = (data: Response): RecordedComments => toSavedComments(data, 'recorded');
+const toClipComments = (data: Response): RecordedComments => toSavedComments(data, 'clip');
+
+const toSavedComments = (data: Response, kind: 'recorded' | 'clip'): RecordedComments => {
   switch (data.status) {
     case 'saved':
       return {
@@ -46,7 +49,10 @@ const toRecordedComments = (data: Response): RecordedComments => {
     case 'pending':
       return { available: false, reason: t('comments.recorded.pending') };
     default:
-      return { available: false, reason: t('comments.recorded.none') };
+      return {
+        available: false,
+        reason: t(kind === 'clip' ? 'comments.clip.none' : 'comments.recorded.none'),
+      };
   }
 };
 
@@ -58,6 +64,19 @@ export const useRecordedComments = (recordedId: number): RecordedComments => {
     staleTime: MINUTE_MS,
     // 毎回同じ関数を渡し、コメントの配列を作り直さない（作り直すと描画がやり直しになる）
     select: toRecordedComments,
+  });
+  if (query.isPending) return { available: false, reason: t('comments.checking.recorded') };
+  if (query.isError) return { available: false, reason: t('comments.recorded.error') };
+  return query.data;
+};
+
+/** クリップと一緒に保存した実況コメント（作ったときに、切り出した区間の分だけ保存する） */
+export const useClipComments = (clipId: string): RecordedComments => {
+  const query = useQuery({
+    queryKey: ['clips', clipId, 'comments'],
+    queryFn: () => request<Response>(`/api/kagami/clips/${clipId}/comments`),
+    staleTime: MINUTE_MS,
+    select: toClipComments,
   });
   if (query.isPending) return { available: false, reason: t('comments.checking.recorded') };
   if (query.isError) return { available: false, reason: t('comments.recorded.error') };

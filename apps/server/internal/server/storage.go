@@ -96,7 +96,10 @@ func (srv *Server) storage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := srv.store.StorageLimit()
+	clipCount, clipBytes := srv.clipsUsage()
 	writeJSON(w, http.StatusOK, map[string]any{
+		// クリップは server のデータの下にあり、録画の容量の上限には数えない
+		"clips":  map[string]int64{"count": int64(clipCount), "bytes": clipBytes},
 		"used":   usage.Used,
 		"limit":  limit,
 		"over":   over(limit, usage.Used),

@@ -686,6 +686,34 @@
     gap: 0.5rem;
   }
 
+  /* クリップのエディタ。映像とタイムラインが見えるよう広くし、スマホでは画面いっぱいにする */
+
+  .clip-editor {
+    width: min(56rem, calc(100vw - 2rem));
+    overflow-y: auto;
+  }
+
+  @media (max-width: 640px) {
+    .clip-editor {
+      width: 100vw;
+      max-width: 100vw;
+      height: 100svh;
+      max-height: 100svh;
+      border: 0;
+      border-radius: 0;
+    }
+  }
+
+  /* 見ていない・途切れた区間。選べないことが分かるよう斜線で暗くする */
+  .clip-timeline-missing {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgb(0 0 0 / 0.75) 0 6px,
+      rgb(0 0 0 / 0.55) 6px 12px
+    );
+    pointer-events: none;
+  }
+
   /* 視聴したときの映像から保存（RawSaveSection） */
 
   .raw-save {

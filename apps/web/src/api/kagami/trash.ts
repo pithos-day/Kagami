@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../epgstation/queries.ts';
+import type { Clip } from './clips.ts';
 import { foldersKey, trashKey } from './keys.ts';
 import { request } from './request.ts';
 
@@ -19,11 +20,15 @@ export type TrashItem = {
   purgeAt: number;
 };
 
-/** ゴミ箱の録画（管理者だけ）。新しく入れた順 */
+/**
+ * ゴミ箱の録画とクリップ。どちらも新しく入れた順。
+ * 録画は管理者だけ、クリップは自分が作ったもの（管理者は全部）が入る
+ */
 export const useTrash = () =>
   useQuery({
     queryKey: trashKey,
-    queryFn: () => request<{ items: TrashItem[]; retentionMs: number }>('/api/kagami/trash'),
+    queryFn: () =>
+      request<{ items: TrashItem[]; clips: Clip[]; retentionMs: number }>('/api/kagami/trash'),
   });
 
 const useInvalidateTrash = () => {

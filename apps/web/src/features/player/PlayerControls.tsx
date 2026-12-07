@@ -12,6 +12,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Scissors,
   Settings,
   Volume1,
   Volume2,
@@ -127,6 +128,9 @@ type Props = {
   history?: HistoryTarget;
   /** 再生バーの上に出す勢いのグラフ（再生バーを等分した区間ごとの 0〜1） */
   heatmap?: readonly number[];
+  /** クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
+  /** onStart は始められないときにその理由を返す（その場の再生位置で決まるもの） */
+  clip?: { onStart: () => string | undefined; disabledReason?: string };
 };
 
 /** 操作がなければこの時間で操作部を隠す（再生中だけ） */
@@ -148,6 +152,7 @@ export const PlayerControls = ({
   info,
   history,
   heatmap,
+  clip,
 }: Props) => {
   const { video, hls } = media;
   // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
@@ -293,6 +298,12 @@ export const PlayerControls = ({
     if (comments && !comments.disabledReason) comments.onChange(!comments.value);
   };
   const commentsOn = comments?.value === true && !comments.disabledReason;
+  // クリップを作り始める。作れないときは理由を出す
+  const startClip = () => {
+    if (!clip) return;
+    const reason = clip.disabledReason ?? clip.onStart();
+    if (reason) flash(reason);
+  };
   const commentsActionLabel = comments?.value ? t('comments.hide') : t('comments.show');
 
   const seekBy = (seconds: number) => {
@@ -363,6 +374,7 @@ export const PlayerControls = ({
       ['f', goFullscreen],
       ['i', pip ? togglePip : undefined],
       ['s', takeScreenshot],
+      ['x', clip ? startClip : undefined],
       ['c', captions && (() => captions.onChange(!captions.value))],
       ['d', comments && !comments.disabledReason ? toggleComments : undefined],
       ['ArrowLeft', () => seekBy(-10)],
@@ -474,6 +486,15 @@ export const PlayerControls = ({
           />
           <TimeLabel video={video} hls={hls} timeline={timeline} />
           <span className="flex-1" />
+          {clip && (
+            <IconButton
+              label={clip.disabledReason ?? t('clip.start')}
+              disabled={clip.disabledReason !== undefined}
+              onClick={startClip}
+            >
+              <Scissors className="size-5" />
+            </IconButton>
+          )}
           <IconButton label={t('player.screenshot')} onClick={takeScreenshot}>
             <Camera className="size-5" />
           </IconButton>

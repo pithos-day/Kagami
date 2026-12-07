@@ -103,6 +103,8 @@ type data struct {
 	Encoding *Encoding `json:"encoding,omitempty"`
 	// ユーザーの ID → 表示の設定（項目 → 値）
 	Preferences map[string]map[string]string `json:"preferences,omitempty"`
+	// クリップの ID → クリップ
+	Clips map[string]Clip `json:"clips,omitempty"`
 }
 
 var (
@@ -169,6 +171,9 @@ func Open(path string) (*Store, error) {
 	}
 	if s.d.History == nil {
 		s.d.History = map[string][]HistoryEntry{}
+	}
+	if s.d.Clips == nil {
+		s.d.Clips = map[string]Clip{}
 	}
 	return s, nil
 }

@@ -4,6 +4,9 @@ import { AboutPage } from './features/about/AboutPage.tsx';
 import { AccountPage } from './features/account/AccountPage.tsx';
 import { AntennaPage } from './features/antenna/AntennaPage.tsx';
 import { AdminOnly } from './features/auth/AdminOnly.tsx';
+import { ClipPage } from './features/clips/ClipPage.tsx';
+import { ClipsPage } from './features/clips/ClipsPage.tsx';
+import { FavoriteClipsPage } from './features/clips/FavoriteClipsPage.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
 import { HistoryPage } from './features/history/HistoryPage.tsx';
 import { HomePage } from './features/home/HomePage.tsx';
@@ -64,15 +67,12 @@ export const router = createBrowserRouter([
       { path: 'recorded', element: <RecordedPage /> },
       { path: 'recorded/mine', element: <RecordedCollectionPage kind="mine" /> },
       { path: 'recorded/favorites', element: <RecordedCollectionPage kind="favorites" /> },
+      { path: 'recorded/favorites/clips', element: <FavoriteClipsPage /> },
       { path: 'history', element: <HistoryPage /> },
-      {
-        path: 'recorded/trash',
-        element: (
-          <AdminOnly>
-            <TrashPage />
-          </AdminOnly>
-        ),
-      },
+      // ゴミ箱は全員が使う（一般ユーザーは自分のクリップだけ。録画は server が管理者にだけ返す）
+      { path: 'recorded/trash', element: <TrashPage /> },
+      { path: 'recorded/clips', element: <ClipsPage /> },
+      { path: 'clips/:clipId', element: <ClipPage /> },
       { path: 'recorded/folders/:folderId', element: <RecordedFolderPage /> },
       { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
       // アカウントは設定のページに移した

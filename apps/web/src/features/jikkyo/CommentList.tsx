@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu.tsx';
 import { type MessageKey, t } from '../../i18n/index.ts';
+import { copyText } from '../../lib/clipboard.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { formatClock, formatProgramTime, type Range } from '../player/timeline.ts';
 import {
@@ -93,23 +94,6 @@ const BADGE = {
   CommentBadge,
   { label: MessageKey; title: MessageKey; className: string }
 >;
-
-/** 本文をコピーする。HTTPS でないとクリップボードの API が使えないので、そのときは選択してコピーする */
-const copyText = async (text: string) => {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.append(area);
-  area.select();
-  const ok = document.execCommand('copy');
-  area.remove();
-  if (!ok) throw new Error('copy');
-};
 
 export type CommentListFeed = {
   /** 時刻順のコメント（ライブでは受信するたびに増える。TICK_MS ごとに読み直す） */

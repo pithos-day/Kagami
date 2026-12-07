@@ -114,6 +114,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		AvatarDir:          filepath.Join(dataDir, "avatars"),
 		HistoryDir:         filepath.Join(dataDir, "history"),
 		CommentsDir:        filepath.Join(dataDir, "comments"),
+		ClipsDir:           filepath.Join(dataDir, "clips"),
 		AppName:            env("APP_NAME", ""),
 		AppIcon:            appIcon,
 		HideAbout:          about == "off",
@@ -123,6 +124,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		Programs:           programs,
 		Logger:             logger,
 	}
+	server.FailUnfinishedClips(cfg, s)
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
 	httpServer := &http.Server{
 		Addr:              listen,

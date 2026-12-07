@@ -17,6 +17,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/antenna"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/clip"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
@@ -130,8 +131,16 @@ func run(logger *slog.Logger) error {
 	if raw != nil {
 		archives.SetRawTS(raw)
 	}
+	// クリップは巻き戻し用のセグメントをハードリンクで確保するので、作業場所を同じファイルシステム（WorkDir）に置く
+	clips, err := clip.New(filepath.Join(cfg.WorkDir, "clips"), clip.Tools{FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, TSReadEx: cfg.TSReadEx},
+		cfg.EPGStationURL, ts, rt, effective.Archive, cfg.VAAPIDevice, logger)
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/archive/", archives.Handler())
+	mux.Handle("/clips/", clips.Handler())
+	mux.Handle("GET /api/play/window/", api.NewWindowHandler(ts))
 	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする
 	// 画面は裏のタブでも 1 秒ごとに聞きに来るが、Chrome は裏のタブが続くとタイマーを 1 分に 1 回まで間引くので、
 	// それより長く待ってからやめる（ページを閉じたときは画面が止めるよう知らせる）

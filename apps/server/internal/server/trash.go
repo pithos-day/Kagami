@@ -120,16 +120,20 @@ type trashItem struct {
 	PurgeAt int64 `json:"purgeAt"`
 }
 
-// listTrash はゴミ箱の録画を、入れた新しい順に返す
-func (srv *Server) listTrash(w http.ResponseWriter, _ *http.Request) {
+// listTrash はゴミ箱の録画とクリップを、入れた新しい順に返す。
+// 録画は管理者だけに返し、クリップは自分が作ったものだけ（管理者は全部）を返す
+func (srv *Server) listTrash(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r.Context())
 	items := []trashItem{}
-	for id, t := range srv.store.Trash() {
-		items = append(items, trashItem{ID: id, Trashed: t, PurgeAt: t.TrashedAt + trashRetention.Milliseconds()})
+	if u.Role == store.Admin {
+		for id, t := range srv.store.Trash() {
+			items = append(items, trashItem{ID: id, Trashed: t, PurgeAt: t.TrashedAt + trashRetention.Milliseconds()})
+		}
 	}
 	slices.SortFunc(items, func(a, b trashItem) int {
 		return cmp.Or(cmp.Compare(b.TrashedAt, a.TrashedAt), cmp.Compare(b.ID, a.ID))
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "retentionMs": trashRetention.Milliseconds()})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "clips": srv.trashedClips(u), "retentionMs": trashRetention.Milliseconds()})
 }
 
 // restoreTrash は録画をゴミ箱から出し、保護を外す
@@ -218,6 +222,7 @@ func KeepTrash(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
 	runEvery(ctx, cfg.Logger, trashInterval, func(warn func(string, error)) {
 		warn("ゴミ箱の録画を消せません", srv.purgeExpiredTrash(ctx, time.Now()))
+		warn("ゴミ箱のクリップを消せません", srv.purgeExpiredClips(time.Now()))
 	})
 }
 

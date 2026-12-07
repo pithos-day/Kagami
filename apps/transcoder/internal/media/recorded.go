@@ -52,6 +52,11 @@ func (rt Runtime) openRecorded(ctx context.Context, videoFileID int64, position 
 	return body, start, nil
 }
 
+// OpenRecordedAt は録画を position 秒の付近から最後まで読み、実際の開始位置（秒）を返す（クリップを切り出すのに使う）
+func (rt Runtime) OpenRecordedAt(ctx context.Context, videoFileID int64, position float64) (io.ReadCloser, float64, error) {
+	return rt.openRecorded(ctx, videoFileID, position, false)
+}
+
 // FollowRecording は録画中のファイルを先頭から、録画が終わるまで追いかけて読む（保存用の mp4 を録画中に作るのに使う）
 func (rt Runtime) FollowRecording(ctx context.Context, videoFileID int64) (io.ReadCloser, error) {
 	body, _, err := rt.openRecorded(ctx, videoFileID, 0, true)

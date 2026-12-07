@@ -1,9 +1,13 @@
 import { type RefObject, useMemo, useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
+import type { Clip } from '../../api/kagami/clips.ts';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { t } from '../../i18n/index.ts';
+import { clipWindow, windowTooShort } from '../../lib/clipRange.ts';
+import { ClipCreatedNotice, leaveFullscreen, MuteWhile, useClipParam } from '../clips/clipHost.tsx';
+import { RecordedClipEditor } from '../clips/clipSources.tsx';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
 import { useCommentAppearance } from '../jikkyo/commentStyle.ts';
 import { commentsControl } from '../jikkyo/commentsControl.ts';
@@ -31,6 +35,14 @@ type Recorded = {
   name: string;
   channelId?: number;
   thumbnails?: number[];
+};
+
+/** クリップのエディタを開くボタン。position は押したときの再生位置（録画の先頭からの秒） */
+type ClipControl = {
+  /** エディタを開いている（プレイヤーの音を消す） */
+  active: boolean;
+  /** 始められないときはその理由を返す */
+  onStart: (position: number) => string | undefined;
 };
 
 /** 再生速度・放送時刻の時計・OS のメディアの操作・視聴履歴に渡すもの（TS でも mp4 でも同じ） */
@@ -110,6 +122,24 @@ export const RecordedPlayer = ({
   const report = useWatchProgress(recorded.id);
   // 再生速度は画質や音声を変えて操作部を作り直しても保つ
   const [rate, setRate] = useState(1);
+  const qualities = useQualities();
+  // クリップのエディタ（押した位置。ファイルの先頭からのミリ秒）
+  const clipParam = useClipParam();
+  const [createdClip, setCreatedClip] = useState<Clip>();
+  const fileDuration = duration.data;
+  // エディタはファイルの長さが分かってから出す。音を消すのも同じときだけ
+  const editorOpen = clipParam.anchor !== undefined && fileDuration !== undefined;
+  const clip: ClipControl = {
+    active: editorOpen,
+    onStart: (position) => {
+      // 先頭から 5 秒たっていないと、どこを選んでも作れない
+      if (windowTooShort(clipWindow(position * 1000, 0))) return t('clip.unavailable.tooEarly');
+      leaveFullscreen();
+      setCreatedClip(undefined);
+      clipParam.open(position * 1000);
+      return undefined;
+    },
+  };
   const thumbnail = recorded.thumbnails?.[0];
   const extras: Extras = {
     speed: { value: rate, onChange: setRate },
@@ -137,39 +167,71 @@ export const RecordedPlayer = ({
   // Kagami がエンコードした mp4 なら、別に残した字幕と副音声も使う
   const archive = meta.data?.archives[recorded.id];
   const archived = archive?.state === 'done' && archive.encodedVideoFileId === file.id;
-  return file.type === 'encoded' ? (
-    <EncodedPlayer
-      fileId={file.id}
-      start={start}
-      extras={extras}
-      comments={comments}
-      onTimeUpdate={report}
-      program={programSpan(recorded, duration.data)}
-      playback={playback}
-      fileStart={fileStart}
-      captionsUrl={
-        archived && archive.captions ? `/api/kagami/recorded/${recorded.id}/captions` : undefined
-      }
-      subAudioUrl={
-        archived && archive.subAudio ? `/api/kagami/recorded/${recorded.id}/sub-audio` : undefined
-      }
-    />
-  ) : (
-    <TsPlayer
-      videoFileId={file.id}
-      start={start}
-      extras={extras}
-      duration={duration.data}
-      comments={comments}
-      onTimeUpdate={report}
-      program={programSpan(recorded, duration.data)}
-      playback={playback}
-      fileStart={fileStart}
-    />
+  const player =
+    file.type === 'encoded' ? (
+      <EncodedPlayer
+        clip={clip}
+        fileId={file.id}
+        start={start}
+        extras={extras}
+        comments={comments}
+        onTimeUpdate={report}
+        program={programSpan(recorded, duration.data)}
+        playback={playback}
+        fileStart={fileStart}
+        captionsUrl={
+          archived && archive.captions ? `/api/kagami/recorded/${recorded.id}/captions` : undefined
+        }
+        subAudioUrl={
+          archived && archive.subAudio ? `/api/kagami/recorded/${recorded.id}/sub-audio` : undefined
+        }
+      />
+    ) : (
+      <TsPlayer
+        clip={clip}
+        videoFileId={file.id}
+        start={start}
+        extras={extras}
+        duration={duration.data}
+        comments={comments}
+        onTimeUpdate={report}
+        program={programSpan(recorded, duration.data)}
+        playback={playback}
+        fileStart={fileStart}
+      />
+    );
+  return (
+    <>
+      {player}
+      {createdClip && (
+        <div className="mt-3">
+          <ClipCreatedNotice clip={createdClip} onClose={() => setCreatedClip(undefined)} />
+        </div>
+      )}
+      {editorOpen && clipParam.anchor !== undefined && fileDuration !== undefined && (
+        <RecordedClipEditor
+          key={clipParam.anchor}
+          recordedId={recorded.id}
+          videoFileId={file.id}
+          isTs={file.type === 'ts'}
+          duration={fileDuration}
+          fileStart={fileStart}
+          quality={qualities.defaultName}
+          programName={recorded.name}
+          anchor={Math.min(clipParam.anchor, fileDuration * 1000)}
+          onClose={clipParam.close}
+          onCreated={(created) => {
+            clipParam.close();
+            setCreatedClip(created);
+          }}
+        />
+      )}
+    </>
   );
 };
 
 const EncodedPlayer = ({
+  clip,
   fileId,
   start,
   comments,
@@ -181,6 +243,7 @@ const EncodedPlayer = ({
   playback,
   fileStart,
 }: {
+  clip: ClipControl;
   fileId: number;
   program: ProgramSpan;
   extras: Extras;
@@ -192,6 +255,7 @@ const EncodedPlayer = ({
   playback?: RefObject<PlaybackHandle | undefined>;
   fileStart: number;
 }) => {
+  const positionRef = useRef(start);
   return (
     <VideoFilePlayer
       src={`/api/epg/videos/${fileId}`}
@@ -201,23 +265,28 @@ const EncodedPlayer = ({
       program={program}
       start={start}
       {...extras}
-      onTimeUpdate={onTimeUpdate}
+      onTimeUpdate={(position) => {
+        positionRef.current = position;
+        onTimeUpdate(position);
+      }}
       heatmap={comments.heatmap}
       comments={comments.controls}
-      overlay={({ video }) => (
+      clip={{ onStart: () => clip.onStart(positionRef.current) }}
+      overlay={(media) => (
         <>
+          <MuteWhile media={media} active={clip.active} />
           {comments.layer(
-            video,
-            () => video.currentTime,
-            () => video.duration,
+            media.video,
+            () => media.video.currentTime,
+            () => media.video.duration,
           )}
           {playback && (
             <SetPlaybackHandle
               handle={playback}
               value={{
-                wallTime: () => fileStart + video.currentTime * 1000,
+                wallTime: () => fileStart + media.video.currentTime * 1000,
                 seek: (wall) => {
-                  video.currentTime = Math.max(0, (wall - fileStart) / 1000);
+                  media.video.currentTime = Math.max(0, (wall - fileStart) / 1000);
                 },
               }}
             />
@@ -234,6 +303,7 @@ const EncodedPlayer = ({
  * 表示する時刻は transcoder が返す実際の開始位置から数える。
  */
 const TsPlayer = ({
+  clip,
   videoFileId,
   start,
   duration,
@@ -244,6 +314,7 @@ const TsPlayer = ({
   playback,
   fileStart,
 }: {
+  clip: ClipControl;
   videoFileId: number;
   program: ProgramSpan;
   extras: Extras;
@@ -289,6 +360,7 @@ const TsPlayer = ({
         };
         return (
           <>
+            <MuteWhile media={media} active={clip.active} />
             {/* 変換は startPosition 秒から始まっている */}
             {comments.layer(
               media.video,
@@ -312,6 +384,7 @@ const TsPlayer = ({
               captions={{ value: captions, onChange: setCaptions }}
               comments={comments.controls}
               heatmap={comments.heatmap}
+              clip={{ onStart: () => clip.onStart(currentPositionRef.current) }}
               audio={{
                 value: audio,
                 onChange: (next) => {

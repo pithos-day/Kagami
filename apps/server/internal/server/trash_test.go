@@ -169,13 +169,17 @@ func TestTrashMemberCannotUse(t *testing.T) {
 	member := e.login("家族", "password1")
 	for _, req := range [][2]string{
 		{"DELETE", "/api/epg/recorded/1"},
-		{"GET", "/api/kagami/trash"},
 		{"POST", "/api/kagami/trash/1/restore"},
 		{"DELETE", "/api/kagami/trash/1"},
 	} {
 		if code, _ := e.do(member, req[0], req[1], ""); code != 403 {
 			t.Fatalf("%s %s は管理者だけ: %d", req[0], req[1], code)
 		}
+	}
+	// ゴミ箱の一覧はクリップのために見られるが、録画は入らない
+	e.do(admin, "DELETE", "/api/epg/recorded/1", "")
+	if code, body := e.do(member, "GET", "/api/kagami/trash", ""); code != 200 || !strings.Contains(body, `"items":[]`) {
+		t.Fatalf("一般ユーザーのゴミ箱の一覧に録画は入らない: %d %s", code, body)
 	}
 }
 

@@ -29,6 +29,7 @@ type Props = {
   program?: ProgramSpan;
   /** EPGStation の録画ファイル。再生バーにカーソルを合わせた位置の画像に使う */
   videoFileId?: number;
+  clip?: ComponentProps<typeof PlayerControls>['clip'];
 };
 
 /** 副音声と映像の再生位置がこれ以上ずれたら合わせ直す（秒） */
@@ -50,6 +51,7 @@ export const VideoFilePlayer = ({
   subAudioUrl,
   program,
   videoFileId,
+  clip,
 }: Props) => {
   const playerRef = useRef<HTMLDivElement>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -103,6 +105,7 @@ export const VideoFilePlayer = ({
           broadcastStart={broadcastStart}
           info={info}
           history={history}
+          clip={clip}
           audio={
             subAudioUrl
               ? {
