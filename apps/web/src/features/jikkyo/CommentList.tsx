@@ -53,17 +53,21 @@ const COLUMN_LABEL = {
 /** 列の幅（本文は残りを使う）。行ごとに同じ幅にして、列をそろえる */
 const columnTemplate = (columns: CommentColumns) =>
   [
-    columns.no && '3rem',
+    columns.no && '3.5rem',
     'minmax(8rem,1fr)',
-    columns.icon && '1.25rem',
-    columns.name && '5.5rem',
-    columns.userId && '5.5rem',
-    columns.badge && '4.5rem',
-    columns.time && '4.25rem',
+    columns.icon && '2rem',
+    columns.name && '6.5rem',
+    columns.userId && '6.5rem',
+    columns.badge && '2rem',
+    columns.time && '4.75rem',
   ]
     .filter(Boolean)
     .join(' ');
 
+/** 表のように、セルの間に縦線を引く（左端のセルには引かない） */
+const CELL = 'border-l border-foreground/10 px-2 py-1 first:border-l-0';
+
+/** バッジは 1 文字にそろえ、色でも見分けられるようにする。何の略かは title で出す */
 const BADGE = {
   premium: {
     label: 'commentList.badge.premium',
@@ -408,20 +412,27 @@ const CommentRow = memo(
       // biome-ignore lint/a11y/noStaticElementInteractions: 同上
       <div
         data-index={index}
-        className="grid cursor-pointer items-start gap-x-2 px-3 py-1 hover:bg-accent/60"
+        className="grid cursor-pointer border-b border-foreground/10 hover:bg-accent/60"
         style={{ ...ROW_STYLE, gridTemplateColumns: template }}
         onClick={() => onCopy(comment.text)}
       >
         {columns.no && (
-          <span className="text-right text-xs leading-5 text-muted-foreground tabular-nums">
+          <span
+            className={cn(CELL, 'text-right text-xs leading-5 text-muted-foreground tabular-nums')}
+          >
             {comment.no ?? ''}
           </span>
         )}
-        <span className="min-w-0 leading-5 break-words whitespace-pre-wrap max-sm:truncate max-sm:whitespace-pre">
+        <span
+          className={cn(
+            CELL,
+            'min-w-0 leading-5 break-words whitespace-pre-wrap max-sm:truncate max-sm:whitespace-pre',
+          )}
+        >
           {comment.text}
         </span>
         {columns.icon && (
-          <span className="size-5">
+          <span className={cn(CELL, 'px-1.5')}>
             {user?.icon && !iconFailed && (
               <img
                 src={user.icon}
@@ -435,21 +446,27 @@ const CommentRow = memo(
           </span>
         )}
         {columns.name && (
-          <span className="truncate text-xs leading-5 text-muted-foreground" title={user?.name}>
+          <span
+            className={cn(CELL, 'truncate text-xs leading-5 text-muted-foreground')}
+            title={user?.name}
+          >
             {user?.name ?? ''}
           </span>
         )}
         {columns.userId && (
-          <span className="truncate text-xs leading-5 text-muted-foreground" title={userId}>
+          <span
+            className={cn(CELL, 'truncate text-xs leading-5 text-muted-foreground')}
+            title={userId}
+          >
             {userId ?? ''}
           </span>
         )}
         {columns.badge && (
-          <span className="leading-5">
+          <span className={cn(CELL, 'flex justify-center px-1 pt-1.5')}>
             {badge && (
               <span
                 className={cn(
-                  'inline-block rounded px-1 text-[0.65rem] leading-4 whitespace-nowrap',
+                  'grid size-4 place-items-center rounded text-[0.65rem] leading-none font-bold',
                   BADGE[badge].className,
                 )}
                 title={t(BADGE[badge].title)}
@@ -462,7 +479,10 @@ const CommentRow = memo(
         {columns.time && (
           <button
             type="button"
-            className="rounded-none border-0 bg-transparent p-0 text-right text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline"
+            className={cn(
+              CELL,
+              'flex items-start justify-end rounded-none border-y-0 border-r-0 bg-transparent text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline',
+            )}
             title={t('commentList.jump')}
             onClick={(e) => {
               e.stopPropagation();
