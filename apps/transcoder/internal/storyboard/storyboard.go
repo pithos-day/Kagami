@@ -215,6 +215,9 @@ func (s *Store) build(ctx context.Context, videoFileID int64) (*Manifest, error)
 	if err != nil {
 		return nil, err
 	}
+	if duration <= 0 {
+		return nil, errors.New("録画の長さが分かりません")
+	}
 	step := StepFor(duration)
 	frames, err := s.src.Frames(ctx, videoFileID, step)
 	if err != nil {
@@ -233,8 +236,8 @@ func (s *Store) build(ctx context.Context, videoFileID int64) (*Manifest, error)
 	if cerr := frames.Close(); err == nil && cerr != nil {
 		err = cerr
 	}
-	if err == nil && m.Count == 0 {
-		err = errors.New("画像を 1 枚も取り出せません")
+	if err == nil {
+		err = checkCount(m.Count, duration, step)
 	}
 	if err == nil {
 		err = writeManifest(tmp, m)
@@ -248,6 +251,21 @@ func (s *Store) build(ctx context.Context, videoFileID int64) (*Manifest, error)
 		return nil, err
 	}
 	return m, nil
+}
+
+// checkCount は取り出せた数が録画の長さに見合うか確かめる。途中で読めなくなったときや、
+// 時刻が飛んで同じ画像が並んだときのスプライト画像を残すと、ずれた画像を出し続けるので作らない
+func checkCount(count int, duration float64, step int) error {
+	expected := duration / float64(step)
+	switch {
+	case count == 0:
+		return errors.New("画像を 1 枚も取り出せません")
+	case count >= maxCells:
+		return fmt.Errorf("画像が多すぎます（%d 枚、%.0f 枚のはず）", count, expected)
+	case float64(count) < expected*0.9:
+		return fmt.Errorf("画像が足りません（%d 枚、%.0f 枚のはず）", count, expected)
+	}
+	return nil
 }
 
 // StepFor は長さ duration 秒の録画で、1 マスが表す秒数

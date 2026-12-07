@@ -99,10 +99,11 @@ func decode(t *testing.T, path string) image.Image {
 	return img
 }
 
-// fakeSource は長さ 30 秒の録画。Frames は step 秒おきのマスを返す
+// fakeSource は長さ 30 秒の録画。Frames は step 秒おきのマスを返す（short なら半分で終わる）
 type fakeSource struct {
 	recording bool
 	fail      bool
+	short     bool
 	builds    chan int64
 }
 
@@ -113,7 +114,11 @@ func (f *fakeSource) Frames(_ context.Context, id int64, step int) (io.ReadClose
 	if f.fail {
 		return nil, errors.New("読めません")
 	}
-	return io.NopCloser(bytes.NewReader(frames(30 / step))), nil
+	n := 30 / step
+	if f.short {
+		n /= 2
+	}
+	return io.NopCloser(bytes.NewReader(frames(n))), nil
 }
 
 func newStore(t *testing.T, src *fakeSource) (*Store, string) {
@@ -189,6 +194,27 @@ func TestStoreSkipsRecordingAndFailed(t *testing.T) {
 	src.fail = false
 	s.Get(context.Background(), 2)
 	waitState(t, s, 2, Ready)
+}
+
+func TestStoreRejectsShort(t *testing.T) {
+	src := &fakeSource{short: true, builds: make(chan int64, 10)}
+	s, dir := newStore(t, src)
+	s.Get(context.Background(), 3)
+	waitState(t, s, 3, Unavailable)
+	if _, err := os.Stat(filepath.Join(dir, "3")); !os.IsNotExist(err) {
+		t.Fatal("途中までのスプライト画像は残さない")
+	}
+}
+
+func TestCheckCount(t *testing.T) {
+	for _, c := range []struct {
+		count int
+		ok    bool
+	}{{0, false}, {280, true}, {301, true}, {200, false}, {maxCells, false}} {
+		if err := checkCount(c.count, 3600, 12); (err == nil) != c.ok {
+			t.Errorf("%d 枚: %v", c.count, err)
+		}
+	}
 }
 
 func TestStorePrunesOldest(t *testing.T) {
