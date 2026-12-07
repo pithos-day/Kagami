@@ -67,6 +67,16 @@ func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
 		defer f.mu.Unlock()
 		f.deleted = append(f.deleted, r.PathValue("id"))
 	})
+	epg.HandleFunc("DELETE /api/recorded/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.deleted = append(f.deleted, "recorded:"+r.PathValue("id"))
+	})
+	epg.HandleFunc("POST /api/thumbnails/videos/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.deleted = append(f.deleted, "thumbnail:"+r.PathValue("id"))
+	})
 	tc := http.NewServeMux()
 	tc.HandleFunc("GET /archive/jobs", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -249,6 +259,44 @@ func TestArchiveFailures(t *testing.T) {
 	// TS は消していない
 	if len(f.deleted) != 0 {
 		t.Fatalf("消した: %v", f.deleted)
+	}
+}
+
+func TestArchiveRawTSJobs(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s := newTestStore(t)
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	// 3 は transcoder が止まって消えたジョブ、4 は一覧を取ったあとに始まったジョブ、5 は終わったジョブ
+	f.recorded[3] = &archiveRecorded{ID: 3}
+	f.recorded[4] = &archiveRecorded{ID: 4}
+	f.recorded[5] = &archiveRecorded{ID: 5, VideoFiles: []archiveVideoFile{{ID: 51, Type: "encoded", Name: archiveViewName}}}
+	for id, started := range map[int64]int64{3: now - 60_000, 4: now + 60_000, 5: now - 60_000} {
+		if err := s.SetArchive(id, store.Archive{State: store.ArchiveEncoding, Attempts: 1, StartedAt: started, Source: store.ArchiveSourceRawTS, ProgramID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.follow[5] = &archiveJob{RecordedID: 5, State: "done", Captions: 1}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(3); a.State != store.ArchiveFailed {
+		t.Errorf("消えたジョブ: %+v", a)
+	}
+	if a, _ := s.Archive(4); a.State != store.ArchiveEncoding {
+		t.Errorf("始まったばかりのジョブを止まったとみなしました: %+v", a)
+	}
+	if a, _ := s.Archive(5); a.State != store.ArchiveDone || a.EncodedVideoFileID != 51 {
+		t.Errorf("終わったジョブ: %+v", a)
+	}
+	// 空の入れ物だけ消し、終わった録画にはサムネイルを作らせる。TS から保存した録画はやり直さない
+	want := map[string]bool{"recorded:3": true, "thumbnail:51": true}
+	if len(f.deleted) != len(want) || !want[f.deleted[0]] || !want[f.deleted[1]] {
+		t.Errorf("EPGStation への操作 = %v", f.deleted)
+	}
+	if len(f.started) != 0 {
+		t.Errorf("やり直しました: %v", f.started)
 	}
 }
 

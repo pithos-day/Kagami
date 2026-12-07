@@ -99,6 +99,8 @@ func KeepArchive(ctx context.Context, cfg Config, s *store.Store) {
 }
 
 func (srv *Server) stepArchive(ctx context.Context) error {
+	// 一覧を取ったあとに始めたジョブ（視聴したときの TS からの保存）は一覧にないので、止まったとみなさない
+	listedAt := time.Now().UnixMilli()
 	jobs, err := srv.archiveJobs(ctx)
 	if err != nil {
 		return err
@@ -115,7 +117,7 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 	}
 	// transcoder にジョブがないのにエンコード中の記録があれば、transcoder が途中で止まった（再起動など）
 	for id, a := range srv.store.Archives() {
-		if _, ok := running[id]; ok || a.State != store.ArchiveEncoding {
+		if _, ok := running[id]; ok || a.State != store.ArchiveEncoding || a.StartedAt > listedAt {
 			continue
 		}
 		a.State, a.Error = store.ArchiveFailed, "エンコードが途中で止まりました"
