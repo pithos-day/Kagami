@@ -1,21 +1,18 @@
 type Program = { startAt: number; endAt: number };
 
 /**
- * いま放送中の番組。取得したあとに終わってしまい、次の番組がまだ取れていないときは、
- * 最後に始まった番組をそのまま返す（再取得までチャンネルが一覧から消えないように）
+ * いま放送中の番組。番組表（/schedules/broadcasting）はサーバーが放送中と判断した番組を返すので、
+ * 手元の時刻とずれていてもチャンネルを一覧から消さない。
+ * - 取得したあとに終わり、次の番組がまだ取れていないときは、最後に始まった番組
+ * - 再取得で次の番組が取れたが、手元の時刻（30 秒ごとに進む）がまだ追いついていないときは、一番早く始まる番組
  */
 export const onAirProgram = <P extends Program>(
   programs: readonly P[],
   now: number,
 ): P | undefined => {
-  const started = programs.filter((p) => p.startAt <= now);
-  return (
-    started.find((p) => now < p.endAt) ??
-    started.reduce<P | undefined>(
-      (latest, p) => (!latest || p.startAt > latest.startAt ? p : latest),
-      undefined,
-    )
-  );
+  const byStart = [...programs].sort((a, b) => a.startAt - b.startAt);
+  const started = byStart.filter((p) => p.startAt <= now);
+  return started.find((p) => now < p.endAt) ?? started.at(-1) ?? byStart[0];
 };
 
 /** 番組の進み具合（0〜1）。終わった番組は 1 で止める */

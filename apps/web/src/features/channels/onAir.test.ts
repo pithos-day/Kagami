@@ -15,8 +15,11 @@ describe('onAirProgram', () => {
     expect(onAirProgram([news], at(31))).toBe(news);
   });
 
-  it('始まった番組がなければ undefined', () => {
-    expect(onAirProgram([drama], at(10))).toBeUndefined();
+  it('手元の時刻ではまだ始まっていない番組しかないときは、一番早く始まる番組を返す', () => {
+    expect(onAirProgram([drama], at(29))).toBe(drama);
+  });
+
+  it('番組がなければ undefined', () => {
     expect(onAirProgram([], at(10))).toBeUndefined();
   });
 });
