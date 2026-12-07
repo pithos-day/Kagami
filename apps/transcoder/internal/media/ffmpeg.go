@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // SegmentSeconds は HLS のセグメント長。GOP もこれに合わせて、各セグメントをキーフレームから始める
@@ -45,10 +46,15 @@ var Probes = []Probe{
 // PlaylistName は出力するプレイリストのファイル名
 const PlaylistName = "index.m3u8"
 
+// 縮小画像の大きさ（16:9）。1 枚ずつ作る画像と同じにする
+const thumbnailSize = "320:180"
+
 type Encoder struct {
 	VAAPIDevice string
 	// 再生の変換設定（エンコーダーは GPU を使えるか確かめたあとのもの）。空なら既定の値
 	Settings encoding.Live
+	// Thumbnails なら、巻き戻し用の変換で再生バーの縮小画像も書く
+	Thumbnails bool
 }
 
 func (e Encoder) settings() encoding.Live {
@@ -67,7 +73,9 @@ func DeinterlaceFilter(mode string) string {
 }
 
 // Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
-func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
+// timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く
+func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []string {
+	thumbnails := e.Thumbnails && toTimeshift
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
 	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", probe.Duration, "-probesize", probe.Size)
@@ -88,9 +96,6 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	args = append(args, "-dual_mono_mode", dualMono)
 	args = append(args, "-f", "mpegts", "-i", "pipe:0")
 
-	// 0:d は tsreadex が字幕を変換した ID3 timed metadata
-	args = append(args, "-map", "0:v:0", "-map", audioIndex, "-map", "0:d?")
-
 	gop := strconv.Itoa(SegmentSeconds * 30)
 	vb := strconv.Itoa(q.VideoBitrate) + "k"
 	maxrate := strconv.Itoa(q.VideoBitrate*4/3) + "k"
@@ -98,21 +103,35 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	size := strconv.Itoa(q.Width) + ":" + strconv.Itoa(q.Height)
 
 	s := e.settings()
+	// インターレース解除と、再生の大きさへの縮小・縮小画像への縮小
+	var deinterlace, scale, thumbnail string
 	if s.Encoder == encoding.VAAPI {
-		// GPU の解除は 1 種類だけ。プリセットは libx264 のものなので使わない
-		filter := "scale_vaapi=w=" + strconv.Itoa(q.Width) + ":h=" + strconv.Itoa(q.Height)
+		// GPU の解除は 1 種類だけ。縮小画像は GPU で小さくしてから取り出す
 		if s.Deinterlace != "none" {
-			filter = "deinterlace_vaapi," + filter
+			deinterlace = "deinterlace_vaapi,"
 		}
+		scale = "scale_vaapi=w=" + strconv.Itoa(q.Width) + ":h=" + strconv.Itoa(q.Height)
+		thumbnail = "scale_vaapi=w=320:h=180,hwdownload,format=nv12,setsar=1"
+	} else {
+		deinterlace = DeinterlaceFilter(s.Deinterlace)
+		scale = "scale=" + size + ",setsar=1"
+		thumbnail = "scale=" + thumbnailSize + ",setsar=1"
+	}
+	// 0:d は tsreadex が字幕を変換した ID3 timed metadata
+	if thumbnails {
+		// 解除した映像を分けて、1 秒ごとに縮小画像にする（ファイル名は先頭からの秒数）
 		args = append(args,
-			"-vf", filter,
-			"-c:v", "h264_vaapi", "-profile:v", s.Profile,
+			"-filter_complex", "[0:v:0]"+deinterlace+"split=2[main][thumb];[main]"+scale+"[v];[thumb]fps=1,"+thumbnail+"[t]",
+			"-map", "[v]", "-map", audioIndex, "-map", "0:d?",
 		)
 	} else {
-		args = append(args,
-			"-vf", DeinterlaceFilter(s.Deinterlace)+"scale="+size+",setsar=1",
-			"-c:v", "libx264", "-preset", s.Preset, "-profile:v", s.Profile, "-pix_fmt", "yuv420p",
-		)
+		args = append(args, "-map", "0:v:0", "-map", audioIndex, "-map", "0:d?", "-vf", deinterlace+scale)
+	}
+	if s.Encoder == encoding.VAAPI {
+		// プリセットは libx264 のものなので使わない
+		args = append(args, "-c:v", "h264_vaapi", "-profile:v", s.Profile)
+	} else {
+		args = append(args, "-c:v", "libx264", "-preset", s.Preset, "-profile:v", s.Profile, "-pix_fmt", "yuv420p")
 	}
 	args = append(args,
 		"-b:v", vb, "-maxrate", maxrate, "-bufsize", bufsize,
@@ -145,5 +164,11 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 		// 録画は変換済みの範囲を全部残して、その範囲ならシークできるようにする
 		args = append(args, "-hls_list_size", "0", "-hls_playlist_type", "event", "-hls_flags", "independent_segments")
 	}
-	return append(args, PlaylistName)
+	args = append(args, PlaylistName)
+	if thumbnails {
+		// 書きかけを timeshift が取り込まないよう、書き終えてから名前を付ける
+		args = append(args, "-map", "[t]", "-c:v", "mjpeg", "-q:v", "5",
+			"-f", "image2", "-frame_pts", "1", "-atomic_writing", "1", timeshift.ThumbnailPattern)
+	}
+	return args
 }

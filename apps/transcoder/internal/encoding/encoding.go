@@ -25,6 +25,22 @@ const (
 type Settings struct {
 	Live    Live    `json:"live"`
 	Archive Archive `json:"archive"`
+	Preview Preview `json:"preview"`
+}
+
+// 再生バーの画像の作り方
+const (
+	// 事前に作っておく（録画は全体のスプライト画像、ライブは変換と一緒に縮小画像）
+	Prebuilt = "prebuilt"
+	// カーソルを合わせたときに 1 枚ずつ作る
+	OnDemand = "ondemand"
+)
+
+// Preview は再生バーにカーソルを合わせたときの画像。事前に作ると待たずに出せるが、
+// 録画は開いたときにファイルを最後まで読み、ライブは変換しているあいだ縮小画像も作り続ける
+type Preview struct {
+	Recorded string `json:"recorded"`
+	Live     string `json:"live"`
 }
 
 // Live はライブと録画の再生（HLS）
@@ -68,6 +84,7 @@ var (
 	Profiles     = []string{"high", "main"}
 	Deinterlaces = []string{"yadif", "bwdif", "none"}
 	Presets      = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
+	PreviewModes = []string{Prebuilt, OnDemand}
 )
 
 const (
@@ -98,6 +115,7 @@ func Defaults() Settings {
 			Encoder: Software, Profile: "high", Deinterlace: "yadif",
 			Preset: "medium", CRF: 23, QP: 23, AudioBitrate: 192, SubAudioBitrate: 128,
 		},
+		Preview: Preview{Recorded: Prebuilt, Live: Prebuilt},
 	}
 }
 
@@ -145,6 +163,8 @@ func Normalize(s Settings) (Settings, []string) {
 	within("archive.qp", &s.Archive.QP, minQuality, maxQuality, d.Archive.QP)
 	within("archive.audioBitrateKbps", &s.Archive.AudioBitrate, minAudioBitrate, maxAudioBitrate, d.Archive.AudioBitrate)
 	within("archive.subAudioBitrateKbps", &s.Archive.SubAudioBitrate, minAudioBitrate, maxAudioBitrate, d.Archive.SubAudioBitrate)
+	pick("preview.recorded", &s.Preview.Recorded, PreviewModes, d.Preview.Recorded)
+	pick("preview.live", &s.Preview.Live, PreviewModes, d.Preview.Live)
 	return s, fixed
 }
 

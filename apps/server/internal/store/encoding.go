@@ -11,6 +11,14 @@ import (
 type Encoding struct {
 	Live    EncodingLive    `json:"live"`
 	Archive EncodingArchive `json:"archive"`
+	Preview EncodingPreview `json:"preview"`
+}
+
+// EncodingPreview は再生バーにカーソルを合わせたときの画像の作り方。
+// prebuilt は事前に作る（録画は開いたときに全体のスプライト画像、ライブは変換と一緒に縮小画像）、ondemand はそのつど 1 枚ずつ作る
+type EncodingPreview struct {
+	Recorded string `json:"recorded"`
+	Live     string `json:"live"`
 }
 
 // EncodingLive はライブと録画の再生（HLS）
@@ -52,6 +60,7 @@ var (
 	encodingProfiles     = []string{"high", "main"}
 	encodingDeinterlaces = []string{"yadif", "bwdif", "none"}
 	encodingPresets      = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
+	encodingPreviewModes = []string{"prebuilt", "ondemand"}
 )
 
 const (
@@ -82,6 +91,7 @@ func DefaultEncoding() Encoding {
 			Encoder: "software", Profile: "high", Deinterlace: "yadif",
 			Preset: "medium", CRF: 23, QP: 23, AudioBitrate: 192, SubAudioBitrate: 128,
 		},
+		Preview: EncodingPreview{Recorded: "prebuilt", Live: "prebuilt"},
 	}
 }
 
@@ -113,6 +123,8 @@ func (e Encoding) withDefaults() Encoding {
 	num(&e.Archive.QP, d.Archive.QP)
 	num(&e.Archive.AudioBitrate, d.Archive.AudioBitrate)
 	num(&e.Archive.SubAudioBitrate, d.Archive.SubAudioBitrate)
+	str(&e.Preview.Recorded, d.Preview.Recorded)
+	str(&e.Preview.Live, d.Preview.Live)
 	return e
 }
 
@@ -147,6 +159,8 @@ func (e Encoding) validate() error {
 		choice("録画のプリセット", e.Archive.Preset, encodingPresets),
 		within("CRF", e.Archive.CRF, minQuality, maxQuality),
 		within("QP", e.Archive.QP, minQuality, maxQuality),
+		choice("録画のプレビュー", e.Preview.Recorded, encodingPreviewModes),
+		choice("ライブのプレビュー", e.Preview.Live, encodingPreviewModes),
 		within("保存用の音声のビットレート", e.Archive.AudioBitrate, minAudioBitrate, maxAudioBitrate),
 		within("副音声のビットレート", e.Archive.SubAudioBitrate, minAudioBitrate, maxAudioBitrate),
 	}

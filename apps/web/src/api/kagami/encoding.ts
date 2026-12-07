@@ -4,6 +4,9 @@ import { json, request } from './request.ts';
 /** エンコーダー。vaapi は GPU（h264_vaapi）、software は CPU（libx264） */
 export type Encoder = 'vaapi' | 'software';
 
+/** 再生バーの画像を事前に作るか（prebuilt）、カーソルを合わせたときに 1 枚ずつ作るか（ondemand） */
+export type PreviewMode = 'prebuilt' | 'ondemand';
+
 /** H.264 の変換設定（server の store.Encoding）。再生（HLS）と録画の保存用の mp4 を別々に決める */
 export type Encoding = {
   live: {
@@ -23,6 +26,7 @@ export type Encoding = {
     audioBitrateKbps: number;
     subAudioBitrateKbps: number;
   };
+  preview: { recorded: PreviewMode; live: PreviewMode };
 };
 
 /** transcoder がいま使っている設定（起動したときに読んだもの） */

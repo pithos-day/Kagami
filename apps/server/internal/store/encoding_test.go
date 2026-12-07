@@ -40,6 +40,7 @@ func TestEncodingRejectsInvalid(t *testing.T) {
 		"音声のビットレート": func(e *Encoding) { e.Archive.SubAudioBitrate = 1000 },
 		"画質の数":      func(e *Encoding) { e.Live.Qualities = e.Live.Qualities[:2] },
 		"画質の名前":     func(e *Encoding) { e.Live.Qualities[0].Name = "4k" },
+		"プレビュー":     func(e *Encoding) { e.Preview.Live = "always" },
 	} {
 		e := DefaultEncoding()
 		change(&e)
@@ -57,7 +58,8 @@ func TestEncodingFillsMissingFields(t *testing.T) {
 	// 項目を足す前に保存した設定（QP とエンコーダーがない）
 	s.d.Encoding = &Encoding{Live: EncodingLive{Preset: "fast"}, Archive: EncodingArchive{CRF: 20}}
 	got := s.Encoding()
-	if got.Live.Preset != "fast" || got.Archive.CRF != 20 || got.Archive.QP != 23 || got.Live.Encoder != "vaapi" || len(got.Live.Qualities) != 3 {
+	if got.Live.Preset != "fast" || got.Archive.CRF != 20 || got.Archive.QP != 23 || got.Live.Encoder != "vaapi" || len(got.Live.Qualities) != 3 ||
+		got.Preview != (EncodingPreview{Recorded: "prebuilt", Live: "prebuilt"}) {
 		t.Fatalf("なかった項目は既定で埋める: %+v", got)
 	}
 }

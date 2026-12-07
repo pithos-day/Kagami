@@ -30,7 +30,31 @@ const (
 	overlapTolerance = 500 * time.Millisecond
 	// 差分のプレイリストで省いてよい範囲（最後からこれより前のセグメント）。HLS の決まりでセグメント長の 6 倍以上にする
 	canSkipUntil = 60 * time.Second
+	// 縮小画像を待つセグメントの数。これより前のセグメントの画像はあきらめる（1 枚ずつ作る）
+	thumbnailBacklog = 8
 )
+
+// ThumbnailPattern は、変換が一緒に書く再生バーの縮小画像のファイル名（ffmpeg の image2 の形）。
+// %d は変換の先頭からの秒数で、1 秒ごとに 1 枚ある。セグメントを取り込むときに、その先頭の画像を一緒に移す
+const ThumbnailPattern = "thumb%d.jpg"
+
+func thumbnailName(n int64) string { return "thumb" + strconv.FormatInt(n, 10) + ".jpg" }
+
+// thumbnailIndex は変換の先頭から start〜end 秒のセグメントに使う縮小画像の番号。
+// セグメントの中で最初の 1 枚にし、短くて中にないときは直前の 1 枚にする
+func thumbnailIndex(start, end float64) int64 {
+	const eps = 1e-3
+	if n := math.Ceil(start - eps); n < end-eps {
+		return int64(n)
+	}
+	return int64(math.Floor(start + eps))
+}
+
+// pendingThumbnail はまだ書かれていない縮小画像と、それを付けるセグメント
+type pendingThumbnail struct {
+	seq   int64
+	index int64
+}
 
 type segment struct {
 	seq      int64
@@ -126,6 +150,11 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.T
 	playlist := filepath.Join(dir, "index.m3u8")
 	// 次に取り込むセグメントの番号（EXT-X-MEDIA-SEQUENCE から数える）
 	next := int64(0)
+	// 次のセグメントの、変換の先頭からの秒数。取り込めなかったセグメントがあると分からなくなる
+	offset, aligned := 0.0, true
+	var thumbs []pendingThumbnail
+	// これより前の縮小画像は、使ったか使わないと決まったので消してよい
+	cleaned := int64(0)
 	t := time.NewTicker(pollInterval)
 	defer t.Stop()
 	for {
@@ -146,21 +175,91 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.T
 			a.pendingGap = len(a.segs) > 0
 			a.mu.Unlock()
 			next = first
+			aligned = false
 		}
 		for ; next < first+int64(len(entries)); next++ {
 			e := entries[next-first]
+			start := offset
+			offset += e.duration
 			if !base.IsZero() {
 				e.start = base
 				base = base.Add(time.Duration(e.duration * float64(time.Second)))
 			}
-			if err := a.add(filepath.Join(dir, e.uri), e); err != nil {
+			seq, added, err := a.add(filepath.Join(dir, e.uri), e)
+			if err != nil {
 				st.logger.Warn("セグメントをタイムシフトに移せません", "err", err)
 			}
+			if added && aligned {
+				thumbs = append(thumbs, pendingThumbnail{seq: seq, index: thumbnailIndex(start, offset)})
+			}
+		}
+		thumbs = a.attachThumbnails(dir, thumbs)
+		// 使わない縮小画像（セグメントの間の画像や、間に合わなかった画像）を消す
+		upto := int64(math.Floor(offset)) - 1
+		if len(thumbs) > 0 {
+			upto = min(upto, thumbs[0].index-1)
+		}
+		for ; cleaned <= upto; cleaned++ {
+			_ = os.Remove(filepath.Join(dir, thumbnailName(cleaned)))
 		}
 	}
 }
 
-func (a *archive) add(src string, e entry) error {
+// attachThumbnails は書かれた縮小画像をセグメントと一緒に置き、まだ書かれていないものを返す。
+// 待つのは直近 thumbnailBacklog 本まで
+func (a *archive) attachThumbnails(dir string, thumbs []pendingThumbnail) []pendingThumbnail {
+	rest := thumbs[:0]
+	for i, t := range thumbs {
+		src := filepath.Join(dir, thumbnailName(t.index))
+		info, err := os.Stat(src)
+		if err != nil {
+			if len(thumbs)-i <= thumbnailBacklog {
+				rest = append(rest, t)
+			}
+			continue
+		}
+		a.mu.Lock()
+		j := t.seq - a.firstSeqLocked()
+		if len(a.segs) > 0 && j >= 0 && j < int64(len(a.segs)) && a.segs[j].seq == t.seq {
+			// 次のセグメントで同じ画像を使うことがあるので、移さずに写す
+			if err := copyFile(src, filepath.Join(a.dir, thumbnailFile(t.seq))); err == nil {
+				a.segs[j].size += info.Size()
+			}
+		}
+		a.mu.Unlock()
+	}
+	return rest
+}
+
+func (a *archive) firstSeqLocked() int64 {
+	if len(a.segs) == 0 {
+		return a.nextSeq
+	}
+	return a.segs[0].seq
+}
+
+func copyFile(src, dst string) error {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, 0o644)
+}
+
+// thumbnailFile はアーカイブに置くセグメント seq の縮小画像のファイル名
+func thumbnailFile(seq int64) string { return strconv.FormatInt(seq, 10) + ".jpg" }
+
+// ThumbnailOf は SegmentAt が返したセグメントの縮小画像。変換が一緒に書いていなければ false
+func ThumbnailOf(segment string) (string, bool) {
+	path := strings.TrimSuffix(segment, ".ts") + ".jpg"
+	if _, err := os.Stat(path); err != nil {
+		return "", false
+	}
+	return path, true
+}
+
+// add はセグメントをアーカイブに移し、付けた番号を返す。前と重なって捨てたときは false
+func (a *archive) add(src string, e entry) (int64, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := segment{seq: a.nextSeq, start: e.start, duration: e.duration, discontinuity: a.pendingGap}
@@ -171,14 +270,14 @@ func (a *archive) add(src string, e entry) error {
 		last := a.segs[len(a.segs)-1].end()
 		tolerance := min(overlapTolerance, time.Duration(s.duration*float64(time.Second)/2))
 		if !s.start.IsZero() && !s.end().After(last.Add(tolerance)) {
-			return os.Remove(src)
+			return 0, false, os.Remove(src)
 		}
 		if s.start.IsZero() || s.start.Before(last) {
 			s.start = last
 		}
 	}
 	if err := os.Rename(src, filepath.Join(a.dir, segmentName(s.seq))); err != nil {
-		return err
+		return 0, false, err
 	}
 	if info, err := os.Stat(filepath.Join(a.dir, segmentName(s.seq))); err == nil {
 		s.size = info.Size()
@@ -186,7 +285,7 @@ func (a *archive) add(src string, e entry) error {
 	a.segs = append(a.segs, s)
 	a.nextSeq++
 	a.pendingGap = false
-	return nil
+	return s.seq, true, nil
 }
 
 func segmentName(seq int64) string { return strconv.FormatInt(seq, 10) + ".ts" }
@@ -353,6 +452,7 @@ func (a *archive) DropOldest() {
 func (a *archive) dropFirstLocked() {
 	s := a.segs[0]
 	_ = os.Remove(filepath.Join(a.dir, segmentName(s.seq)))
+	_ = os.Remove(filepath.Join(a.dir, thumbnailFile(s.seq)))
 	a.segs = a.segs[1:]
 	if s.discontinuity {
 		a.discSeq++

@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useId, useState } from 'react';
 import {
   type Encoder,
   type Encoding,
+  type PreviewMode,
   useEncoding,
   useUpdateEncoding,
 } from '../../api/kagami/encoding.ts';
@@ -21,8 +22,9 @@ import {
   VIDEO_BITRATE,
 } from '../../lib/encodingSettings.ts';
 
-type Tab = 'live' | 'archive';
-const TABS: Tab[] = ['live', 'archive'];
+type Tab = 'live' | 'archive' | 'preview';
+const TABS: Tab[] = ['live', 'archive', 'preview'];
+const PREVIEW_MODES: readonly PreviewMode[] = ['prebuilt', 'ondemand'];
 
 const tabClass =
   'rounded-md px-3 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground';
@@ -60,6 +62,8 @@ export const EncodingSettings = () => {
     edit((d) => ({ ...d, live: { ...d.live, ...patch } }));
   const setArchive = (patch: Partial<Encoding['archive']>) =>
     edit((d) => ({ ...d, archive: { ...d.archive, ...patch } }));
+  const setPreview = (patch: Partial<Encoding['preview']>) =>
+    edit((d) => ({ ...d, preview: { ...d.preview, ...patch } }));
   const setQuality = (name: string, patch: Partial<Encoding['live']['qualities'][number]>) =>
     edit((d) => ({
       ...d,
@@ -147,7 +151,34 @@ export const EncodingSettings = () => {
               <p className="m-0 text-xs text-muted-foreground">
                 {t(`appSettings.encoding.${tab}.description`)}
               </p>
-              {tab === 'live' ? (
+              {tab === 'preview' ? (
+                <div className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-2">
+                    <Choice
+                      label={t('appSettings.encoding.preview.recorded')}
+                      value={draft.preview.recorded}
+                      options={PREVIEW_MODES}
+                      optionLabel={(v) => t(`appSettings.encoding.preview.${v as PreviewMode}`)}
+                      onChange={(v) => setPreview({ recorded: v as PreviewMode })}
+                    />
+                    <p className="m-0 max-w-xl text-xs text-muted-foreground">
+                      {t('appSettings.encoding.preview.recorded.hint')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Choice
+                      label={t('appSettings.encoding.preview.live')}
+                      value={draft.preview.live}
+                      options={PREVIEW_MODES}
+                      optionLabel={(v) => t(`appSettings.encoding.preview.${v as PreviewMode}`)}
+                      onChange={(v) => setPreview({ live: v as PreviewMode })}
+                    />
+                    <p className="m-0 max-w-xl text-xs text-muted-foreground">
+                      {t('appSettings.encoding.preview.live.hint')}
+                    </p>
+                  </div>
+                </div>
+              ) : tab === 'live' ? (
                 <>
                   <EncoderChoice
                     value={draft.live.encoder}

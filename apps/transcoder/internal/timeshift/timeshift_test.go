@@ -314,3 +314,64 @@ func TestIngestKeepsShortSegments(t *testing.T) {
 	f.write(4)
 	ingest(t, st, f.dir, 4)
 }
+
+func TestThumbnailIndex(t *testing.T) {
+	for _, c := range []struct {
+		start, end float64
+		want       int64
+	}{
+		{0, 0.5, 0},   // 先頭
+		{0.5, 1, 0},   // 短くて中に画像がない → 直前
+		{1, 1.5, 1},   // ちょうど始まる画像
+		{1.5, 3.5, 2}, // 中の最初の画像
+		{4.002, 6.004, 5},
+	} {
+		if got := thumbnailIndex(c.start, c.end); got != c.want {
+			t.Errorf("thumbnailIndex(%v, %v) = %d, want %d", c.start, c.end, got, c.want)
+		}
+	}
+}
+
+func TestIngestAttachesThumbnails(t *testing.T) {
+	st := newStore(t)
+	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: time.Now().Add(-time.Minute), seconds: 0.5}
+	// 変換は 1 秒ごとに縮小画像を書く
+	for n := range 7 {
+		if err := os.WriteFile(filepath.Join(f.dir, thumbnailName(int64(n))), []byte(fmt.Sprintf("t%d", n)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 0.5 秒が 4 本（0〜2 秒）と、2 秒が 2 本（2〜6 秒）
+	f.write(4)
+	f.seconds = 2
+	f.write(2)
+	ingest(t, st, f.dir, 6)
+
+	a := st.find("live:1:720p:main")
+	for seq, want := range []string{"t0", "t0", "t1", "t1", "t2", "t4"} {
+		b, err := os.ReadFile(filepath.Join(a.dir, thumbnailFile(int64(seq))))
+		if err != nil || string(b) != want {
+			t.Errorf("%d 本目の画像: %q %v, want %q", seq, b, err, want)
+		}
+	}
+	// 使い終わった画像は変換の出力先から消す（6 秒の画像は次のセグメントで使う）
+	for n, want := range map[int64]bool{0: false, 3: false, 5: false, 6: true} {
+		_, err := os.Stat(filepath.Join(f.dir, thumbnailName(n)))
+		if (err == nil) != want {
+			t.Errorf("thumb%d が残っているか: %v, want %v", n, err == nil, want)
+		}
+	}
+
+	path, _, ok := st.SegmentAt("live:1:720p:main", f.start.Add(5*time.Second))
+	if !ok {
+		t.Fatal("5 秒のセグメントがない")
+	}
+	if thumb, ok := ThumbnailOf(path); !ok || filepath.Base(thumb) != "5.jpg" {
+		t.Fatalf("5 秒の画像: %q %v", thumb, ok)
+	}
+	// セグメントを消したら画像も消す
+	a.DropOldest()
+	if _, err := os.Stat(filepath.Join(a.dir, thumbnailFile(0))); !os.IsNotExist(err) {
+		t.Fatal("消したセグメントの画像が残っている")
+	}
+}

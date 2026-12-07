@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -105,6 +106,12 @@ func (p *Previewer) Live(ctx context.Context, key string, at time.Time) ([]byte,
 	path, _, ok := p.timeshift.SegmentAt(key, at)
 	if !ok {
 		return nil, ErrNoPreview
+	}
+	// 変換が一緒に書いた縮小画像があれば、それを使う
+	if thumb, ok := timeshift.ThumbnailOf(path); ok {
+		if b, err := os.ReadFile(thumb); err == nil {
+			return b, nil
+		}
 	}
 	// セグメントは 2 秒ほどでキーフレームから始まるので、先頭の 1 枚にする
 	// （短い TS の中で -ss を付けると、ffmpeg がシークに失敗して 1 枚も出さないことがある）

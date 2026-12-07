@@ -238,6 +238,17 @@ export const ja = {
   'appSettings.encoding.archive': '録画',
   'appSettings.encoding.archive.description':
     '録画を保存用の mp4 にする変換です。解像度はそのままで、字幕と副音声は別に残します。',
+  'appSettings.encoding.preview': 'プレビュー',
+  'appSettings.encoding.preview.description':
+    '再生バーにカーソルを合わせたときの画像です。事前に作ると待たずに出せます。そのつど作るなら負荷は小さく、画像が出るまで少し待ちます。',
+  'appSettings.encoding.preview.recorded': '録画',
+  'appSettings.encoding.preview.recorded.hint':
+    '事前に作るときは、録画を初めて開いたときに録画ファイルを最後まで読んで作ります（1 時間の TS で 1 分ほど）。録画中のファイルはそのつど作ります。',
+  'appSettings.encoding.preview.live': 'ライブ',
+  'appSettings.encoding.preview.live.hint':
+    '事前に作るときは、ライブの変換と一緒に 1 秒ごとに縮小画像を作り、巻き戻し用の区間と一緒に残します。',
+  'appSettings.encoding.preview.prebuilt': '事前に作る',
+  'appSettings.encoding.preview.ondemand': 'そのつど作る',
   'appSettings.encoding.encoder': 'エンコーダー',
   'appSettings.encoding.encoder.vaapi': 'GPU（VAAPI・h264_vaapi）',
   'appSettings.encoding.encoder.software': 'CPU（libx264）',

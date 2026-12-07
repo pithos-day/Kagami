@@ -186,7 +186,9 @@ func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality
 	defer rt.waitFilter(ctx, filter, body, filterStderr)
 
 	stderr := tailbuf.New(4096)
-	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt])...)
+	// ライブと、録画中のファイルから巻き戻し用に作る変換（feed）は、timeshift に残す
+	timeshift := rt.Timeshift != nil && (src.Kind == Live || p.feed != nil)
+	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt], timeshift)...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr

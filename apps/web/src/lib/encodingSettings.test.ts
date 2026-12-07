@@ -24,6 +24,7 @@ const defaults = (): Encoding => ({
     audioBitrateKbps: 192,
     subAudioBitrateKbps: 128,
   },
+  preview: { recorded: 'prebuilt', live: 'prebuilt' },
 });
 
 describe('encodingProblems', () => {

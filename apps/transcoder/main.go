@@ -58,9 +58,10 @@ func run(logger *slog.Logger) error {
 	qualities := media.QualitiesFor(effective)
 
 	rt := media.Runtime{
-		FFmpeg:            cfg.FFmpeg,
-		TSReadEx:          cfg.TSReadEx,
-		Encoder:           media.Encoder{VAAPIDevice: cfg.VAAPIDevice, Settings: effective.Live},
+		FFmpeg:   cfg.FFmpeg,
+		TSReadEx: cfg.TSReadEx,
+		Encoder: media.Encoder{VAAPIDevice: cfg.VAAPIDevice, Settings: effective.Live,
+			Thumbnails: effective.Preview.Live == encoding.Prebuilt},
 		MirakurunURL:      cfg.MirakurunURL,
 		EPGStationURL:     cfg.EPGStationURL,
 		MirakurunPriority: cfg.MirakurunPriority,
@@ -144,12 +145,16 @@ func run(logger *slog.Logger) error {
 		probe.SetCN(signals.CN)
 	}
 	go probe.Run(ctx)
-	// 録画の再生バーのスプライト画像。録画を開いたときに 1 本ずつ作る
-	storyboards, err := storyboard.New(cfg.StoryboardDir, cfg.StoryboardKeep, media.StoryboardSource{Runtime: rt}, logger)
-	if err != nil {
-		return err
+	// 録画の再生バーのスプライト画像。録画を開いたときに 1 本ずつ作る（設定で止めたら 1 枚ずつ作る）
+	var storyboards api.Storyboards
+	if effective.Preview.Recorded == encoding.Prebuilt {
+		sb, err := storyboard.New(cfg.StoryboardDir, cfg.StoryboardKeep, media.StoryboardSource{Runtime: rt}, logger)
+		if err != nil {
+			return err
+		}
+		go sb.Run(ctx)
+		storyboards = sb
 	}
-	go storyboards.Run(ctx)
 	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {

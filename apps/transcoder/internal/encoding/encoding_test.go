@@ -26,6 +26,8 @@ func TestNormalizeFixesFieldByField(t *testing.T) {
 	s.Live.Deinterlace = "weird"
 	s.Archive.CRF = 99
 	s.Archive.Encoder = "nvenc"
+	s.Preview.Live = "sometimes"
+	s.Preview.Recorded = OnDemand
 	// 画質は順番が違っても名前で合わせ、ないものと知らないものは既定にする
 	s.Live.Qualities = []Quality{
 		{Name: "480p", VideoBitrate: 900, AudioBitrate: 96},
@@ -33,12 +35,13 @@ func TestNormalizeFixesFieldByField(t *testing.T) {
 		{Name: "4k", VideoBitrate: 20000, AudioBitrate: 192},
 	}
 	got, fixed := Normalize(s)
-	want := []string{"live.deinterlace", "live.qualities.1080p.videoBitrateKbps", "live.qualities.720p", "archive.encoder", "archive.crf"}
+	want := []string{"live.deinterlace", "live.qualities.1080p.videoBitrateKbps", "live.qualities.720p", "archive.encoder", "archive.crf", "preview.live"}
 	if !reflect.DeepEqual(fixed, want) {
 		t.Fatalf("直した項目: %v", fixed)
 	}
 	d := Defaults()
-	if got.Live.Deinterlace != d.Live.Deinterlace || got.Archive.CRF != d.Archive.CRF || got.Archive.Encoder != Software {
+	if got.Live.Deinterlace != d.Live.Deinterlace || got.Archive.CRF != d.Archive.CRF || got.Archive.Encoder != Software ||
+		got.Preview != (Preview{Recorded: OnDemand, Live: Prebuilt}) {
 		t.Fatalf("既定に戻す: %+v", got)
 	}
 	wantQ := []Quality{{Name: "1080p", VideoBitrate: 6000, AudioBitrate: 192}, d.Live.Qualities[1], {Name: "480p", VideoBitrate: 900, AudioBitrate: 96}}
