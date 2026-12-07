@@ -22,6 +22,7 @@ import type { AudioTrack, PlaybackSource, Signal } from '../player/session.ts';
 import { chaseWallTime, TIMESHIFT_SPAN_MS } from '../player/timeline.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import { useLiveRecording } from './liveRecording.ts';
+import { RawSavablePrograms } from './RawSavablePrograms.tsx';
 import { TunerStatus } from './TunerStatus.tsx';
 
 /** 録画から再生しているときの、録画のファイルと再生を始めた位置（秒） */
@@ -235,6 +236,9 @@ export const LivePage = () => {
         </div>
         {program?.description && (
           <p className="whitespace-pre-wrap max-sm:px-4">{program.description}</p>
+        )}
+        {channelId !== undefined && (
+          <RawSavablePrograms channelId={channelId} channelName={channel?.name ?? ''} />
         )}
       </div>
 

@@ -19,6 +19,7 @@ import { ruleKeyword } from '../lib/programName.ts';
 import { conflictingReserves } from '../lib/reserveConflict.ts';
 import { formatRange } from '../lib/time.ts';
 import { PersonLabel } from './PersonLabel.tsx';
+import { RawSaveSection } from './RawSaveSection.tsx';
 
 type Props = {
   program: Program;
@@ -79,6 +80,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         )}
         {program.description && <p>{program.description}</p>}
         {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
+        {isPast && <RawSaveSection program={program} />}
       </div>
       {isPast && mark === undefined && <p className="muted">{t('program.ended')}</p>}
       {blocked && <p className="error">{blocked}</p>}

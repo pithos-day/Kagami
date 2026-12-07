@@ -540,6 +540,20 @@
     opacity: var(--past-opacity);
   }
 
+  /* 視聴したときの映像が残っている部分。左端はジャンルの色なので右端に引く */
+  .guide-raw {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: 3px;
+  }
+
+  .guide-raw > span {
+    position: absolute;
+    inset-inline: 0;
+    background: var(--primary);
+  }
+
   .guide-program[data-reserve] {
     background: var(--reserved-bg);
     box-shadow: inset 3px 0 0 var(--reserved-border);
@@ -669,6 +683,43 @@
   .program-dialog-actions {
     display: flex;
     justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  /* 視聴したときの映像から保存（RawSaveSection） */
+
+  .raw-save {
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .raw-save > * + * {
+    margin-top: 0.5rem;
+  }
+
+  .raw-save h3 {
+    font-size: 0.95rem;
+    font-weight: bold;
+  }
+
+  .raw-save-bar {
+    position: relative;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--muted);
+  }
+
+  .raw-save-bar > span {
+    position: absolute;
+    inset-block: 0;
+    background: var(--primary);
+  }
+
+  .raw-save-confirm {
+    display: flex;
+    align-items: center;
     gap: 0.5rem;
   }
 

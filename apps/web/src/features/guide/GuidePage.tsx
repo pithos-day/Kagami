@@ -3,7 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Program } from '../../api/epgstation/client.ts';
 import { useReserveLists, useScheduleDays } from '../../api/epgstation/queries.ts';
+import { useRawCoverage } from '../../api/kagami/rawts.ts';
 import { ProgramDialog } from '../../components/ProgramDialog.tsx';
+import { t } from '../../i18n/index.ts';
+import { programCoverage } from '../../lib/rawCoverage.ts';
 import {
   addDays,
   DAY_MS,
@@ -73,6 +76,10 @@ export const GuidePage = () => {
     () => new Map(channels.map((channel) => [channel.id, channel.name])),
     [channels],
   );
+
+  // 視聴したときの映像が残っている、終わった番組に印を付ける（その映像から保存できる）
+  const raw = useRawCoverage();
+  const rawChannels = raw.data?.enabled ? raw.data.channels : undefined;
 
   const reserveLists = useReserveLists(rangeStart, rangeEnd);
   const marks = useMemo(() => reserveMarksByProgram(reserveLists.data), [reserveLists.data]);
@@ -210,6 +217,15 @@ export const GuidePage = () => {
                 const block = programBlock(program, rangeStart, rangeEnd);
                 if (!block) return null;
                 const mark = marks.get(program.id);
+                const rawSegments =
+                  rawChannels && program.endAt <= now
+                    ? programCoverage(
+                        rawChannels[String(program.channelId)],
+                        program.startAt,
+                        program.endAt,
+                        0,
+                      ).segments
+                    : [];
                 return (
                   <button
                     key={program.id}
@@ -230,6 +246,19 @@ export const GuidePage = () => {
                     </span>
                     {program.description && (
                       <span className="guide-program-description">{program.description}</span>
+                    )}
+                    {rawSegments.length > 0 && (
+                      <span className="guide-raw" title={t('guide.raw')}>
+                        {rawSegments.map((segment) => (
+                          <span
+                            key={segment.from}
+                            style={{
+                              top: `${segment.from * 100}%`,
+                              height: `${(segment.to - segment.from) * 100}%`,
+                            }}
+                          />
+                        ))}
+                      </span>
                     )}
                   </button>
                 );

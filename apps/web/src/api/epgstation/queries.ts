@@ -438,13 +438,34 @@ const RECENT_PROGRAMS_STEP = 10 * 60 * 1000;
 /**
  * チャンネルの since からいままで（と少し先）の番組。ライブの再生バーに番組の切れ目を出すのに使う
  */
-export const useRecentPrograms = (channelId: number | undefined, since: number) => {
+export const useRecentPrograms = (channelId: number | undefined, since: number) =>
+  useQuery({
+    ...useRecentSchedulesOptions(since),
+    select: (schedules) =>
+      schedules
+        .find((s) => s.channel.id === channelId)
+        ?.programs.map((p) => ({ startAt: p.startAt, endAt: p.endAt, name: p.name })),
+  });
+
+/** チャンネルの since からいままでに終わった番組（新しい順）。視聴したときの映像から保存する番組を選ぶのに使う */
+export const useRecentEndedPrograms = (channelId: number | undefined, since: number) =>
+  useQuery({
+    ...useRecentSchedulesOptions(since),
+    select: (schedules) =>
+      schedules
+        .find((s) => s.channel.id === channelId)
+        ?.programs.filter((p) => p.endAt <= Date.now())
+        .sort((a, b) => b.startAt - a.startAt),
+  });
+
+/** since から少し先までの番組表を取る query（useRecentPrograms・useRecentEndedPrograms で同じものを使う） */
+const useRecentSchedulesOptions = (since: number) => {
   const config = useConfig();
   const broadcast = config.data?.broadcast;
   const startAt = Math.floor(since / RECENT_PROGRAMS_STEP) * RECENT_PROGRAMS_STEP;
   // since から 3 時間ぶんと、いま放送中の番組の終わりまで入るように少し先まで取る
   const endAt = startAt + 5 * HOUR_MS;
-  return useQuery({
+  return {
     queryKey: queryKeys.recentPrograms(startAt),
     enabled: broadcast !== undefined,
     staleTime: RECENT_PROGRAMS_STEP,
@@ -452,9 +473,5 @@ export const useRecentPrograms = (channelId: number | undefined, since: number) 
       if (!broadcast) throw new Error('config が未取得です');
       return fetchSchedules(broadcast, startAt, endAt);
     },
-    select: (schedules) =>
-      schedules
-        .find((s) => s.channel.id === channelId)
-        ?.programs.map((p) => ({ startAt: p.startAt, endAt: p.endAt, name: p.name })),
-  });
+  };
 };
