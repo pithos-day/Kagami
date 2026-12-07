@@ -141,8 +141,10 @@ export const LivePage = () => {
                       programStart: program?.startAt,
                       programEnd: program?.endAt,
                       programs: recent.data,
+                      preview: { channelId, quality, audio },
                       recording: rewindSource && {
                         from: rewindSource.from,
+                        videoFileId: rewindSource.videoFileId,
                         offset: activeChase ? startPosition : undefined,
                         onSeek: (position) => {
                           currentPositionRef.current = position;

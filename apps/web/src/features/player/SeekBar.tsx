@@ -1,7 +1,9 @@
-import { type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/index.ts';
+import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
+import { livePreviewUrl, recordedPreviewUrl } from './preview.ts';
 import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
 import {
   availableRanges,
@@ -29,6 +31,8 @@ type Bar = {
   seek: (ratio: number) => void;
   /** 0〜1 の位置の時刻の表示 */
   label: (ratio: number) => string;
+  /** 0〜1 の位置の画像の URL。画像がない位置（未来や見ていない区間）なら undefined */
+  preview?: (ratio: number) => string | undefined;
 };
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -76,6 +80,16 @@ const useBar = (
         const wall = start + r * span;
         return liveTimeLabel({ wall, programStart, programs }) ?? formatClock(wall);
       },
+      preview: (r) => {
+        const wall = start + r * span;
+        if (wall > Date.now()) return undefined;
+        const live = timeline.preview && livePreviewUrl(timeline.preview, received, wall);
+        if (live) return live;
+        // 見ていない区間は録画中のファイルから
+        if (recording?.videoFileId === undefined || wall < recording.from) return undefined;
+        const recorded = (Date.now() - recording.from) / 1000;
+        return recordedPreviewUrl(recording.videoFileId, (wall - recording.from) / 1000, recorded);
+      },
     };
   }
 
@@ -90,6 +104,10 @@ const useBar = (
       maxSeekable: 1,
       seek: (r) => seekRecorded(video, timeline, r * duration),
       label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
+      preview: (r) =>
+        timeline.videoFileId === undefined
+          ? undefined
+          : recordedPreviewUrl(timeline.videoFileId, r * duration, duration),
     };
   }
 
@@ -105,6 +123,10 @@ const useBar = (
       video.currentTime = r * duration;
     },
     label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
+    preview: (r) =>
+      timeline.videoFileId === undefined
+        ? undefined
+        : recordedPreviewUrl(timeline.videoFileId, r * duration, duration),
   };
 };
 
@@ -213,13 +235,68 @@ export const SeekBar = ({
         style={{ left: `${position * 100}%` }}
       />
       {shown !== undefined && (
-        <div
-          className="pointer-events-none absolute bottom-5 -translate-x-1/2 rounded bg-black/80 px-1.5 py-0.5 text-xs whitespace-nowrap"
-          style={{ left: `${shown * 100}%` }}
-        >
-          {bar.label(shown)}
-        </div>
+        <SeekTooltip ratio={shown} label={bar.label(shown)} preview={bar.preview?.(shown)} />
       )}
+    </div>
+  );
+};
+
+/** 縮小画像の幅（px）。transcoder は 16:9 で作る */
+const PREVIEW_WIDTH = 176;
+/** カーソルを止めてから画像を読むまで（ms）。動かしている間は読まない */
+const PREVIEW_DELAY = 120;
+
+/**
+ * カーソルの位置の時刻と、その位置の画像。画像はバーの端で切れないよう、バーの内側に収める。
+ * 読めない画像（見ていない区間や消えたセグメント）は出さず、時刻だけにする
+ */
+const SeekTooltip = ({
+  ratio,
+  label,
+  preview,
+}: {
+  ratio: number;
+  label: string;
+  preview: string | undefined;
+}) => {
+  const url = useDebounced(preview, PREVIEW_DELAY);
+  const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState<string>();
+  // 位置が画像のない区間に入ったら、前の画像を出し続けない
+  useEffect(() => {
+    if (preview === undefined) setLoaded(undefined);
+  }, [preview]);
+  const showImage = preview !== undefined && loaded !== undefined;
+  const half = PREVIEW_WIDTH / 2;
+  return (
+    <div
+      className="pointer-events-none absolute bottom-5 flex -translate-x-1/2 flex-col items-center gap-1"
+      style={{
+        left: showImage
+          ? `clamp(${half}px, ${ratio * 100}%, calc(100% - ${half}px))`
+          : `${ratio * 100}%`,
+      }}
+    >
+      {preview !== undefined && url !== undefined && url !== failed && (
+        <img
+          src={url}
+          alt=""
+          width={PREVIEW_WIDTH}
+          height={(PREVIEW_WIDTH * 9) / 16}
+          className={
+            showImage
+              ? 'aspect-video rounded border border-white/30 bg-black object-cover shadow-lg'
+              : 'hidden'
+          }
+          style={{ width: PREVIEW_WIDTH }}
+          onLoad={() => setLoaded(url)}
+          onError={() => {
+            setFailed(url);
+            setLoaded(undefined);
+          }}
+        />
+      )}
+      <div className="rounded bg-black/80 px-1.5 py-0.5 text-xs whitespace-nowrap">{label}</div>
     </div>
   );
 };

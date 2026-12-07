@@ -27,6 +27,7 @@ import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
 import { clockSetting, screenshotOverlaySetting } from './playerPrefs.ts';
+import type { LivePreview } from './preview.ts';
 import { SeekBar } from './SeekBar.tsx';
 import {
   type AudioSetting,
@@ -76,7 +77,11 @@ export type Timeline =
       programEnd?: number;
       /** 番組の開始より前の番組（切れ目の印と、時刻の横に出す番組名に使う） */
       programs?: readonly LiveProgram[];
+      /** 見た区間にカーソルを合わせたときの画像（いま見ているチャンネル・画質・音声） */
+      preview?: LivePreview;
       recording?: LiveRecording & {
+        /** 録画中のファイル。見ていない区間にカーソルを合わせたときの画像に使う */
+        videoFileId?: number;
         /** 録画の position 秒から再生する */
         onSeek: (position: number) => void;
         /** 録画からの再生をやめてライブに戻る */
@@ -89,8 +94,10 @@ export type Timeline =
       offset: number;
       onSeek: (position: number) => void;
       program?: ProgramSpan;
+      /** 録画ファイル。カーソルを合わせた位置の画像に使う */
+      videoFileId?: number;
     }
-  | { kind: 'file'; program?: ProgramSpan };
+  | { kind: 'file'; program?: ProgramSpan; videoFileId?: number };
 
 /** 録画の中の番組。start はファイルの先頭から番組の開始までの秒（途中から録画したときはマイナス）、duration は番組の長さ（秒） */
 export type ProgramSpan = { start: number; duration: number };

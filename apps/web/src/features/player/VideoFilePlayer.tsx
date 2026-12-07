@@ -27,6 +27,8 @@ type Props = {
   subAudioUrl?: string;
   /** ファイルの中の番組の位置。時間を番組の開始から数える */
   program?: ProgramSpan;
+  /** EPGStation の録画ファイル。再生バーにカーソルを合わせた位置の画像に使う */
+  videoFileId?: number;
 };
 
 /** 副音声と映像の再生位置がこれ以上ずれたら合わせ直す（秒） */
@@ -47,6 +49,7 @@ export const VideoFilePlayer = ({
   captionsUrl,
   subAudioUrl,
   program,
+  videoFileId,
 }: Props) => {
   const playerRef = useRef<HTMLDivElement>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -91,7 +94,7 @@ export const VideoFilePlayer = ({
       {media && (
         <PlayerControls
           media={media}
-          timeline={{ kind: 'file', program }}
+          timeline={{ kind: 'file', program, videoFileId }}
           fullscreenTarget={playerRef}
           captions={captionsUrl ? { value: captions, onChange: setCaptions } : undefined}
           comments={comments}

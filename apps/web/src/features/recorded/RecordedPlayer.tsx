@@ -180,6 +180,7 @@ const EncodedPlayer = ({
   return (
     <VideoFilePlayer
       src={`/api/epg/videos/${fileId}`}
+      videoFileId={fileId}
       captionsUrl={captionsUrl}
       subAudioUrl={subAudioUrl}
       program={program}
@@ -261,6 +262,7 @@ const TsPlayer = ({
               offset: startPosition,
               onSeek: setTranscodeFrom,
               program,
+              videoFileId,
             }}
             fullscreenTarget={playerRef}
             {...extras}

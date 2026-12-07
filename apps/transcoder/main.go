@@ -131,6 +131,7 @@ func run(logger *slog.Logger) error {
 		probe.SetCN(signals.CN)
 	}
 	go probe.Run(ctx)
+	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), logger))
 	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, probe, logger))
 
 	server := &http.Server{

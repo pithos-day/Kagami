@@ -140,6 +140,13 @@ func TestPlaylistKeepsWatchedRangesWithGaps(t *testing.T) {
 	if _, ok := st.SegmentPath("live:1:720p:main", "5.ts"); ok {
 		t.Fatal("まだないセグメント")
 	}
+	// 放送時刻からセグメントとその中の位置を引く。見ていない時刻はない
+	if p, offset, ok := st.SegmentAt("live:1:720p:main", base.Add(5*time.Minute+3500*time.Millisecond)); !ok || filepath.Base(p) != "4.ts" || offset != 1.5 {
+		t.Fatalf("放送時刻のセグメント: %s %v %v", p, offset, ok)
+	}
+	if _, _, ok := st.SegmentAt("live:1:720p:main", base.Add(time.Minute)); ok {
+		t.Fatal("見ていない時刻")
+	}
 }
 
 func TestPruneKeepsRecentHours(t *testing.T) {

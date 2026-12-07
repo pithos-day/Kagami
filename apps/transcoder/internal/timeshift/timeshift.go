@@ -267,6 +267,22 @@ func (st *Store) SegmentPath(key, name string) (string, bool) {
 	return filepath.Join(a.dir, segmentName(seq)), true
 }
 
+// SegmentAt は放送時刻 at を含むセグメントのファイルと、その中の位置（秒）。見ていない時刻なら false
+func (st *Store) SegmentAt(key string, at time.Time) (string, float64, bool) {
+	a := st.find(key)
+	if a == nil {
+		return "", 0, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.segs {
+		if !at.Before(s.start) && at.Before(s.end()) {
+			return filepath.Join(a.dir, segmentName(s.seq)), at.Sub(s.start).Seconds(), true
+		}
+	}
+	return "", 0, false
+}
+
 // Run は ctx が終わるまで、古いセグメントを定期的に消す
 func (st *Store) Run(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
