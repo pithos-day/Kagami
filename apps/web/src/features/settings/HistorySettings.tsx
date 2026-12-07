@@ -28,8 +28,6 @@ export const HistorySettings = () => {
   return (
     <form onSubmit={submit}>
       <SettingsPanel
-        title={t('appSettings.history')}
-        description={t('appSettings.history.description')}
         footer={
           <>
             {update.isSuccess && (

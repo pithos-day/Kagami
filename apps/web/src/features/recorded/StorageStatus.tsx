@@ -72,7 +72,7 @@ export const StorageLimitPanel = () => {
           {isAdmin && (
             <>
               {' '}
-              <Link to="/settings">{t('storage.changeLimit')}</Link>
+              <Link to="/settings/storage">{t('storage.changeLimit')}</Link>
             </>
           )}
         </p>

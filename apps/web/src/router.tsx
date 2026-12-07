@@ -16,8 +16,14 @@ import { TrashPage } from './features/recorded/TrashPage.tsx';
 import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
+import {
+  EncodingPage,
+  HistorySettingsPage,
+  StoragePage,
+  UsersPage,
+} from './features/settings/AdminSettingsPages.tsx';
 import { AppearancePage } from './features/settings/AppearancePage.tsx';
-import { AppSettingsPage } from './features/settings/AppSettingsPage.tsx';
+import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
 
 export const router = createBrowserRouter([
   {
@@ -69,24 +75,57 @@ export const router = createBrowserRouter([
       },
       { path: 'recorded/folders/:folderId', element: <RecordedFolderPage /> },
       { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
-      { path: 'account', element: <AccountPage /> },
+      // アカウントは設定のページに移した
+      { path: 'account', element: <Navigate to="/settings/account" replace /> },
       {
         path: 'settings',
-        element: (
-          <AdminOnly>
-            <AppSettingsPage />
-          </AdminOnly>
-        ),
+        element: <SettingsLayout />,
+        children: [
+          { index: true, element: <SettingsIndex /> },
+          { path: 'account', element: <AccountPage /> },
+          { path: 'appearance', element: <AppearancePage /> },
+          {
+            path: 'storage',
+            element: (
+              <AdminOnly>
+                <StoragePage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'history',
+            element: (
+              <AdminOnly>
+                <HistorySettingsPage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'encoding',
+            element: (
+              <AdminOnly>
+                <EncodingPage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'users',
+            element: (
+              <AdminOnly>
+                <UsersPage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'antenna',
+            element: (
+              <AdminOnly>
+                <AntennaPage />
+              </AdminOnly>
+            ),
+          },
+        ],
       },
-      {
-        path: 'settings/antenna',
-        element: (
-          <AdminOnly>
-            <AntennaPage />
-          </AdminOnly>
-        ),
-      },
-      { path: 'settings/appearance', element: <AppearancePage /> },
       { path: 'about', element: <AboutPage /> },
     ],
   },

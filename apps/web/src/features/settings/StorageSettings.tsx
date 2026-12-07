@@ -39,8 +39,6 @@ export const StorageSettings = () => {
   return (
     <form onSubmit={submit}>
       <SettingsPanel
-        title={t('appSettings.storage')}
-        description={t('appSettings.storage.description')}
         footer={
           <>
             {update.isSuccess && (

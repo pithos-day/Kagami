@@ -11,6 +11,7 @@ import {
 import { Link } from 'react-router';
 import { useLogout } from '../api/kagami/auth.ts';
 import { roleLabel, useCurrentUser } from '../features/auth/currentUser.ts';
+import { ADMIN_SETTINGS_HOME } from '../features/settings/SettingsLayout.tsx';
 import { t } from '../i18n/index.ts';
 import { UserAvatar } from './UserAvatar.tsx';
 import {
@@ -71,7 +72,7 @@ export const UserMenu = () => {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link to="/account" className={linkItem}>
+          <Link to="/settings/account" className={linkItem}>
             <UserRound />
             {t('userMenu.account')}
           </Link>
@@ -86,7 +87,7 @@ export const UserMenu = () => {
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to="/settings" className={linkItem}>
+              <Link to={ADMIN_SETTINGS_HOME} className={linkItem}>
                 <Settings />
                 {t('userMenu.appSettings')}
               </Link>

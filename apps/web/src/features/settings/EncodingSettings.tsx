@@ -72,8 +72,6 @@ export const EncodingSettings = () => {
   return (
     <form onSubmit={submit}>
       <SettingsPanel
-        title={t('appSettings.encoding')}
-        description={t('appSettings.encoding.description')}
         footer={
           <>
             {update.isSuccess && !changed && (

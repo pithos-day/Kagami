@@ -175,8 +175,13 @@ export const ja = {
   'account.role': '権限',
 
   // アプリの設定（管理者だけ）
-  'appSettings.title': 'アプリの設定',
-  'appSettings.description': 'すべてのユーザーに効く設定です。管理者だけが変えられます。',
+  'settings.nav': '設定の項目',
+  'settings.personal': '個人',
+  'settings.admin': '管理',
+  'settings.account': 'アカウント',
+  'settings.appearance': '外観',
+  'settings.antenna': 'アンテナ',
+  'appSettings.users.page': 'ログインできるユーザーと、その権限です。',
   'appSettings.save': '保存する',
   'appSettings.saved': '保存しました',
   'appSettings.storage': '録画の容量',
