@@ -37,6 +37,7 @@ import {
 import { useCommentColumns, useCommentListOpen } from './commentListSettings.ts';
 import { type NicoUser, useNicoUsers } from './nicoUsers.ts';
 import type { JikkyoComment } from './socket.ts';
+import { loadCommentFonts, measureCommentRowHeight, resetTextMeasure } from './textMeasure.ts';
 
 /** 再生位置に合わせて描き直す間隔 */
 const TICK_MS = 500;
@@ -295,14 +296,24 @@ const CommentRows = ({
   const anchor = wall === undefined ? comments.length - 1 : lastIndexAtOrBefore(comments, wall);
 
   // 数千〜数万行になるので、見えている行とその上下だけを描く。
-  // 行の高さは本文の折り返しで変わるので、描いた行を測って位置を決める
+  // 行の高さは本文の折り返しで変わるので、描く前は本文の幅とフォントから求め、描いたら測って直す。
   // 本文の折り返す幅。スマホでは折り返さないので undefined（1 行）にする
-  const [listWidth, setListWidth] = useState<{ width: number; singleLine: boolean }>();
+  const [listWidth, setListWidth] = useState<{
+    width: number;
+    singleLine: boolean;
+    font: string;
+  }>();
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const update = () =>
-      setListWidth({ width: el.clientWidth, singleLine: matchMedia(SINGLE_LINE_QUERY).matches });
+    const update = () => {
+      const style = getComputedStyle(el);
+      setListWidth({
+        width: el.clientWidth,
+        singleLine: matchMedia(SINGLE_LINE_QUERY).matches,
+        font: `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+      });
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
@@ -310,16 +321,40 @@ const CommentRows = ({
   }, []);
   const textWidth =
     listWidth && !listWidth.singleLine ? bodyTextWidth(columns, listWidth.width) : undefined;
+  const font = listWidth?.font;
   const layout = listWidth ? String(textWidth) : undefined;
+
+  // 本文に使う文字のフォントを読み込み、読み込めたら測り直す（読み込む前は代わりのフォントで測っている）
+  const [fontVersion, setFontVersion] = useState(0);
+  useEffect(() => {
+    if (!font || textWidth === undefined) return;
+    let active = true;
+    loadCommentFonts(comments, font).then(
+      (loaded) => {
+        if (!loaded || !active) return;
+        resetTextMeasure();
+        setFontVersion((v) => v + 1);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [comments, font, textWidth]);
 
   // getItemKey が変わると全行の位置を計算し直すので、コメントが替わったときだけ作り直す
   const getItemKey = useCallback((i: number) => comments[i].key, [comments]);
-  // 測る前の行は、測ったことがあればその高さ、なければ本文の長さから見積もる。
-  // 見積もりが外れると、測ったときに高さの合計が変わってスクロールバーのつまみがずれる
+  // 測る前の行は、測ったことがあればその高さ、なければ本文の幅とフォントから求める。
+  // 外れると、測ったときに高さの合計が変わってスクロールバーのつまみがずれる
   const estimateSize = useCallback(
-    (i: number) =>
-      rowSizes.sizes.get(comments[i].key) ?? estimateCommentRowHeight(comments[i].text, textWidth),
-    [comments, rowSizes, textWidth],
+    (i: number) => {
+      const c = comments[i];
+      const measured = rowSizes.sizes.get(c.key);
+      if (measured !== undefined) return measured;
+      if (font && textWidth !== undefined) return measureCommentRowHeight(c.text, font, textWidth);
+      return estimateCommentRowHeight(c.text, textWidth);
+    },
+    [comments, rowSizes, font, textWidth],
   );
   const virtualizer = useVirtualizer({
     count: comments.length,
@@ -339,7 +374,9 @@ const CommentRows = ({
   });
   const items = virtualizer.getVirtualItems();
 
-  // 本文の幅が変わったら、測った高さを捨てて見積もり直し、描いている行を測り直す
+  // 本文の幅が変わったら、測った高さを捨てて求め直し、描いている行を測り直す。
+  // フォントを読み込んだとき（fontVersion）も、描く前の行の高さを求め直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fontVersion は求め直すきっかけにだけ使う
   useLayoutEffect(() => {
     if (layout === undefined) return;
     if (rowSizes.layout !== layout) {
@@ -348,7 +385,7 @@ const CommentRows = ({
     }
     virtualizer.measure();
     for (const el of virtualizer.elementsCache.values()) virtualizer.measureElement(el);
-  }, [layout, rowSizes, virtualizer]);
+  }, [layout, rowSizes, virtualizer, fontVersion]);
 
   // 再生位置のコメントが一番下に来るようにスクロールする
   useLayoutEffect(() => {
