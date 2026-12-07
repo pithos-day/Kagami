@@ -37,12 +37,12 @@ export const TunerStatus = () => {
       {[...viewersByChannel].map(([channelId, ids]) => (
         <li key={`view-${channelId}`} className="flex flex-wrap items-center gap-x-1">
           <span className="badge badge-reserved">{t('live.tuners.viewing')}</span>
-          {[...ids].map((id, i) => (
-            <span key={id}>
-              {i > 0 && t('live.tuners.viewerSeparator')}
-              <PersonLabel userId={id} />
-            </span>
-          ))}{' '}
+          {/* アイコンで区切りが分かるので「、」は挟まず、人と人の間を名前とアイコンの間より広く空ける */}
+          <span className="inline-flex flex-wrap items-center gap-x-3">
+            {[...ids].map((id) => (
+              <PersonLabel key={id} userId={id} />
+            ))}
+          </span>{' '}
           {t('live.tuners.viewingChannel', { channel: name(channelId) })}
         </li>
       ))}

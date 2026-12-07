@@ -330,7 +330,6 @@ export const ja = {
   'live.tuners.free': 'チューナーは空いています',
   'live.tuners.recordingUntil': '{channel}「{name}」{time} まで',
   'live.tuners.viewing': '視聴中',
-  'live.tuners.viewerSeparator': '、',
   'live.tuners.viewingChannel': 'が {channel} を視聴中',
 
   // プレイヤー
