@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { type RefObject, useMemo, useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
@@ -12,8 +12,10 @@ import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useQualities } from '../player/backend.ts';
 import { PlayerControls, type ProgramSpan } from '../player/PlayerControls.tsx';
+import { type PlaybackHandle, SetPlaybackHandle } from '../player/playbackHandle.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { SpeedSetting } from '../player/SettingsMenu.tsx';
+import { seekRecorded } from '../player/seek.ts';
 import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import type { MediaInfo } from '../player/useMediaSession.ts';
@@ -94,10 +96,13 @@ export const RecordedPlayer = ({
   file,
   recorded,
   channelName,
+  playback,
 }: {
   file: VideoFile;
   recorded: Recorded;
   channelName?: string;
+  /** コメントリストから再生位置を読んだり動かしたりするためのもの */
+  playback?: RefObject<PlaybackHandle | undefined>;
 }) => {
   const meta = useRecordedMeta();
   const duration = useVideoDuration(file.id);
@@ -127,6 +132,8 @@ export const RecordedPlayer = ({
     return <div className="player player-placeholder muted">{t('common.loading')}</div>;
   }
   const start = resumePosition(meta.data?.progress[recorded.id], duration.data);
+  /** ファイルの先頭の放送時刻 */
+  const fileStart = recordingStartAt(recorded.startAt, recorded.endAt, duration.data);
   // Kagami がエンコードした mp4 なら、別に残した字幕と副音声も使う
   const archive = meta.data?.archives[recorded.id];
   const archived = archive?.state === 'done' && archive.encodedVideoFileId === file.id;
@@ -138,6 +145,8 @@ export const RecordedPlayer = ({
       comments={comments}
       onTimeUpdate={report}
       program={programSpan(recorded, duration.data)}
+      playback={playback}
+      fileStart={fileStart}
       captionsUrl={
         archived && archive.captions ? `/api/kagami/recorded/${recorded.id}/captions` : undefined
       }
@@ -154,6 +163,8 @@ export const RecordedPlayer = ({
       comments={comments}
       onTimeUpdate={report}
       program={programSpan(recorded, duration.data)}
+      playback={playback}
+      fileStart={fileStart}
     />
   );
 };
@@ -167,6 +178,8 @@ const EncodedPlayer = ({
   subAudioUrl,
   program,
   extras,
+  playback,
+  fileStart,
 }: {
   fileId: number;
   program: ProgramSpan;
@@ -176,6 +189,8 @@ const EncodedPlayer = ({
   onTimeUpdate: (position: number) => void;
   captionsUrl?: string;
   subAudioUrl?: string;
+  playback?: RefObject<PlaybackHandle | undefined>;
+  fileStart: number;
 }) => {
   return (
     <VideoFilePlayer
@@ -189,13 +204,26 @@ const EncodedPlayer = ({
       onTimeUpdate={onTimeUpdate}
       heatmap={comments.heatmap}
       comments={comments.controls}
-      overlay={({ video }) =>
-        comments.layer(
-          video,
-          () => video.currentTime,
-          () => video.duration,
-        )
-      }
+      overlay={({ video }) => (
+        <>
+          {comments.layer(
+            video,
+            () => video.currentTime,
+            () => video.duration,
+          )}
+          {playback && (
+            <SetPlaybackHandle
+              handle={playback}
+              value={{
+                wallTime: () => fileStart + video.currentTime * 1000,
+                seek: (wall) => {
+                  video.currentTime = Math.max(0, (wall - fileStart) / 1000);
+                },
+              }}
+            />
+          )}
+        </>
+      )}
     />
   );
 };
@@ -213,6 +241,8 @@ const TsPlayer = ({
   onTimeUpdate,
   program,
   extras,
+  playback,
+  fileStart,
 }: {
   videoFileId: number;
   program: ProgramSpan;
@@ -221,6 +251,8 @@ const TsPlayer = ({
   duration: number | undefined;
   comments: ReturnType<typeof useComments>;
   onTimeUpdate: (position: number) => void;
+  playback?: RefObject<PlaybackHandle | undefined>;
+  fileStart: number;
 }) => {
   const qualities = useQualities();
   const [selected, setSelected] = useState<string>();
@@ -246,48 +278,60 @@ const TsPlayer = ({
         currentPositionRef.current = t;
         onTimeUpdate(t);
       }}
-      renderControls={(media, startPosition) => (
-        <>
-          {/* 変換は startPosition 秒から始まっている */}
-          {comments.layer(
-            media.video,
-            () => startPosition + media.video.currentTime,
-            () => duration,
-          )}
-          <PlayerControls
-            media={media}
-            timeline={{
-              kind: 'recorded',
-              duration: duration ?? 0,
-              offset: startPosition,
-              onSeek: setTranscodeFrom,
-              program,
-              videoFileId,
-            }}
-            fullscreenTarget={playerRef}
-            {...extras}
-            captions={{ value: captions, onChange: setCaptions }}
-            comments={comments.controls}
-            heatmap={comments.heatmap}
-            audio={{
-              value: audio,
-              onChange: (next) => {
-                // 音声や画質を変えたら、今の位置から変換し直す
-                setTranscodeFrom(currentPositionRef.current);
-                setAudio(next);
-              },
-            }}
-            quality={{
-              names: qualities.names,
-              value: quality,
-              onChange: (next) => {
-                setTranscodeFrom(currentPositionRef.current);
-                setSelected(next);
-              },
-            }}
-          />
-        </>
-      )}
+      renderControls={(media, startPosition) => {
+        const timeline = {
+          kind: 'recorded' as const,
+          duration: duration ?? 0,
+          offset: startPosition,
+          onSeek: setTranscodeFrom,
+          program,
+          videoFileId,
+        };
+        return (
+          <>
+            {/* 変換は startPosition 秒から始まっている */}
+            {comments.layer(
+              media.video,
+              () => startPosition + media.video.currentTime,
+              () => duration,
+            )}
+            {playback && (
+              <SetPlaybackHandle
+                handle={playback}
+                value={{
+                  wallTime: () => fileStart + (startPosition + media.video.currentTime) * 1000,
+                  seek: (wall) => seekRecorded(media.video, timeline, (wall - fileStart) / 1000),
+                }}
+              />
+            )}
+            <PlayerControls
+              media={media}
+              timeline={timeline}
+              fullscreenTarget={playerRef}
+              {...extras}
+              captions={{ value: captions, onChange: setCaptions }}
+              comments={comments.controls}
+              heatmap={comments.heatmap}
+              audio={{
+                value: audio,
+                onChange: (next) => {
+                  // 音声や画質を変えたら、今の位置から変換し直す
+                  setTranscodeFrom(currentPositionRef.current);
+                  setAudio(next);
+                },
+              }}
+              quality={{
+                names: qualities.names,
+                value: quality,
+                onChange: (next) => {
+                  setTranscodeFrom(currentPositionRef.current);
+                  setSelected(next);
+                },
+              }}
+            />
+          </>
+        );
+      }}
     />
   );
 };

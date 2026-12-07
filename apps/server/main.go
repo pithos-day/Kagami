@@ -59,6 +59,10 @@ func run(logger *slog.Logger, dataFile string) error {
 	if err != nil {
 		return err
 	}
+	nico, err := url.Parse(strings.TrimRight(env("NICO_API_URL", "https://nvapi.nicovideo.jp"), "/"))
+	if err != nil {
+		return err
+	}
 	s, err := store.Open(dataFile)
 	if err != nil {
 		return err
@@ -101,6 +105,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		EPGStationURL:      epg,
 		TranscoderURL:      transcoder,
 		JikkyoURL:          jikkyo,
+		NicoAPIURL:         nico,
 		AvatarDir:          filepath.Join(dataDir, "avatars"),
 		HistoryDir:         filepath.Join(dataDir, "history"),
 		CommentsDir:        filepath.Join(dataDir, "comments"),

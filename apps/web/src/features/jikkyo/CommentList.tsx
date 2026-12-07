@@ -1,0 +1,451 @@
+import { cn } from 'cn';
+import { ArrowDown, ChevronDown, Ellipsis, MessageSquareText } from 'lucide-react';
+import {
+  type CSSProperties,
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu.tsx';
+import { type MessageKey, t } from '../../i18n/index.ts';
+import type { PlaybackHandle } from '../player/playbackHandle.tsx';
+import { formatClock, formatProgramTime } from '../player/timeline.ts';
+import {
+  COMMENT_COLUMNS,
+  type CommentBadge,
+  type CommentColumns,
+  commentBadge,
+  commentForce,
+  commentsInRanges,
+  displayUserId,
+  lastIndexAtOrBefore,
+  rawNicoId,
+} from './commentList.ts';
+import { useCommentColumns, useCommentListOpen } from './commentListSettings.ts';
+import { type NicoUser, useNicoUsers } from './nicoUsers.ts';
+import type { JikkyoComment } from './socket.ts';
+
+/** 再生位置に合わせて描き直す間隔 */
+const TICK_MS = 500;
+/** 「コピーしました」を出しておく時間 */
+const NOTICE_MS = 1500;
+
+const COLUMN_LABEL = {
+  no: 'commentList.column.no',
+  icon: 'commentList.column.icon',
+  name: 'commentList.column.name',
+  userId: 'commentList.column.userId',
+  badge: 'commentList.column.badge',
+  time: 'commentList.column.time',
+} as const satisfies Record<keyof CommentColumns, MessageKey>;
+
+/** 列の幅（本文は残りを使う）。行ごとに同じ幅にして、列をそろえる */
+const columnTemplate = (columns: CommentColumns) =>
+  [
+    columns.no && '3rem',
+    'minmax(8rem,1fr)',
+    columns.icon && '1.25rem',
+    columns.name && '5.5rem',
+    columns.userId && '5.5rem',
+    columns.badge && '4.5rem',
+    columns.time && '4.25rem',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+const BADGE = {
+  premium: {
+    label: 'commentList.badge.premium',
+    title: 'commentList.badge.premium.title',
+    className: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
+  },
+  general: {
+    label: 'commentList.badge.general',
+    title: 'commentList.badge.general.title',
+    className: 'bg-muted-foreground/15 text-muted-foreground',
+  },
+  'nx-jikkyo': {
+    label: 'commentList.badge.nx',
+    title: 'commentList.badge.nx.title',
+    className: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
+  },
+} as const satisfies Record<
+  CommentBadge,
+  { label: MessageKey; title: MessageKey; className: string }
+>;
+
+/** 本文をコピーする。HTTPS でないとクリップボードの API が使えないので、そのときは選択してコピーする */
+const copyText = async (text: string) => {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.append(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  if (!ok) throw new Error('copy');
+};
+
+export type CommentListFeed = {
+  /** 時刻順のコメント（ライブでは受信するたびに増える。TICK_MS ごとに読み直す） */
+  comments: readonly JikkyoComment[];
+  loading: boolean;
+};
+
+/**
+ * 実況コメントのリスト。視聴ページの右側（スマホでは番組情報の下）に出す。
+ * 左から「番号・本文・アイコン・名前・ユーザー ID・バッジ・時間」の順に並べ、本文以外は「…」から出し入れする。
+ * 時間は番組の開始（programStart）から数え、押すとそこへ動く。それ以外を押すと本文をコピーする。
+ * ライブでは、見た区間か録画で巻き戻せる区間（handle の ranges）のコメントだけを出す
+ */
+export const CommentList = ({
+  feed,
+  programStart,
+  handle,
+}: {
+  feed: CommentListFeed;
+  programStart: number | undefined;
+  handle: RefObject<PlaybackHandle | undefined>;
+}) => {
+  const [open, setOpen] = useCommentListOpen();
+  const [columns, toggleColumn] = useCommentColumns();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  const playback = handle.current;
+  const wall = playback?.wallTime();
+  // ライブでプレイヤーの準備ができる前は、どこまで見たか分からないので出さない
+  const shown = playback?.ranges
+    ? commentsInRanges(feed.comments, playback.ranges())
+    : playback
+      ? feed.comments
+      : [];
+  const force = commentForce(shown, wall ?? Date.now());
+
+  const [notice, setNotice] = useState<string>();
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  const flash = useCallback((message: string) => {
+    setNotice(message);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
+  }, []);
+
+  return (
+    <section className="overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10">
+      <div className="flex items-center gap-1 py-1 pr-1 pl-2">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 text-left hover:text-foreground"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronDown
+            className={cn('size-5 shrink-0 transition-transform', open && 'rotate-180')}
+            aria-hidden
+          />
+          <h2 className="m-0 shrink-0 text-base font-bold">{t('commentList.title')}</h2>
+          <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
+            {notice ??
+              (feed.loading && shown.length === 0
+                ? t('commentList.loading')
+                : t('commentList.summary', {
+                    count: shown.length.toLocaleString(),
+                    force,
+                  }))}
+          </span>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label={t('commentList.menu')}
+            title={t('commentList.menu')}
+          >
+            <Ellipsis className="size-5" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>{t('commentList.columns')}</DropdownMenuLabel>
+            {COMMENT_COLUMNS.map((column) => (
+              <DropdownMenuCheckboxItem
+                key={column}
+                checked={columns[column]}
+                onCheckedChange={(checked) => toggleColumn(column, checked)}
+                // 続けて切り替えられるように、選んでもメニューを閉じない
+                onSelect={(e) => e.preventDefault()}
+              >
+                {t(COLUMN_LABEL[column])}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {open && (
+        <CommentRows
+          comments={shown}
+          loading={feed.loading}
+          wall={wall}
+          columns={columns}
+          programStart={programStart}
+          handle={handle}
+          flash={flash}
+        />
+      )}
+    </section>
+  );
+};
+
+const CommentRows = ({
+  comments,
+  loading,
+  wall,
+  columns,
+  programStart,
+  handle,
+  flash,
+}: {
+  comments: readonly JikkyoComment[];
+  loading: boolean;
+  wall: number | undefined;
+  columns: CommentColumns;
+  programStart: number | undefined;
+  handle: RefObject<PlaybackHandle | undefined>;
+  flash: (message: string) => void;
+}) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // 再生位置を追いかけるか。自分でスクロールしたら止め、「現在位置へ戻る」で戻す
+  const [following, setFollowing] = useState(true);
+  const stopFollowing = () => setFollowing(false);
+  const anchor = wall === undefined ? comments.length - 1 : lastIndexAtOrBefore(comments, wall);
+
+  // 再生位置のコメントが一番下に来るようにスクロールする
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!following || !el) return;
+    if (anchor < 0) {
+      el.scrollTop = 0;
+      return;
+    }
+    const row = el.querySelector<HTMLElement>(`[data-index="${anchor}"]`);
+    if (row) el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
+  });
+
+  // 名前とアイコンは、出す列があるときだけ引く（既定ではニコニコに問い合わせない）
+  const wantUsers = columns.name || columns.icon;
+  const userIds = useMemo(() => {
+    if (!wantUsers) return [];
+    const ids = new Set<string>();
+    for (const c of comments) {
+      const id = rawNicoId(c.userId);
+      if (id) ids.add(id);
+    }
+    return [...ids];
+  }, [comments, wantUsers]);
+  const users = useNicoUsers(userIds, wantUsers);
+
+  const seek = useCallback(
+    (at: number) => {
+      handle.current?.seek(at);
+      setFollowing(true);
+    },
+    [handle],
+  );
+  const copy = useCallback(
+    (text: string) => {
+      // 文字を選んでいるときは、選んだところをコピーできるように何もしない
+      if (window.getSelection()?.toString()) return;
+      copyText(text).then(
+        () => flash(t('commentList.copied')),
+        () => flash(t('commentList.copyFailed')),
+      );
+    },
+    [flash],
+  );
+
+  const template = columnTemplate(columns);
+  const timeLabel = (at: number) =>
+    programStart === undefined ? formatClock(at) : formatProgramTime((at - programStart) / 1000);
+
+  return (
+    <div className="relative border-t border-foreground/10">
+      {/* 自分でスクロールしたか知るためだけに、ホイールなどの操作を見る */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: スクロールの操作を見るだけで、操作の対象ではない */}
+      <div
+        ref={scrollRef}
+        className="h-80 overflow-auto overscroll-contain text-sm max-sm:h-64"
+        onWheel={stopFollowing}
+        onTouchMove={stopFollowing}
+        onKeyDown={(e) => {
+          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key))
+            stopFollowing();
+        }}
+        // スクロールバーをつかんだとき
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) stopFollowing();
+        }}
+      >
+        {comments.length === 0 ? (
+          <div className="grid h-full place-items-center p-4 text-center text-muted-foreground">
+            {loading ? (
+              <span className="flex animate-pulse flex-col items-center gap-2">
+                <MessageSquareText className="size-6" aria-hidden />
+                {t('commentList.loading')}
+              </span>
+            ) : (
+              t('commentList.empty')
+            )}
+          </div>
+        ) : (
+          comments.map((c, i) => {
+            const id = rawNicoId(c.userId);
+            return (
+              <CommentRow
+                key={c.key}
+                index={i}
+                comment={c}
+                columns={columns}
+                template={template}
+                time={timeLabel(c.at)}
+                user={id === undefined ? undefined : (users.get(id) ?? undefined)}
+                onSeek={seek}
+                onCopy={copy}
+              />
+            );
+          })
+        )}
+      </div>
+      {!following && comments.length > 0 && (
+        <button
+          type="button"
+          className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow-md"
+          onClick={() => setFollowing(true)}
+        >
+          <ArrowDown className="size-3.5" aria-hidden />
+          {t('commentList.follow')}
+        </button>
+      )}
+    </div>
+  );
+};
+
+/** 画面の外の行は描かない（数千〜数万行になるので、ブラウザに任せて描くのを省く） */
+const ROW_STYLE: CSSProperties = {
+  contentVisibility: 'auto',
+  containIntrinsicSize: 'auto 1.75rem',
+};
+
+const CommentRow = memo(
+  ({
+    index,
+    comment,
+    columns,
+    template,
+    time,
+    user,
+    onSeek,
+    onCopy,
+  }: {
+    index: number;
+    comment: JikkyoComment;
+    columns: CommentColumns;
+    template: string;
+    time: string;
+    user: NicoUser | undefined;
+    onSeek: (at: number) => void;
+    onCopy: (text: string) => void;
+  }) => {
+    const badge = commentBadge(comment);
+    const userId = displayUserId(comment.userId);
+    const [iconFailed, setIconFailed] = useState(false);
+    return (
+      // 行を押したら本文をコピーする（キーボードでは本文を選んでコピーできる）
+      // biome-ignore lint/a11y/useKeyWithClickEvents: コピーは補助の操作で、文字の選択でもできる
+      // biome-ignore lint/a11y/noStaticElementInteractions: 同上
+      <div
+        data-index={index}
+        className="grid cursor-pointer items-start gap-x-2 px-3 py-1 hover:bg-accent/60"
+        style={{ ...ROW_STYLE, gridTemplateColumns: template }}
+        onClick={() => onCopy(comment.text)}
+      >
+        {columns.no && (
+          <span className="text-right text-xs leading-5 text-muted-foreground tabular-nums">
+            {comment.no ?? ''}
+          </span>
+        )}
+        <span className="min-w-0 leading-5 break-words whitespace-pre-wrap max-sm:truncate max-sm:whitespace-pre">
+          {comment.text}
+        </span>
+        {columns.icon && (
+          <span className="size-5">
+            {user?.icon && !iconFailed && (
+              <img
+                src={user.icon}
+                alt=""
+                className="size-5 rounded-full object-cover"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setIconFailed(true)}
+              />
+            )}
+          </span>
+        )}
+        {columns.name && (
+          <span className="truncate text-xs leading-5 text-muted-foreground" title={user?.name}>
+            {user?.name ?? ''}
+          </span>
+        )}
+        {columns.userId && (
+          <span className="truncate text-xs leading-5 text-muted-foreground" title={userId}>
+            {userId ?? ''}
+          </span>
+        )}
+        {columns.badge && (
+          <span className="leading-5">
+            {badge && (
+              <span
+                className={cn(
+                  'inline-block rounded px-1 text-[0.65rem] leading-4 whitespace-nowrap',
+                  BADGE[badge].className,
+                )}
+                title={t(BADGE[badge].title)}
+              >
+                {t(BADGE[badge].label)}
+              </span>
+            )}
+          </span>
+        )}
+        {columns.time && (
+          <button
+            type="button"
+            className="text-right text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline"
+            title={t('commentList.jump')}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSeek(comment.at);
+            }}
+          >
+            {time}
+          </button>
+        )}
+      </div>
+    );
+  },
+);

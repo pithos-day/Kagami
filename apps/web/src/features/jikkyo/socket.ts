@@ -16,6 +16,12 @@ export type JikkyoComment = {
   at: number;
   text: string;
   style: CommentStyle;
+  /** スレッドの中のコメント番号（番号を足す前に保存した録画のコメントにはない） */
+  no?: number;
+  /** 投稿したユーザーの ID（commentList.ts の commentOrigin で見分ける。古い録画のコメントにはない） */
+  userId?: string;
+  /** ニコニコのプレミアム会員か */
+  premium?: boolean;
 };
 
 type ChatMessage = {
@@ -27,6 +33,9 @@ type ChatMessage = {
     mail?: string;
     content?: string;
     deleted?: number;
+    user_id?: string;
+    // WebSocket では 1 のように数で届き、一般会員なら項目ごとない
+    premium?: number | boolean;
   };
 };
 
@@ -47,6 +56,9 @@ export const parseChat = (data: string): JikkyoComment | undefined => {
     at: chat.date * 1000 + Math.floor((chat.date_usec ?? 0) / 1000),
     text: chat.content,
     style: parseCommand(chat.mail),
+    no: chat.no,
+    userId: chat.user_id || undefined,
+    premium: chat.premium === true || chat.premium === 1,
   };
 };
 

@@ -41,6 +41,8 @@ type Config struct {
 	TranscoderURL *url.URL
 	// JikkyoURL は実況コメントの NX-Jikkyo（番組情報を取り次ぐ）
 	JikkyoURL *url.URL
+	// NicoAPIURL はニコニコの API（実況コメントのリストに出すユーザー名とアイコンを引く）
+	NicoAPIURL *url.URL
 	// AvatarDir はアップロードされたアイコンの置き場所
 	AvatarDir string
 	// HistoryDir は視聴履歴のサムネイルの置き場所
@@ -70,6 +72,7 @@ type Server struct {
 	usage      usageCache
 	jikkyo     jikkyoCache
 	threads    threadCache
+	nicoCache  nicoUserCache
 }
 
 type ctxKey struct{}
@@ -130,6 +133,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/encoding", srv.requireAdmin(http.HandlerFunc(srv.encoding)))
 	mux.Handle("PUT /api/kagami/encoding", srv.requireAdmin(http.HandlerFunc(srv.updateEncoding)))
 	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
+	mux.Handle("GET /api/kagami/jikkyo/users", srv.requireUser(http.HandlerFunc(srv.jikkyoUsers)))
 	mux.Handle("GET /api/kagami/jikkyo/{id}/comments", srv.requireUser(http.HandlerFunc(srv.jikkyoComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded-meta", srv.requireUser(http.HandlerFunc(srv.recordedMeta)))

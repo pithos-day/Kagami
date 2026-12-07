@@ -414,6 +414,30 @@ export const ja = {
   'comments.recorded.none':
     'この録画にはコメントがありません（録画中に関東のキー局・BS で同じ番組を放送していたときだけ保存します）',
   'comments.recorded.error': '保存したコメントを読み込めませんでした',
+
+  // コメントリスト
+  'commentList.title': 'コメントリスト',
+  'commentList.summary': '{count} 件・勢い {force}/分',
+  'commentList.loading': 'コメントを読み込んでいます',
+  'commentList.empty': 'まだコメントはありません',
+  'commentList.menu': 'コメントリストの表示',
+  'commentList.columns': '表示する項目',
+  'commentList.column.no': 'コメント番号',
+  'commentList.column.icon': 'ユーザーアイコン',
+  'commentList.column.name': 'ユーザー名',
+  'commentList.column.userId': 'ユーザー ID',
+  'commentList.column.badge': '投稿元',
+  'commentList.column.time': '時間',
+  'commentList.badge.premium': 'プレミアム',
+  'commentList.badge.premium.title': 'ニコニコ実況（プレミアム会員）',
+  'commentList.badge.general': '一般',
+  'commentList.badge.general.title': 'ニコニコ実況（一般会員）',
+  'commentList.badge.nx': 'NX-Jikkyo',
+  'commentList.badge.nx.title': 'NX-Jikkyo で投稿されたコメント',
+  'commentList.follow': '現在位置へ戻る',
+  'commentList.jump': 'この時間へ移動',
+  'commentList.copied': '本文をコピーしました',
+  'commentList.copyFailed': '本文をコピーできませんでした',
 } as const;
 
 export type MessageKey = keyof typeof ja;

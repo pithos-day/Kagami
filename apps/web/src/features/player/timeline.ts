@@ -38,6 +38,19 @@ export const availableRanges = (fragments: readonly Timed[]): Range[] => {
   return ranges;
 };
 
+/**
+ * ライブで巻き戻せる区間（放送時刻）。受信した区間に、録画中なら録画の先頭からいままでを足す。
+ * 録画から再生しているときは、受信した区間ではなく録画の全体にする
+ */
+export const liveAvailableRanges = (
+  fragments: readonly Timed[],
+  recording: LiveRecording | undefined,
+  now: number,
+): Range[] => {
+  const received = isPlayingRecording(recording) ? [] : availableRanges(fragments);
+  return recording ? [...received, { from: recording.from, to: now }] : received;
+};
+
 /** 放送時刻 wall の再生位置。見ていない区間なら、その次に見た区間の先頭にする */
 export const mediaTimeAt = (fragments: readonly Timed[], wall: number): number | undefined => {
   for (const f of fragments) {

@@ -12,10 +12,12 @@ func TestPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, value := range map[string]string{
-		"kagami.theme":              "dark",
-		"kagami.captions":           "on",
-		"kagami.commentAppearance":  `{"opacity":0.5,"scale":1.2,"heatmap":false}`,
-		"kagami.screenshot.overlay": `{"clock":false}`,
+		"kagami.theme":               "dark",
+		"kagami.captions":            "on",
+		"kagami.commentAppearance":   `{"opacity":0.5,"scale":1.2,"heatmap":false}`,
+		"kagami.screenshot.overlay":  `{"clock":false}`,
+		"kagami.commentList.open":    "on",
+		"kagami.commentList.columns": `{"no":true,"badge":false}`,
 	} {
 		if err := s.SetPreference(u.ID, key, value); err != nil {
 			t.Fatalf("%s: %v", key, err)
@@ -26,7 +28,7 @@ func TestPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reopened.Preferences(u.ID)
-	if len(got) != 4 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
+	if len(got) != 6 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
 		t.Fatalf("保存した設定: %v", got)
 	}
 	// 項目ごとに上書きする
@@ -47,6 +49,7 @@ func TestPreferenceRejectsInvalid(t *testing.T) {
 		{"kagami.commentAppearance", `[1]`},
 		{"kagami.commentAppearance", `{} {}`},
 		{"kagami.screenshot.overlay", `{"clock":"on"}`},
+		{"kagami.commentList.columns", `{"text":false}`},
 	} {
 		if err := s.SetPreference(u.ID, c[0], c[1]); !errors.Is(err, ErrInvalidPreference) {
 			t.Fatalf("%s=%s は断る: %v", c[0], c[1], err)

@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { Folder as FolderIcon, Star } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   useChannels,
@@ -21,6 +21,9 @@ import { t } from '../../i18n/index.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
+import { CommentList } from '../jikkyo/CommentList.tsx';
+import { useRecordedComments } from '../jikkyo/recordedComments.ts';
+import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import type { TrashedState } from './TrashedNotice.tsx';
@@ -37,6 +40,9 @@ export const RecordedDetailPage = () => {
   const owner = meta.data?.owners[recordedId];
   const archive = meta.data?.archives[recordedId];
   const [playingFileId, setPlayingFileId] = useState<number>();
+  const savedComments = useRecordedComments(recordedId);
+  // コメントリストから再生位置を読んだり、押した時間へ動いたりするためのもの
+  const playbackRef = useRef<PlaybackHandle>(undefined);
   const channelName = useMemo(
     () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
     [channels.data, recorded.data?.channelId],
@@ -73,6 +79,7 @@ export const RecordedDetailPage = () => {
           file={playingFile}
           recorded={item}
           channelName={channelName}
+          playback={playbackRef}
         />
       ) : (
         thumbnail !== undefined && (
@@ -109,6 +116,14 @@ export const RecordedDetailPage = () => {
           <FolderLink recordedId={item.id} />
         </div>
       </header>
+
+      {playingFile && savedComments.available && (
+        <CommentList
+          feed={{ comments: savedComments.comments, loading: false }}
+          programStart={item.startAt}
+          handle={playbackRef}
+        />
+      )}
 
       {error && <p className="error">{error.message}</p>}
       {/* 保護と削除は管理者だけ（server でも断る） */}

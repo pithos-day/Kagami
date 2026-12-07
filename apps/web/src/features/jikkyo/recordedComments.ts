@@ -6,7 +6,19 @@ import { parseCommand } from './command.ts';
 import type { JikkyoComment } from './socket.ts';
 
 type Response =
-  | { status: 'saved'; jikkyoName: string; comments: { at: number; mail?: string; text: string }[] }
+  | {
+      status: 'saved';
+      jikkyoName: string;
+      // no・userId・premium は、これらを保存する前に保存した録画にはない
+      comments: {
+        at: number;
+        mail?: string;
+        text: string;
+        no?: number;
+        userId?: string;
+        premium?: boolean;
+      }[];
+    }
   | { status: 'pending'; jikkyoName: string }
   | { status: 'none' };
 
@@ -26,6 +38,9 @@ const toRecordedComments = (data: Response): RecordedComments => {
           at: c.at,
           text: c.text,
           style: parseCommand(c.mail),
+          no: c.no,
+          userId: c.userId,
+          premium: c.premium === true,
         })),
       };
     case 'pending':

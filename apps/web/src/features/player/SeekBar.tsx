@@ -10,6 +10,7 @@ import {
   formatClock,
   formatProgramTime,
   isPlayingRecording,
+  liveAvailableRanges,
   liveBarRange,
   liveTimeLabel,
   programBoundaries,
@@ -52,9 +53,7 @@ const useBar = (
     const now = liveWallTime(video, fragments, timeline);
     // 録画から再生しているときは、受信した区間ではなく録画の全体から選ぶ
     const received: Range[] = isPlayingRecording(recording) ? [] : availableRanges(fragments);
-    const available = recording
-      ? [...received, { from: recording.from, to: Date.now() }]
-      : received;
+    const available = liveAvailableRanges(fragments, recording, Date.now());
     const range = liveBarRange({
       programStart,
       programEnd,

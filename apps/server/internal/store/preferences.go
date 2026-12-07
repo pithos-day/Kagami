@@ -29,6 +29,15 @@ var preferenceValidators = map[string]func(string) bool{
 		"sizes":     isBool,
 		"positions": isBool,
 	}),
+	"kagami.commentList.open": oneOf("on", "off"),
+	"kagami.commentList.columns": jsonObject(map[string]func(any) bool{
+		"no":     isBool,
+		"icon":   isBool,
+		"name":   isBool,
+		"userId": isBool,
+		"badge":  isBool,
+		"time":   isBool,
+	}),
 	"kagami.screenshot.overlay": jsonObject(map[string]func(any) bool{
 		"captions": isBool,
 		"comments": isBool,

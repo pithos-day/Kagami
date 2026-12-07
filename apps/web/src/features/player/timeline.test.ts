@@ -4,6 +4,7 @@ import {
   formatProgramTime,
   isAtLiveEdge,
   isPlayingRecording,
+  liveAvailableRanges,
   liveBarRange,
   liveTimeLabel,
   mediaTimeAt,
@@ -252,5 +253,28 @@ describe('isPlayingRecording', () => {
     expect(isPlayingRecording({ from: T, offset: 0 })).toBe(true);
     expect(isPlayingRecording({ from: T })).toBe(false);
     expect(isPlayingRecording(undefined)).toBe(false);
+  });
+});
+
+describe('liveAvailableRanges', () => {
+  const fragments = [
+    { start: 0, duration: 2, at: 10_000 },
+    { start: 2, duration: 2, at: 12_000 },
+  ];
+
+  it('受信した区間に、録画の先頭からいままでを足す', () => {
+    expect(liveAvailableRanges(fragments, undefined, 20_000)).toEqual([
+      { from: 10_000, to: 14_000 },
+    ]);
+    expect(liveAvailableRanges(fragments, { from: 1_000 }, 20_000)).toEqual([
+      { from: 10_000, to: 14_000 },
+      { from: 1_000, to: 20_000 },
+    ]);
+  });
+
+  it('録画から再生しているときは録画の全体だけ', () => {
+    expect(liveAvailableRanges(fragments, { from: 1_000, offset: 30 }, 20_000)).toEqual([
+      { from: 1_000, to: 20_000 },
+    ]);
   });
 });

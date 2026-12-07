@@ -21,7 +21,7 @@ func TestJikkyoComments(t *testing.T) {
 			io.WriteString(w, `[{"id":3,"start_at":"2026-11-06T04:00:00","end_at":"2026-11-07T04:00:00"},{"id":2,"start_at":"2026-11-05T04:00:00","end_at":"2026-11-06T04:00:00"},{"id":1,"start_at":"2026-11-04T04:00:00","end_at":"2026-11-05T04:00:00"}]`)
 		case "/api/v1/threads/1":
 			reads.Add(1)
-			io.WriteString(w, `{"comments":[{"no":1,"date":"2026-11-05T03:29:59+09:00","mail":"184","content":"前"},{"no":2,"date":"2026-11-05T03:45:00.5+09:00","mail":"184 ue","content":"前半"}]}`)
+			io.WriteString(w, `{"comments":[{"no":1,"date":"2026-11-05T03:29:59+09:00","mail":"184","content":"前"},{"no":2,"date":"2026-11-05T03:45:00.5+09:00","mail":"184 ue","content":"前半","user_id":"nicolive:a:xyz","premium":true}]}`)
 		case "/api/v1/threads/2":
 			reads.Add(1)
 			io.WriteString(w, `{"comments":[{"no":1,"date":"2026-11-05T04:10:00+09:00","mail":"184","content":"後半"},{"no":2,"date":"2026-11-05T04:30:00+09:00","content":"あと"}]}`)
@@ -55,6 +55,9 @@ func TestJikkyoComments(t *testing.T) {
 	}
 	if comments[0].Text != "前半" || comments[0].Thread != 1 || comments[0].No != 2 || comments[1].Text != "後半" || comments[1].Thread != 2 {
 		t.Fatalf("時刻順で、スレッドとコメント番号が付く: %+v", comments)
+	}
+	if comments[0].UserID != "nicolive:a:xyz" || !comments[0].Premium || comments[1].UserID != "" || comments[1].Premium {
+		t.Fatalf("ユーザー ID とプレミアム会員かが付く: %+v", comments)
 	}
 	if comments[0].At != time.Date(2026, 11, 5, 3, 45, 0, 500_000_000, jst).UnixMilli() {
 		t.Fatalf("ミリ秒まで: %d", comments[0].At)

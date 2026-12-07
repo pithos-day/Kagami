@@ -6,12 +6,15 @@ import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
+import { CommentList } from '../jikkyo/CommentList.tsx';
 import { commentsControl } from '../jikkyo/commentsControl.ts';
 import { LiveComments } from '../jikkyo/LiveComments.tsx';
 import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
+import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
-import { PlayerControls } from '../player/PlayerControls.tsx';
+import { PlayerControls, type Timeline } from '../player/PlayerControls.tsx';
+import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import type { AudioTrack, PlaybackSource, Signal } from '../player/session.ts';
@@ -78,6 +81,10 @@ export const LivePage = () => {
       : undefined,
   );
   const jikkyoId = jikkyo.available ? jikkyo.channel.id : undefined;
+  // 実況コメントは、流していなくてもコメントリストのために受信する
+  const feed = useLiveCommentFeed(jikkyoId);
+  // コメントリストから再生位置を読んだり、押した時間へ動いたりするためのもの
+  const playbackRef = useRef<PlaybackHandle>(undefined);
   const recording = useLiveRecording(channelId);
   const recent = useRecentPrograms(channelId, Date.now() - TIMESHIFT_SPAN_MS);
   // チャンネルを変えたら録画からの再生をやめる（戻ってきたときもライブから見る）
@@ -116,86 +123,90 @@ export const LivePage = () => {
               // 録画から再生できなくなったら（録画を消したなど）、ライブに戻る
               onError={() => setChase(undefined)}
               ref={playerRef}
-              renderControls={(media, startPosition) => (
-                <>
-                  {comments && jikkyoId && (
-                    <LiveComments
-                      key={jikkyoId}
-                      media={media}
-                      jikkyoId={jikkyoId}
-                      wallTime={
-                        activeChase
-                          ? () =>
-                              chaseWallTime(
-                                { from: activeChase.from, offset: startPosition },
-                                media.video.currentTime,
-                              )
-                          : undefined
-                      }
-                    />
-                  )}
-                  <PlayerControls
-                    media={media}
-                    timeline={{
-                      kind: 'live',
-                      programStart: program?.startAt,
-                      programEnd: program?.endAt,
-                      programs: recent.data,
-                      preview: { channelId, quality, audio },
-                      recording: rewindSource && {
-                        from: rewindSource.from,
-                        videoFileId: rewindSource.videoFileId,
-                        offset: activeChase ? startPosition : undefined,
-                        onSeek: (position) => {
-                          currentPositionRef.current = position;
-                          setChase({
-                            channelId,
-                            videoFileId: rewindSource.videoFileId,
-                            from: rewindSource.from,
-                            position,
-                          });
-                        },
-                        onLive: () => setChase(undefined),
-                      },
-                    }}
-                    fullscreenTarget={playerRef}
-                    info={
-                      program && {
-                        title: program.name,
-                        artist: channel?.name,
-                        artwork: channel?.hasLogoData ? channelLogoUrl(channel.id) : undefined,
-                      }
-                    }
-                    history={
-                      program && {
-                        kind: 'live',
+              renderControls={(media, startPosition) => {
+                const timeline: Extract<Timeline, { kind: 'live' }> = {
+                  kind: 'live',
+                  programStart: program?.startAt,
+                  programEnd: program?.endAt,
+                  programs: recent.data,
+                  preview: { channelId, quality, audio },
+                  recording: rewindSource && {
+                    from: rewindSource.from,
+                    videoFileId: rewindSource.videoFileId,
+                    offset: activeChase ? startPosition : undefined,
+                    onSeek: (position) => {
+                      currentPositionRef.current = position;
+                      setChase({
                         channelId,
-                        programId: program.id,
-                        name: program.name,
-                        startAt: program.startAt,
-                        endAt: program.endAt,
+                        videoFileId: rewindSource.videoFileId,
+                        from: rewindSource.from,
+                        position,
+                      });
+                    },
+                    onLive: () => setChase(undefined),
+                  },
+                };
+                return (
+                  <>
+                    {comments && feed && (
+                      <LiveComments
+                        key={jikkyoId}
+                        media={media}
+                        comments={feed.comments}
+                        wallTime={
+                          activeChase
+                            ? () =>
+                                chaseWallTime(
+                                  { from: activeChase.from, offset: startPosition },
+                                  media.video.currentTime,
+                                )
+                            : undefined
+                        }
+                      />
+                    )}
+                    <LivePlaybackHandle media={media} timeline={timeline} handle={playbackRef} />
+                    <PlayerControls
+                      media={media}
+                      timeline={timeline}
+                      fullscreenTarget={playerRef}
+                      info={
+                        program && {
+                          title: program.name,
+                          artist: channel?.name,
+                          artwork: channel?.hasLogoData ? channelLogoUrl(channel.id) : undefined,
+                        }
                       }
-                    }
-                    captions={{ value: captions, onChange: setCaptions }}
-                    comments={commentsControl(comments, setComments, jikkyo)}
-                    audio={{
-                      value: audio,
-                      onChange: (next) => {
-                        restartChase();
-                        setAudio(next);
-                      },
-                    }}
-                    quality={{
-                      names: qualities.names,
-                      value: quality,
-                      onChange: (next) => {
-                        restartChase();
-                        setSelected(next);
-                      },
-                    }}
-                  />
-                </>
-              )}
+                      history={
+                        program && {
+                          kind: 'live',
+                          channelId,
+                          programId: program.id,
+                          name: program.name,
+                          startAt: program.startAt,
+                          endAt: program.endAt,
+                        }
+                      }
+                      captions={{ value: captions, onChange: setCaptions }}
+                      comments={commentsControl(comments, setComments, jikkyo)}
+                      audio={{
+                        value: audio,
+                        onChange: (next) => {
+                          restartChase();
+                          setAudio(next);
+                        },
+                      }}
+                      quality={{
+                        names: qualities.names,
+                        value: quality,
+                        onChange: (next) => {
+                          restartChase();
+                          setSelected(next);
+                        },
+                      }}
+                    />
+                  </>
+                );
+              }}
             />
           )}
         </div>
@@ -224,7 +235,13 @@ export const LivePage = () => {
         )}
       </div>
 
+      {/* スマホでは番組情報の下に、コメントリスト・放送中の一覧の順に並ぶ */}
       <aside className="min-w-0 max-sm:px-4">
+        {feed && (
+          <div className="mb-4">
+            <CommentList feed={feed} programStart={program?.startAt} handle={playbackRef} />
+          </div>
+        )}
         <h2 className="mb-2 text-base font-bold">{t('live.onAir')}</h2>
         <OnAirList currentChannelId={channelId} />
       </aside>

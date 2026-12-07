@@ -18,7 +18,25 @@ describe('parseChat', () => {
       at: 1796342902173,
       text: 'ドクロで飲まないと',
       style: { color: '#ffffff', position: 'ue', size: 'medium' },
+      no: 3460,
+      userId: undefined,
+      premium: false,
     });
+  });
+
+  it('ユーザー ID とプレミアム会員か（WebSocket では 1 で届く）を読む', () => {
+    const data = JSON.stringify({
+      chat: {
+        thread: '29297',
+        no: 34810,
+        date: 1796656720,
+        user_id: 'nicolive:a:V-0vPli7X1mwa9lZ',
+        premium: 1,
+        anonymity: 1,
+        content: '当時金ってそんな価値なかったろ',
+      },
+    });
+    expect(parseChat(data)).toMatchObject({ userId: 'nicolive:a:V-0vPli7X1mwa9lZ', premium: true });
   });
 
   it('コメント以外のメッセージや壊れたデータは無視する', () => {

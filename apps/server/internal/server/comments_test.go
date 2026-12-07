@@ -40,7 +40,7 @@ func TestRecordingComments(t *testing.T) {
 		case "/api/v1/channels/jk5/threads":
 			io.WriteString(w, `[{"id":3,"start_at":"2026-12-06T04:00:00","end_at":"2026-12-07T04:00:00"},{"id":2,"start_at":"2026-12-05T04:00:00","end_at":"2026-12-06T04:00:00"},{"id":1,"start_at":"2026-12-04T04:00:00","end_at":"2026-12-05T04:00:00"}]`)
 		case "/api/v1/threads/1":
-			io.WriteString(w, `{"comments":[{"date":"2026-12-05T03:29:59+09:00","mail":"184","content":"始まる前"},{"date":"2026-12-05T03:45:00.5+09:00","mail":"184 ue","content":"前半"}]}`)
+			io.WriteString(w, `{"comments":[{"date":"2026-12-05T03:29:59+09:00","mail":"184","content":"始まる前"},{"no":8,"date":"2026-12-05T03:45:00.5+09:00","mail":"184 ue","content":"前半","user_id":"nicolive:123","premium":true}]}`)
 		case "/api/v1/threads/2":
 			io.WriteString(w, `{"comments":[{"date":"2026-12-05T04:10:00+09:00","mail":"184","content":"後半"},{"date":"2026-12-05T04:30:00+09:00","mail":"184","content":"終わったあと"}]}`)
 		default:
@@ -83,7 +83,7 @@ func TestRecordingComments(t *testing.T) {
 	}
 	got := get()
 	b, _ := json.Marshal(got["comments"])
-	if got["status"] != "saved" || string(b) != `[{"at":`+ms("2026-12-05T03:45:00.5+09:00")+`,"mail":"184 ue","text":"前半"},{"at":`+ms("2026-12-05T04:10:00+09:00")+`,"mail":"184","text":"後半"}]` {
+	if got["status"] != "saved" || string(b) != `[{"at":`+ms("2026-12-05T03:45:00.5+09:00")+`,"mail":"184 ue","no":8,"premium":true,"text":"前半","userId":"nicolive:123"},{"at":`+ms("2026-12-05T04:10:00+09:00")+`,"mail":"184","text":"後半"}]` {
 		t.Fatalf("録画の時間のコメントだけ、4 時をまたいで保存する: %v %s", got["status"], b)
 	}
 
