@@ -327,11 +327,14 @@ type videoParams struct {
 	width, height int
 	// sar は画素の縦横比（4/3 など）、fps はフレームレート（30000/1001 など）
 	sar, fps string
+	// 色の情報（tv・bt709 など）。分からなければ空。mp4 の情報は先頭のパーツのものになるので、黒い画面にも同じ値を付ける
+	colorRange, colorSpace, colorTransfer, colorPrimaries string
 }
 
 func (m *Manager) probeVideoParams(ctx context.Context, path string) (videoParams, error) {
 	out, err := exec.CommandContext(ctx, m.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "stream=width,height,sample_aspect_ratio,r_frame_rate", "-of", "json", path).Output()
+		"-show_entries", "stream=width,height,sample_aspect_ratio,r_frame_rate,color_range,color_space,color_transfer,color_primaries",
+		"-of", "json", path).Output()
 	if err != nil {
 		return videoParams{}, fmt.Errorf("%s を調べられません: %w", filepath.Base(path), err)
 	}
@@ -345,6 +348,10 @@ func parseVideoParams(b []byte) (videoParams, error) {
 			Height int    `json:"height"`
 			SAR    string `json:"sample_aspect_ratio"`
 			FPS    string `json:"r_frame_rate"`
+			Range  string `json:"color_range"`
+			Space  string `json:"color_space"`
+			Trc    string `json:"color_transfer"`
+			Prim   string `json:"color_primaries"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(b, &body); err != nil {
@@ -354,7 +361,16 @@ func parseVideoParams(b []byte) (videoParams, error) {
 		return videoParams{}, errors.New("映像の大きさが分かりません")
 	}
 	s := body.Streams[0]
-	p := videoParams{width: s.Width, height: s.Height, sar: strings.ReplaceAll(s.SAR, ":", "/"), fps: s.FPS}
+	known := func(v string) string {
+		if v == "unknown" || v == "reserved" {
+			return ""
+		}
+		return v
+	}
+	p := videoParams{
+		width: s.Width, height: s.Height, sar: strings.ReplaceAll(s.SAR, ":", "/"), fps: s.FPS,
+		colorRange: known(s.Range), colorSpace: known(s.Space), colorTransfer: known(s.Trc), colorPrimaries: known(s.Prim),
+	}
 	if p.sar == "" || strings.HasPrefix(p.sar, "0/") {
 		p.sar = "1/1"
 	}
@@ -382,6 +398,14 @@ func fillerArgs(out string, p videoParams, s encoding.Archive, vaapiDevice strin
 		"-map", "0:v", "-map", "1:a", "-vf", filters,
 	)
 	args = append(args, videoCodecArgs(s)...)
+	for _, c := range [][2]string{
+		{"-color_range", p.colorRange}, {"-colorspace", p.colorSpace},
+		{"-color_trc", p.colorTransfer}, {"-color_primaries", p.colorPrimaries},
+	} {
+		if c[1] != "" {
+			args = append(args, c[0], c[1])
+		}
+	}
 	return append(args,
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.AudioBitrate)+"k",
 		"-movflags", "+faststart", "-f", "mp4", out,

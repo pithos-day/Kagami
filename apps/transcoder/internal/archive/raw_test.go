@@ -59,8 +59,9 @@ func TestFillerBefore(t *testing.T) {
 }
 
 func TestParseVideoParams(t *testing.T) {
-	p, err := parseVideoParams([]byte(`{"streams":[{"width":1440,"height":1080,"sample_aspect_ratio":"4:3","r_frame_rate":"30000/1001"}]}`))
-	if err != nil || p != (videoParams{1440, 1080, "4/3", "30000/1001"}) {
+	p, err := parseVideoParams([]byte(`{"streams":[{"width":1440,"height":1080,"sample_aspect_ratio":"4:3","r_frame_rate":"30000/1001",` +
+		`"color_range":"tv","color_space":"bt709","color_transfer":"bt709","color_primaries":"unknown"}]}`))
+	if err != nil || p != (videoParams{1440, 1080, "4/3", "30000/1001", "tv", "bt709", "bt709", ""}) {
 		t.Fatalf("p = %+v, err = %v", p, err)
 	}
 	p, _ = parseVideoParams([]byte(`{"streams":[{"width":1920,"height":1080,"sample_aspect_ratio":"0:1","r_frame_rate":"0/0"}]}`))
@@ -73,9 +74,10 @@ func TestParseVideoParams(t *testing.T) {
 }
 
 func TestFillerArgsMatchEncoding(t *testing.T) {
-	p := videoParams{1440, 1080, "4/3", "30000/1001"}
+	p := videoParams{1440, 1080, "4/3", "30000/1001", "tv", "bt709", "bt709", ""}
 	got := strings.Join(fillerArgs("/w/f.mp4", p, encoding.Defaults().Archive, "", 12.5), " ")
-	for _, want := range []string{"color=c=black:s=1440x1080:r=30000/1001", "-t 12.500", "-vf setsar=4/3 -c:v libx264", "-b:a 192k"} {
+	for _, want := range []string{"color=c=black:s=1440x1080:r=30000/1001", "-t 12.500", "-vf setsar=4/3 -c:v libx264", "-b:a 192k",
+		"-pix_fmt yuv420p -color_range tv -colorspace bt709 -color_trc bt709 -c:a"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q がない: %s", want, got)
 		}
