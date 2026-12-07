@@ -83,12 +83,14 @@ func (p *Previewer) Live(ctx context.Context, key string, at time.Time) ([]byte,
 	if p.timeshift == nil {
 		return nil, ErrNoPreview
 	}
-	path, offset, ok := p.timeshift.SegmentAt(key, at)
+	path, _, ok := p.timeshift.SegmentAt(key, at)
 	if !ok {
 		return nil, ErrNoPreview
 	}
+	// セグメントは 2 秒ほどでキーフレームから始まるので、先頭の 1 枚にする
+	// （短い TS の中で -ss を付けると、ffmpeg がシークに失敗して 1 枚も出さないことがある）
 	return p.cached(ctx, fmt.Sprintf("%s:%d", key, at.UnixMilli()), func(ctx context.Context) ([]byte, error) {
-		return p.run(ctx, nil, "-ss", formatSeconds(offset), "-i", path)
+		return p.run(ctx, nil, "-i", path)
 	})
 }
 
