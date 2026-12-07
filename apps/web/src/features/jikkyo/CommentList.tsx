@@ -119,11 +119,14 @@ export const CommentList = ({
   programStart,
   handle,
   live = false,
+  height,
 }: {
   feed: CommentListFeed;
   programStart: number | undefined;
   handle: RefObject<PlaybackHandle | undefined>;
   live?: boolean;
+  /** 開いたときの高さ（px）。プレイヤーと同じ高さにそろえる。なければ決まった高さにする */
+  height?: number;
 }) => {
   const [open, setOpen] = useCommentListOpen();
   const [columns, toggleColumn] = useCommentColumns();
@@ -163,11 +166,14 @@ export const CommentList = ({
   }, []);
 
   return (
-    <section className="overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10">
-      <div className="flex items-center gap-1 py-1 pr-1 pl-2">
+    <section
+      className="flex flex-col overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10"
+      style={open && height ? { height } : undefined}
+    >
+      <div className="flex shrink-0 items-center gap-1 py-1.5 pr-2 pl-3">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 text-left hover:text-foreground"
+          className="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 py-1 text-left"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -188,7 +194,7 @@ export const CommentList = ({
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger
-            className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="grid size-8 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
             aria-label={t('commentList.menu')}
             title={t('commentList.menu')}
           >
@@ -219,6 +225,7 @@ export const CommentList = ({
           programStart={programStart}
           handle={handle}
           flash={flash}
+          fill={height !== undefined}
         />
       )}
     </section>
@@ -233,7 +240,9 @@ const CommentRows = ({
   programStart,
   handle,
   flash,
+  fill,
 }: {
+  fill: boolean;
   comments: readonly JikkyoComment[];
   loading: boolean;
   wall: number | undefined;
@@ -300,12 +309,15 @@ const CommentRows = ({
     programStart === undefined ? formatClock(at) : formatProgramTime((at - programStart) / 1000);
 
   return (
-    <div className="relative border-t border-foreground/10">
+    <div className={cn('relative border-t border-foreground/10', fill && 'min-h-0 flex-1')}>
       {/* 自分でスクロールしたか知るためだけに、ホイールなどの操作を見る */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: スクロールの操作を見るだけで、操作の対象ではない */}
       <div
         ref={scrollRef}
-        className="h-80 overflow-auto overscroll-contain text-sm max-sm:h-64"
+        className={cn(
+          'overflow-auto overscroll-contain text-sm',
+          fill ? 'h-full' : 'h-80 max-sm:h-64',
+        )}
         onWheel={stopFollowing}
         onTouchMove={stopFollowing}
         onKeyDown={(e) => {
@@ -350,7 +362,7 @@ const CommentRows = ({
       {!following && comments.length > 0 && (
         <button
           type="button"
-          className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow-md"
+          className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border-0 bg-primary px-3 py-1 text-xs text-primary-foreground shadow-md"
           onClick={() => setFollowing(true)}
         >
           <ArrowDown className="size-3.5" aria-hidden />
@@ -450,7 +462,7 @@ const CommentRow = memo(
         {columns.time && (
           <button
             type="button"
-            className="text-right text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline"
+            className="rounded-none border-0 bg-transparent p-0 text-right text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline"
             title={t('commentList.jump')}
             onClick={(e) => {
               e.stopPropagation();

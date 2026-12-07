@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgstation/queries.ts';
 import { channelLogoUrl } from '../../api/epgstation/urls.ts';
@@ -85,6 +85,9 @@ export const LivePage = () => {
   const feed = useLiveCommentFeed(jikkyoId);
   // コメントリストから再生位置を読んだり、押した時間へ動いたりするためのもの
   const playbackRef = useRef<PlaybackHandle>(undefined);
+  // コメントリストを開いたときの高さをプレイヤーにそろえる
+  const playerBoxRef = useRef<HTMLDivElement>(null);
+  const playerHeight = useElementHeight(playerBoxRef);
   const recording = useLiveRecording(channelId);
   const recent = useRecentPrograms(channelId, Date.now() - TIMESHIFT_SPAN_MS);
   // チャンネルを変えたら録画からの再生をやめる（戻ってきたときもライブから見る）
@@ -105,10 +108,10 @@ export const LivePage = () => {
 
   return (
     // スマホではプレイヤーを余白なしでヘッダーの下に固定し、下の番組情報や放送中の一覧だけスクロールする
-    <section className="mx-auto grid max-w-[96rem] gap-6 p-4 max-sm:gap-4 max-sm:p-0 max-sm:pb-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <section className="mx-auto grid max-w-[96rem] gap-6 p-4 max-sm:gap-4 max-sm:p-0 max-sm:pb-4 lg:grid-cols-[minmax(0,1fr)_29rem]">
       {/* スマホでは列の囲みをなくし、プレイヤーがページの最後まで上に固定されるようにする */}
       <div className="flex min-w-0 flex-col gap-4 max-sm:contents">
-        <div className="live-player">
+        <div className="live-player" ref={playerBoxRef}>
           {channelId !== undefined && source && quality !== undefined && (
             <SessionPlayer
               key={channelId}
@@ -239,7 +242,13 @@ export const LivePage = () => {
       <aside className="min-w-0 max-sm:px-4">
         {feed && (
           <div className="mb-4">
-            <CommentList feed={feed} programStart={program?.startAt} handle={playbackRef} live />
+            <CommentList
+              feed={feed}
+              programStart={program?.startAt}
+              handle={playbackRef}
+              live
+              height={playerHeight || undefined}
+            />
           </div>
         )}
         <h2 className="mb-2 text-base font-bold">{t('live.onAir')}</h2>
@@ -247,4 +256,17 @@ export const LivePage = () => {
       </aside>
     </section>
   );
+};
+
+/** 要素の高さ（px）。大きさが変わるたびに測り直す */
+const useElementHeight = (ref: React.RefObject<HTMLElement | null>) => {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setHeight(el.getBoundingClientRect().height));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return height;
 };
