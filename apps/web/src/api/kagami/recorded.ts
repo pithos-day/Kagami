@@ -87,3 +87,26 @@ export const saveProgress = (recordedId: number, position: number) => {
     keepalive: true,
   }).catch(() => {});
 };
+
+/** 関連する録画（録画の詳細ページの右側に出す）。server が同じルール・似た番組名・新しい順で選ぶ */
+export type RelatedRecorded = {
+  id: number;
+  channelId: number;
+  startAt: number;
+  endAt: number;
+  name: string;
+  isRecording: boolean;
+  isEncoding: boolean;
+  isProtected: boolean;
+  thumbnails?: number[];
+  videoFiles?: { id: number; type: 'ts' | 'encoded' }[];
+};
+
+export const useRelatedRecorded = (recordedId: number) =>
+  useQuery({
+    queryKey: ['recorded', recordedId, 'related'],
+    queryFn: () =>
+      request<{ records: RelatedRecorded[] }>(`/api/kagami/recorded/${recordedId}/related`),
+    select: (data) => data.records,
+    staleTime: 60 * 1000,
+  });

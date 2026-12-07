@@ -20,12 +20,14 @@ import { Button } from '../../components/ui/button.tsx';
 import { t } from '../../i18n/index.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
+import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
+import { RelatedRecordings } from './RelatedRecordings.tsx';
 import type { TrashedState } from './TrashedNotice.tsx';
 
 export const RecordedDetailPage = () => {
@@ -43,6 +45,8 @@ export const RecordedDetailPage = () => {
   const savedComments = useRecordedComments(recordedId);
   // コメントリストから再生位置を読んだり、押した時間へ動いたりするためのもの
   const playbackRef = useRef<PlaybackHandle>(undefined);
+  // コメントリストの高さをプレイヤーにそろえる
+  const [playerBoxRef, playerHeight] = useElementHeight();
   const channelName = useMemo(
     () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
     [channels.data, recorded.data?.channelId],
@@ -72,143 +76,159 @@ export const RecordedDetailPage = () => {
       : undefined;
 
   return (
-    <article className="page recorded-detail">
-      {playingFile ? (
-        <RecordedPlayer
-          key={playingFile.id}
-          file={playingFile}
-          recorded={item}
-          channelName={channelName}
-          playback={playbackRef}
-        />
-      ) : (
-        thumbnail !== undefined && (
-          <img className="recorded-detail-thumbnail" src={thumbnailUrl(thumbnail)} alt="" />
-        )
-      )}
-      <header>
-        <p className="list-meta">
-          {channelName}　{formatRange(item.startAt, item.endAt)}（
-          {formatDuration(item.endAt - item.startAt)}）
-          {item.isRecording && (
-            <span className="badge badge-danger">{t('recorded.badge.recording')}</span>
+    // ライブ視聴と同じく、右側（狭い画面では下）にコメントリストと関連する録画を並べる。
+    // 狭い画面では左の列の囲みをなくし、プレイヤー → 番組情報 → コメントリスト → そのほか → 関連する録画の順にする
+    <article className="recorded-detail mx-auto grid max-w-[96rem] gap-6 p-4 max-lg:gap-4 lg:grid-cols-[minmax(0,1fr)_29rem] lg:grid-rows-[auto_1fr]">
+      <div className="flex min-w-0 flex-col gap-4 max-lg:contents lg:row-span-2">
+        <div ref={playerBoxRef} className="max-lg:order-1">
+          {playingFile ? (
+            <RecordedPlayer
+              key={playingFile.id}
+              file={playingFile}
+              recorded={item}
+              channelName={channelName}
+              playback={playbackRef}
+            />
+          ) : (
+            thumbnail !== undefined && (
+              <img className="recorded-detail-thumbnail" src={thumbnailUrl(thumbnail)} alt="" />
+            )
           )}
-          {item.isEncoding && <span className="badge">{t('recorded.badge.encoding')}</span>}
-          {item.isProtected && <span className="badge">{t('recorded.badge.protected')}</span>}
-          {archive?.state === 'encoding' && (
-            <span className="badge">{t('recorded.badge.archiving')}</span>
-          )}
-          {archive && archiveGaveUp(archive) && (
-            <span className="badge badge-danger" title={archive.error}>
-              {t('recorded.badge.archiveFailed')}
-            </span>
-          )}
-        </p>
-        <h1>{item.name}</h1>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <FavoriteButton recordedId={item.id} />
-          {owner !== undefined && (
-            <span className="list-meta inline-flex items-center gap-1.5">
-              {t('recorded.reservedBy')}
-              <PersonLabel userId={owner} />
-            </span>
-          )}
-          <FolderLink recordedId={item.id} />
         </div>
-      </header>
+        <header className="max-lg:order-2">
+          <p className="list-meta">
+            {channelName}　{formatRange(item.startAt, item.endAt)}（
+            {formatDuration(item.endAt - item.startAt)}）
+            {item.isRecording && (
+              <span className="badge badge-danger">{t('recorded.badge.recording')}</span>
+            )}
+            {item.isEncoding && <span className="badge">{t('recorded.badge.encoding')}</span>}
+            {item.isProtected && <span className="badge">{t('recorded.badge.protected')}</span>}
+            {archive?.state === 'encoding' && (
+              <span className="badge">{t('recorded.badge.archiving')}</span>
+            )}
+            {archive && archiveGaveUp(archive) && (
+              <span className="badge badge-danger" title={archive.error}>
+                {t('recorded.badge.archiveFailed')}
+              </span>
+            )}
+          </p>
+          <h1>{item.name}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <FavoriteButton recordedId={item.id} />
+            {owner !== undefined && (
+              <span className="list-meta inline-flex items-center gap-1.5">
+                {t('recorded.reservedBy')}
+                <PersonLabel userId={owner} />
+              </span>
+            )}
+            <FolderLink recordedId={item.id} />
+          </div>
+        </header>
+
+        <div className="flex min-w-0 flex-col gap-4 max-lg:order-4">
+          {error && <p className="error">{error.message}</p>}
+          {/* 保護と削除は管理者だけ（server でも断る） */}
+          {isAdmin && (
+            <div className="list-actions">
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={item.isProtected}
+                  disabled={setProtected.isPending}
+                  onChange={(e) =>
+                    setProtected.mutate({ recordedId: item.id, protect: e.target.checked })
+                  }
+                />
+                {t('recorded.protect')}
+              </label>
+              <FolderSelect recordedId={item.id} />
+              <button
+                type="button"
+                className="danger"
+                disabled={deleteRecorded.isPending || item.isRecording || item.isProtected}
+                title={item.isProtected ? t('recorded.delete.protected') : undefined}
+                onClick={() =>
+                  // ゴミ箱から戻せるので確認は出さない。消した録画のページに戻れないよう、履歴を置き換えて一覧へ
+                  deleteRecorded.mutate(item.id, {
+                    onSuccess: () =>
+                      navigate('/recorded', {
+                        replace: true,
+                        state: { trashed: { id: item.id, name: item.name } } satisfies TrashedState,
+                      }),
+                  })
+                }
+              >
+                {t('common.delete')}
+              </button>
+            </div>
+          )}
+
+          {item.description && <p>{item.description}</p>}
+          {item.extended && <pre className="program-dialog-extended">{item.extended}</pre>}
+
+          <section>
+            <h2>{t('recorded.files')}</h2>
+            <ul className="list">
+              {item.videoFiles?.map((file) => (
+                <li key={file.id} className="list-row">
+                  <div>
+                    <p className="list-title">{fileLabel(file.name)}</p>
+                    <p className="list-meta">
+                      {file.type === 'ts' ? t('recorded.file.ts') : t('recorded.file.encoded')}　
+                      {formatBytes(file.size)}
+                      {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
+                        <>　{archiveExtras(archive)}</>
+                      )}
+                      {tsDeleteAt !== undefined && file.id === archive?.tsVideoFileId && (
+                        <>
+                          　{t('recorded.file.deleteAt', { time: formatDateTimeShort(tsDeleteAt) })}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div className="list-actions">
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={file.id === playingFile?.id}
+                      onClick={() => setPlayingFileId(file.id)}
+                    >
+                      {t('recorded.play')}
+                    </button>
+                    <a className="button" href={videoDownloadUrl(file.id)} download>
+                      {t('recorded.download')}
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {drop && (
+              <p className="list-meta">
+                {t('recorded.dropLog', {
+                  drop: drop.dropCnt,
+                  error: drop.errorCnt,
+                  scrambling: drop.scramblingCnt,
+                })}
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
 
       {playingFile && savedComments.available && (
-        <CommentList
-          feed={{ comments: savedComments.comments, loading: false }}
-          programStart={item.startAt}
-          handle={playbackRef}
-        />
-      )}
-
-      {error && <p className="error">{error.message}</p>}
-      {/* 保護と削除は管理者だけ（server でも断る） */}
-      {isAdmin && (
-        <div className="list-actions">
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={item.isProtected}
-              disabled={setProtected.isPending}
-              onChange={(e) =>
-                setProtected.mutate({ recordedId: item.id, protect: e.target.checked })
-              }
-            />
-            {t('recorded.protect')}
-          </label>
-          <FolderSelect recordedId={item.id} />
-          <button
-            type="button"
-            className="danger"
-            disabled={deleteRecorded.isPending || item.isRecording || item.isProtected}
-            title={item.isProtected ? t('recorded.delete.protected') : undefined}
-            onClick={() =>
-              // ゴミ箱から戻せるので確認は出さない。消した録画のページに戻れないよう、履歴を置き換えて一覧へ
-              deleteRecorded.mutate(item.id, {
-                onSuccess: () =>
-                  navigate('/recorded', {
-                    replace: true,
-                    state: { trashed: { id: item.id, name: item.name } } satisfies TrashedState,
-                  }),
-              })
-            }
-          >
-            {t('common.delete')}
-          </button>
+        <div className="min-w-0 max-lg:order-3 lg:self-start">
+          <CommentList
+            feed={{ comments: savedComments.comments, loading: false }}
+            programStart={item.startAt}
+            handle={playbackRef}
+            height={playerHeight || undefined}
+          />
         </div>
       )}
-
-      {item.description && <p>{item.description}</p>}
-      {item.extended && <pre className="program-dialog-extended">{item.extended}</pre>}
-
-      <section>
-        <h2>{t('recorded.files')}</h2>
-        <ul className="list">
-          {item.videoFiles?.map((file) => (
-            <li key={file.id} className="list-row">
-              <div>
-                <p className="list-title">{fileLabel(file.name)}</p>
-                <p className="list-meta">
-                  {file.type === 'ts' ? t('recorded.file.ts') : t('recorded.file.encoded')}　
-                  {formatBytes(file.size)}
-                  {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
-                    <>　{archiveExtras(archive)}</>
-                  )}
-                  {tsDeleteAt !== undefined && file.id === archive?.tsVideoFileId && (
-                    <>　{t('recorded.file.deleteAt', { time: formatDateTimeShort(tsDeleteAt) })}</>
-                  )}
-                </p>
-              </div>
-              <div className="list-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={file.id === playingFile?.id}
-                  onClick={() => setPlayingFileId(file.id)}
-                >
-                  {t('recorded.play')}
-                </button>
-                <a className="button" href={videoDownloadUrl(file.id)} download>
-                  {t('recorded.download')}
-                </a>
-              </div>
-            </li>
-          ))}
-        </ul>
-        {drop && (
-          <p className="list-meta">
-            {t('recorded.dropLog', {
-              drop: drop.dropCnt,
-              error: drop.errorCnt,
-              scrambling: drop.scramblingCnt,
-            })}
-          </p>
-        )}
-      </section>
+      <aside className="min-w-0 max-lg:order-5 lg:col-start-2 lg:self-start">
+        <RelatedRecordings recordedId={item.id} />
+      </aside>
     </article>
   );
 };

@@ -1113,14 +1113,6 @@
     margin-top: 1.5rem;
   }
 
-  .recorded-detail {
-    max-width: 56rem;
-  }
-
-  .recorded-detail > * + * {
-    margin-top: 1rem;
-  }
-
   .recorded-detail h1 {
     font-size: 1.3rem;
   }

@@ -84,6 +84,8 @@ export const ja = {
   'recorded.protect': '自動削除から保護する',
   'recorded.delete.protected': '保護を外すと削除できます',
   'recorded.files': 'ファイル',
+  'recorded.related': '関連する録画',
+  'recorded.related.empty': 'まだ何もありません',
   'recorded.file.ts': '元の TS',
   'recorded.file.encoded': 'エンコード済み',
   'recorded.file.deleteAt': '{time} ごろ削除',

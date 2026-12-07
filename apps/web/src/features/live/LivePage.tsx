@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgstation/queries.ts';
 import { channelLogoUrl } from '../../api/epgstation/urls.ts';
 import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
+import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
 import { CommentList } from '../jikkyo/CommentList.tsx';
@@ -86,8 +87,7 @@ export const LivePage = () => {
   // コメントリストから再生位置を読んだり、押した時間へ動いたりするためのもの
   const playbackRef = useRef<PlaybackHandle>(undefined);
   // コメントリストを開いたときの高さをプレイヤーにそろえる
-  const playerBoxRef = useRef<HTMLDivElement>(null);
-  const playerHeight = useElementHeight(playerBoxRef);
+  const [playerBoxRef, playerHeight] = useElementHeight();
   const recording = useLiveRecording(channelId);
   const recent = useRecentPrograms(channelId, Date.now() - TIMESHIFT_SPAN_MS);
   // チャンネルを変えたら録画からの再生をやめる（戻ってきたときもライブから見る）
@@ -256,17 +256,4 @@ export const LivePage = () => {
       </aside>
     </section>
   );
-};
-
-/** 要素の高さ（px）。大きさが変わるたびに測り直す */
-const useElementHeight = (ref: React.RefObject<HTMLElement | null>) => {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setHeight(el.getBoundingClientRect().height));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref]);
-  return height;
 };

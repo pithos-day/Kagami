@@ -73,6 +73,7 @@ type Server struct {
 	jikkyo     jikkyoCache
 	threads    threadCache
 	nicoCache  nicoUserCache
+	related    relatedCache
 }
 
 type ctxKey struct{}
@@ -135,6 +136,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
 	mux.Handle("GET /api/kagami/jikkyo/users", srv.requireUser(http.HandlerFunc(srv.jikkyoUsers)))
 	mux.Handle("GET /api/kagami/jikkyo/{id}/comments", srv.requireUser(http.HandlerFunc(srv.jikkyoComments)))
+	mux.Handle("GET /api/kagami/recorded/{id}/related", srv.requireUser(http.HandlerFunc(srv.relatedRecordings)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded-meta", srv.requireUser(http.HandlerFunc(srv.recordedMeta)))
 	mux.Handle("PUT /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(true))))
