@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
@@ -43,10 +45,16 @@ func run(logger *slog.Logger) error {
 	}
 	defer os.RemoveAll(cfg.WorkDir)
 
+	// エンコード設定は起動したときに一度だけ読む（変えたら再起動して反映する）
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	enc := encoding.Fetch(ctx, cfg.ServerURL, logger)
+	qualities := media.QualitiesFor(enc.Settings)
+
 	rt := media.Runtime{
 		FFmpeg:            cfg.FFmpeg,
 		TSReadEx:          cfg.TSReadEx,
-		Encoder:           media.Encoder{HWAccel: cfg.HWAccel, VAAPIDevice: cfg.VAAPIDevice},
+		Encoder:           media.Encoder{HWAccel: cfg.HWAccel, VAAPIDevice: cfg.VAAPIDevice, Settings: enc.Settings},
 		MirakurunURL:      cfg.MirakurunURL,
 		EPGStationURL:     cfg.EPGStationURL,
 		MirakurunPriority: cfg.MirakurunPriority,
@@ -74,14 +82,12 @@ func run(logger *slog.Logger) error {
 	sessions.SetTunerBusy(func() bool { return rt.TunersBusy(logger) })
 	sessions.SetLinger(cfg.LiveLinger)
 	// 録画中のチャンネルは、既定の画質で巻き戻し用のセグメントを作り続ける
-	feedQuality, _ := media.FindQuality(media.DefaultQuality)
+	feedQuality, _ := qualities.Find(media.DefaultQuality)
 	sessions.SetFeed(func(rec media.Recording, key string, q media.Quality, dir string) session.Pipeline {
 		after, _ := ts.LastEnd(key)
 		return rt.StartFeed(media.Feed{VideoFileID: rec.VideoFileID, Key: key, After: after}, q, dir)
 	}, feedQuality)
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	go ts.Run(ctx)
 	if raw != nil {
 		go raw.Run(ctx)
@@ -112,6 +118,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer archives.Close()
+	archives.SetEncoding(enc.Settings)
 	// 番組の途中から始まった録画は、その前を視聴した分を保存用の mp4 の先頭に足す
 	if raw != nil {
 		archives.SetPrefixes(raw)
@@ -132,7 +139,15 @@ func run(logger *slog.Logger) error {
 	}
 	go probe.Run(ctx)
 	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), logger))
-	mux.Handle("/", api.NewHandler(sessions, rt.Tuners, ts, probe, logger))
+	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
+	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(struct {
+			encoding.Loaded
+			HWAccel string `json:"hwaccel"`
+		}{enc, cfg.HWAccel})
+	})
+	mux.Handle("/", api.NewHandler(sessions, qualities, rt.Tuners, ts, probe, logger))
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -141,7 +156,7 @@ func run(logger *slog.Logger) error {
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
-	logger.Info("起動しました", "listen", cfg.ListenAddr, "hwaccel", cfg.HWAccel)
+	logger.Info("起動しました", "listen", cfg.ListenAddr, "hwaccel", cfg.HWAccel, "encoding", enc.Settings, "encodingError", enc.Error)
 
 	select {
 	case err := <-errCh:

@@ -19,6 +19,8 @@ services:
       TRANSCODER_ARCHIVE_DIR: /archive
       # チューナーの C/N を読む tuner-signal の URL（任意）。例: http://tuner-signal:8084
       TUNER_SIGNAL_URL: ${TUNER_SIGNAL_URL:-}
+      # 起動したときにエンコード設定（アプリ設定で変える）を読む server。変えた設定は transcoder を再起動すると反映される
+      SERVER_URL: http://server:8083
     # 録画を保存用の mp4 にエンコードする作業場所（1 本あたり数 GB）
     volumes:
       - ../../data/transcoder:/archive

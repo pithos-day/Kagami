@@ -99,6 +99,8 @@ type data struct {
 	History map[string][]HistoryEntry `json:"history,omitempty"`
 	// 視聴履歴を残す日数（0 は無制限、未設定なら DefaultHistoryRetentionDays）
 	HistoryRetentionDays *int `json:"historyRetentionDays,omitempty"`
+	// H.264 の変換設定。未設定なら DefaultEncoding
+	Encoding *Encoding `json:"encoding,omitempty"`
 }
 
 var (

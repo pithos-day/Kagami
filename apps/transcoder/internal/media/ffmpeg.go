@@ -3,6 +3,8 @@ package media
 import (
 	"strconv"
 	"strings"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 )
 
 // SegmentSeconds は HLS のセグメント長。GOP もこれに合わせて、各セグメントをキーフレームから始める
@@ -46,6 +48,23 @@ const PlaylistName = "index.m3u8"
 type Encoder struct {
 	HWAccel     string // vaapi か software
 	VAAPIDevice string
+	// 変換設定。空なら既定の値
+	Settings encoding.Settings
+}
+
+func (e Encoder) settings() encoding.Settings {
+	if e.Settings.Profile == "" {
+		return encoding.Defaults()
+	}
+	return e.Settings
+}
+
+// DeinterlaceFilter は CPU で変換するときの、インターレース解除のフィルター（後ろにつなぐ , まで）。none なら空
+func DeinterlaceFilter(mode string) string {
+	if mode == "none" {
+		return ""
+	}
+	return mode + ","
 }
 
 // Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
@@ -79,15 +98,21 @@ func (e Encoder) Args(src Source, q Quality, probe Probe) []string {
 	bufsize := strconv.Itoa(q.VideoBitrate*2) + "k"
 	size := strconv.Itoa(q.Width) + ":" + strconv.Itoa(q.Height)
 
+	s := e.settings()
 	if e.HWAccel == "vaapi" {
+		// GPU の解除は 1 種類だけ。プリセットは libx264 のものなので使わない
+		filter := "scale_vaapi=w=" + strconv.Itoa(q.Width) + ":h=" + strconv.Itoa(q.Height)
+		if s.Deinterlace != "none" {
+			filter = "deinterlace_vaapi," + filter
+		}
 		args = append(args,
-			"-vf", "deinterlace_vaapi,scale_vaapi=w="+strconv.Itoa(q.Width)+":h="+strconv.Itoa(q.Height),
-			"-c:v", "h264_vaapi", "-profile:v", "high",
+			"-vf", filter,
+			"-c:v", "h264_vaapi", "-profile:v", s.Profile,
 		)
 	} else {
 		args = append(args,
-			"-vf", "yadif,scale="+size+",setsar=1",
-			"-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
+			"-vf", DeinterlaceFilter(s.Deinterlace)+"scale="+size+",setsar=1",
+			"-c:v", "libx264", "-preset", s.Live.Preset, "-profile:v", s.Profile, "-pix_fmt", "yuv420p",
 		)
 	}
 	args = append(args,

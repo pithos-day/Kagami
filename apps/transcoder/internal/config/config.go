@@ -41,6 +41,8 @@ type Config struct {
 	FFprobe    string
 	// tuner-signal の URL（チューナーの C/N を読む）。空なら C/N は出さない
 	TunerSignalURL string
+	// Kagami の server の URL。起動したときにエンコード設定を読む。空なら既定の設定で変換する
+	ServerURL string
 }
 
 func Load() (Config, error) {
@@ -59,6 +61,7 @@ func Load() (Config, error) {
 		SessionTimeout:    30 * time.Second,
 		TuneTimeout:       15 * time.Second,
 		TunerSignalURL:    strings.TrimRight(os.Getenv("TUNER_SIGNAL_URL"), "/"),
+		ServerURL:         strings.TrimRight(os.Getenv("SERVER_URL"), "/"),
 	}
 	gb, err := strconv.ParseFloat(env("TIMESHIFT_MAX_GB", "60"), 64)
 	if err != nil || gb < 0 {

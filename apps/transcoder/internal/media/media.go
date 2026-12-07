@@ -4,6 +4,8 @@ package media
 import (
 	"fmt"
 	"strconv"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 )
 
 type SourceKind string
@@ -99,11 +101,31 @@ var Qualities = []Quality{
 
 const DefaultQuality = "1080p"
 
-func FindQuality(name string) (Quality, bool) {
-	for _, q := range Qualities {
+// QualitiesFor は設定のビットレートにした画質の一覧。名前と解像度は Qualities のまま
+func QualitiesFor(s encoding.Settings) QualityList {
+	list := make(QualityList, len(Qualities))
+	for i, q := range Qualities {
+		if b, ok := s.Quality(q.Name); ok {
+			q.VideoBitrate, q.AudioBitrate = b.VideoBitrate, b.AudioBitrate
+		}
+		list[i] = q
+	}
+	return list
+}
+
+// QualityList は選べる画質
+type QualityList []Quality
+
+func (l QualityList) Find(name string) (Quality, bool) {
+	for _, q := range l {
 		if q.Name == name {
 			return q, true
 		}
 	}
 	return Quality{}, false
+}
+
+// FindQuality は既定のビットレートの画質
+func FindQuality(name string) (Quality, bool) {
+	return QualityList(Qualities).Find(name)
 }

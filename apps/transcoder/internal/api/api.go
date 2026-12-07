@@ -63,7 +63,7 @@ var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts|\d+\.ts)$`)
 // TunersFunc は Mirakurun のチューナーの状態を返す
 type TunersFunc func(ctx context.Context) (media.Tuners, error)
 
-func NewHandler(s Sessions, tuners TunersFunc, ts Timeshift, probe Antenna, logger *slog.Logger) http.Handler {
+func NewHandler(s Sessions, qualities media.QualityList, tuners TunersFunc, ts Timeshift, probe Antenna, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
 	// アンテナの調整。チャンネルの受信状況を返し、まだ測っていなければ測り始める。
@@ -106,7 +106,7 @@ func NewHandler(s Sessions, tuners TunersFunc, ts Timeshift, probe Antenna, logg
 	})
 
 	mux.HandleFunc("GET /api/play/qualities", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"qualities": media.Qualities, "default": media.DefaultQuality})
+		writeJSON(w, http.StatusOK, map[string]any{"qualities": qualities, "default": media.DefaultQuality})
 	})
 
 	mux.HandleFunc("POST /api/play/sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +122,7 @@ func NewHandler(s Sessions, tuners TunersFunc, ts Timeshift, probe Antenna, logg
 		if req.Quality == "" {
 			req.Quality = media.DefaultQuality
 		}
-		q, ok := media.FindQuality(req.Quality)
+		q, ok := qualities.Find(req.Quality)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "画質が正しくありません: "+req.Quality)
 			return

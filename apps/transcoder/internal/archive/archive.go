@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 )
 
 // Request は 1 本のエンコードの依頼
@@ -95,6 +97,8 @@ type Manager struct {
 	logger        *slog.Logger
 	// prefixes は視聴したときの巻き戻し用のセグメント。nil なら録画の前に足さない
 	prefixes Prefixes
+	// 変換設定（SetEncoding で決める）。空なら既定の値
+	encoding encoding.Settings
 	now      func() time.Time
 
 	mu   sync.Mutex
@@ -124,6 +128,16 @@ func New(dir string, tools Tools, epgStationURL string, follower Follower, logge
 		}
 	}
 	return &Manager{dir: dir, tools: tools, epgStationURL: epgStationURL, follower: follower, logger: logger, now: time.Now, jobs: map[int64]*job{}}, nil
+}
+
+// SetEncoding は変換設定を決める。ジョブを始める前に呼ぶ
+func (m *Manager) SetEncoding(s encoding.Settings) { m.encoding = s }
+
+func (m *Manager) settings() encoding.Settings {
+	if m.encoding.Profile == "" {
+		return encoding.Defaults()
+	}
+	return m.encoding
 }
 
 // Start はエンコードを始める。同じ録画のジョブが残っていれば（終わっていても）、消すまでは始めない

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 )
 
 func indexOf(args []string, v string) int { return slices.Index(args, v) }
@@ -113,5 +115,30 @@ func TestValidate(t *testing.T) {
 		if err := c.src.Validate(); (err == nil) != c.ok {
 			t.Errorf("%+v: err=%v", c.src, err)
 		}
+	}
+}
+
+func TestArgsFollowEncodingSettings(t *testing.T) {
+	s := encoding.Defaults()
+	s.Profile, s.Deinterlace, s.Live.Preset = "main", "none", "fast"
+	s.Live.Qualities[1].VideoBitrate = 4500
+	q, _ := QualitiesFor(s).Find("720p")
+	if q.VideoBitrate != 4500 || q.Width != 1280 {
+		t.Fatalf("設定のビットレートで、解像度はそのまま: %+v", q)
+	}
+	soft := strings.Join(Encoder{HWAccel: "software", Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	for _, want := range []string{"-vf scale=1280:720,setsar=1", "-preset fast -profile:v main", "-b:v 4500k -maxrate 6000k -bufsize 9000k"} {
+		if !strings.Contains(soft, want) {
+			t.Fatalf("%q がない: %s", want, soft)
+		}
+	}
+	gpu := strings.Join(Encoder{HWAccel: "vaapi", Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	if !strings.Contains(gpu, "-vf scale_vaapi=w=1280:h=720 -c:v h264_vaapi -profile:v main") || strings.Contains(gpu, "-preset") {
+		t.Fatalf("GPU は解除せず、プリセットも使わない: %s", gpu)
+	}
+	s.Deinterlace = "bwdif"
+	soft = strings.Join(Encoder{HWAccel: "software", Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0]), " ")
+	if !strings.Contains(soft, "-vf bwdif,scale=1280:720,setsar=1") {
+		t.Fatalf("bwdif で解除する: %s", soft)
 	}
 }

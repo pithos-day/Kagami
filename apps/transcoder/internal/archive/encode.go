@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tsreadex"
@@ -94,8 +95,9 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	if err != nil {
 		return result{}, err
 	}
-	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir))
-	subCmd, subStderr := m.ffmpeg(runCtx, subArgs(dir))
+	settings := m.settings()
+	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir, settings))
+	subCmd, subStderr := m.ffmpeg(runCtx, subArgs(dir, settings))
 	mainIn, err := mainCmd.StdinPipe()
 	if err != nil {
 		return result{}, err
@@ -251,36 +253,41 @@ func (m *Manager) ffmpeg(ctx context.Context, args []string) (*exec.Cmd, *tailbu
 
 // mainArgs は映像と主音声の mp4、字幕のデータの TS を書き出す。
 // 2 つの出力は同じ時間軸になるので、字幕の TS の PTS がそのまま mp4 の再生位置になる
-func mainArgs(dir string) []string {
-	return []string{
+func mainArgs(dir string, s encoding.Settings) []string {
+	args := []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin",
 		"-fflags", "+discardcorrupt", "-analyzeduration", "10M", "-probesize", "10M",
 		// 二か国語のときは主音声（左）を使う。デコーダーのオプションなので -i の前に置く
 		"-dual_mono_mode", "main",
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:v:0", "-map", "0:a:0",
-		// 解像度と画素の縦横比はそのまま（1440x1080 は SAR 4:3 のまま mp4 に入れる）
-		"-vf", "yadif",
-		"-c:v", "libx264", "-preset", "medium", "-crf", "23", "-profile:v", "high", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "192k",
+	}
+	// 解像度と画素の縦横比はそのまま（1440x1080 は SAR 4:3 のまま mp4 に入れる）
+	if s.Deinterlace != "none" {
+		args = append(args, "-vf", s.Deinterlace)
+	}
+	return append(args,
+		"-c:v", "libx264", "-preset", s.Archive.Preset, "-crf", strconv.Itoa(s.Archive.CRF),
+		"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.Archive.AudioBitrate)+"k",
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, videoFile),
 		"-map", "0:d", "-c:d", "copy",
 		"-muxdelay", "0", "-muxpreload", "0",
 		"-f", "mpegts", filepath.Join(dir, captionsTemp),
-	}
+	)
 }
 
 // subArgs は副音声だけの m4a を書き出す。二か国語のときは副音声（右）を使う。
 // 第 2 音声がない番組では tsreadex が第 1 音声を複製するので、そのときは捨てる
-func subArgs(dir string) []string {
+func subArgs(dir string, s encoding.Settings) []string {
 	return []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin",
 		"-fflags", "+discardcorrupt", "-analyzeduration", "10M", "-probesize", "10M",
 		"-dual_mono_mode", "sub",
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:a:1",
-		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "128k",
+		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.Archive.SubAudioBitrate) + "k",
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, SubAudioFile),
 	}

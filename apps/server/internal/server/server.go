@@ -127,6 +127,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/home", srv.requireUser(http.HandlerFunc(srv.home)))
 	mux.Handle("GET /api/kagami/storage", srv.requireUser(http.HandlerFunc(srv.storage)))
 	mux.Handle("PUT /api/kagami/storage", srv.requireAdmin(http.HandlerFunc(srv.updateStorageLimit)))
+	mux.Handle("GET /api/kagami/encoding", srv.requireAdmin(http.HandlerFunc(srv.encoding)))
+	mux.Handle("PUT /api/kagami/encoding", srv.requireAdmin(http.HandlerFunc(srv.updateEncoding)))
 	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
 	mux.Handle("GET /api/kagami/jikkyo/{id}/comments", srv.requireUser(http.HandlerFunc(srv.jikkyoComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
@@ -170,6 +172,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	// ヘルスチェックは頻繁に来るので、ログに残さない
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", srv.healthz)
+	root.HandleFunc("GET /internal/encoding", srv.internalEncoding)
 	root.Handle("/", logRequests(sameOrigin(mux), cfg.Logger))
 	return root
 }
