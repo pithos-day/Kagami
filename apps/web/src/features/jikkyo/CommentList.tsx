@@ -64,8 +64,8 @@ const columnTemplate = (columns: CommentColumns) =>
     .filter(Boolean)
     .join(' ');
 
-/** 表のように、セルの間に縦線を引く（左端のセルには引かない） */
-const CELL = 'border-l border-foreground/10 px-2 py-1 first:border-l-0';
+/** セルの余白（列の間を空ける） */
+const CELL = 'px-2 py-1';
 
 /** バッジは 1 文字にそろえ、色でも見分けられるようにする。何の略かは title で出す */
 const BADGE = {
@@ -412,7 +412,7 @@ const CommentRow = memo(
       // biome-ignore lint/a11y/noStaticElementInteractions: 同上
       <div
         data-index={index}
-        className="grid cursor-pointer border-b border-foreground/10 hover:bg-accent/60"
+        className="grid cursor-pointer hover:bg-accent/60"
         style={{ ...ROW_STYLE, gridTemplateColumns: template }}
         onClick={() => onCopy(comment.text)}
       >
@@ -481,7 +481,7 @@ const CommentRow = memo(
             type="button"
             className={cn(
               CELL,
-              'flex items-start justify-end rounded-none border-y-0 border-r-0 bg-transparent text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline',
+              'flex items-start justify-end rounded-none border-0 bg-transparent text-xs leading-5 text-muted-foreground tabular-nums hover:text-foreground hover:underline',
             )}
             title={t('commentList.jump')}
             onClick={(e) => {
