@@ -359,6 +359,7 @@ export const ja = {
   'live.rawSavable': '見ていた番組を保存',
   'live.rawSavable.percent': '{percent}% 残っています',
   'live.onAir': '放送中',
+  'live.offAir': '放送休止中',
   'live.tuners.free': 'チューナーは空いています',
   'live.tuners.recordingUntil': '{channel}「{name}」{time} まで',
   'live.tuners.viewing': '視聴中',

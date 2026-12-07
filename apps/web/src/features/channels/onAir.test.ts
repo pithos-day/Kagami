@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextProgramEnd, onAirProgram, programProgress } from './onAir.ts';
+import { nextProgramEnd, onAirItems, onAirProgram, programProgress } from './onAir.ts';
 
 const at = (minute: number) => Date.UTC(2026, 11, 7, 12, minute);
 const news = { name: 'ニュース', startAt: at(0), endAt: at(30) };
@@ -40,5 +40,38 @@ describe('nextProgramEnd', () => {
   it('取得した時点で終わっている番組は数えない', () => {
     expect(nextProgramEnd([news, drama], at(30))).toBe(at(60));
     expect(nextProgramEnd([news], at(30))).toBeUndefined();
+  });
+});
+
+describe('onAirItems', () => {
+  const hbc = { id: 1 };
+  const tvh = { id: 2 };
+  const tvhSub = { id: 3 };
+  const filter = { isShown: (id: number) => id !== 3, isMain: (id: number) => id !== 3 };
+
+  it('放送中の番組表にない本チャンネルは、番組なしでチャンネル一覧の順に入れる', () => {
+    const items = onAirItems(
+      [{ channel: hbc, programs: [news] }],
+      [hbc, tvh, tvhSub],
+      at(10),
+      filter,
+    );
+    expect(items).toEqual([{ channel: hbc, program: news }, { channel: tvh }]);
+  });
+
+  it('出さない設定のチャンネルは放送中でも入れない', () => {
+    const items = onAirItems(
+      [{ channel: tvhSub, programs: [news] }],
+      [hbc, tvhSub],
+      at(10),
+      filter,
+    );
+    expect(items).toEqual([{ channel: hbc }]);
+  });
+
+  it('チャンネル一覧がまだなければ放送中のものだけ', () => {
+    expect(onAirItems([{ channel: tvh, programs: [news] }], undefined, at(10), filter)).toEqual([
+      { channel: tvh, program: news },
+    ]);
   });
 });

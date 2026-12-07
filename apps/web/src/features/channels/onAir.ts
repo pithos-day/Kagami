@@ -29,3 +29,30 @@ export const nextProgramEnd = (programs: readonly Program[], fetchedAt: number) 
       p.endAt > fetchedAt && (earliest === undefined || p.endAt < earliest) ? p.endAt : earliest,
     undefined,
   );
+
+type Channel = { id: number };
+
+/**
+ * サイドパネルに並べるチャンネルと、いま放送中の番組。
+ * 放送中の番組表にないチャンネルも、本チャンネルなら放送休止中（program なし）として出す。
+ * 並びはチャンネル一覧の順。チャンネル一覧がまだ取れていなければ放送中の番組表だけで並べる
+ */
+export const onAirItems = <C extends Channel, P extends Program>(
+  broadcasting: readonly { channel: C; programs: readonly P[] }[],
+  channels: readonly C[] | undefined,
+  now: number,
+  filter: { isShown: (id: number) => boolean; isMain: (id: number) => boolean },
+): { channel: C; program?: P }[] => {
+  const onAir = new Map(
+    broadcasting.flatMap(({ channel, programs }) => {
+      const program = onAirProgram(programs, now);
+      return program ? [[channel.id, { channel, program }] as const] : [];
+    }),
+  );
+  if (!channels) return [...onAir.values()].filter(({ channel }) => filter.isShown(channel.id));
+  return channels.flatMap((channel) => {
+    const item = onAir.get(channel.id);
+    if (item) return filter.isShown(channel.id) ? [item] : [];
+    return filter.isMain(channel.id) ? [{ channel }] : [];
+  });
+};
