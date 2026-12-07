@@ -101,3 +101,31 @@ export const parseCommentColumns = (stored: string | null): CommentColumns => {
   }
   return columns;
 };
+
+/** 本文の文字の大きさ（text-sm）と行の高さ（leading-5）、行の上下の余白（py-1）。CommentList の行に合わせる */
+const BODY_FONT_PX = 14;
+const LINE_PX = 20;
+const ROW_PADDING_PX = 8;
+/** 半角の文字の幅（全角の何倍か）のおおよそ */
+const HALF_WIDTH = 0.55;
+
+/** 半角で描かれる文字か（ラテン文字・記号と半角カナ） */
+const isHalfWidth = (code: number) => code < 0x0370 || (code >= 0xff61 && code <= 0xff9f);
+
+/**
+ * 本文を幅 width（px）に折り返したときの行の高さの見積もり（px）。
+ * 測る前の行の位置を決めるのに使う（外れるほど、測ったときにスクロールバーがずれる）。
+ * 幅が分からなければ 1 行とみなす
+ */
+export const estimateCommentRowHeight = (text: string, width: number | undefined) => {
+  if (!width || width <= 0) return ROW_PADDING_PX + LINE_PX;
+  let lines = 0;
+  for (const paragraph of text.split('\n')) {
+    let px = 0;
+    for (const char of paragraph) {
+      px += (isHalfWidth(char.codePointAt(0) ?? 0) ? HALF_WIDTH : 1) * BODY_FONT_PX;
+    }
+    lines += Math.max(1, Math.ceil(px / width));
+  }
+  return ROW_PADDING_PX + LINE_PX * lines;
+};

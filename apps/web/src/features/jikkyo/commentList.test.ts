@@ -6,6 +6,7 @@ import {
   commentsInRanges,
   DEFAULT_COMMENT_COLUMNS,
   displayUserId,
+  estimateCommentRowHeight,
   lastIndexAtOrBefore,
   parseCommentColumns,
   rawNicoId,
@@ -118,5 +119,28 @@ describe('parseCommentColumns', () => {
     });
     expect(parseCommentColumns('not json')).toEqual(DEFAULT_COMMENT_COLUMNS);
     expect(parseCommentColumns('[true]')).toEqual(DEFAULT_COMMENT_COLUMNS);
+  });
+});
+
+describe('estimateCommentRowHeight', () => {
+  it('幅に収まれば 1 行', () => {
+    expect(estimateCommentRowHeight('草', 200)).toBe(28);
+    expect(estimateCommentRowHeight('', 200)).toBe(28);
+  });
+
+  it('全角は 14px、半角はその半分くらいで数えて折り返す', () => {
+    // 全角 20 文字 = 280px → 140px の幅なら 2 行
+    expect(estimateCommentRowHeight('あ'.repeat(20), 140)).toBe(48);
+    // 半角 20 文字 ≒ 154px → 140px の幅なら 2 行、160px なら 1 行
+    expect(estimateCommentRowHeight('w'.repeat(20), 140)).toBe(48);
+    expect(estimateCommentRowHeight('w'.repeat(20), 160)).toBe(28);
+  });
+
+  it('改行はそこで行を分ける', () => {
+    expect(estimateCommentRowHeight('a\nb\nc', 200)).toBe(68);
+  });
+
+  it('幅が分からなければ 1 行とみなす', () => {
+    expect(estimateCommentRowHeight('あ'.repeat(100), undefined)).toBe(28);
   });
 });

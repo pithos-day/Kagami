@@ -1,4 +1,4 @@
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { measureElement, useVirtualizer } from '@tanstack/react-virtual';
 import { cn } from 'cn';
 import { ArrowDown, ChevronDown, Ellipsis, MessageSquareText } from 'lucide-react';
 import {
@@ -30,6 +30,7 @@ import {
   commentForce,
   commentsInRanges,
   displayUserId,
+  estimateCommentRowHeight,
   lastIndexAtOrBefore,
   rawNicoId,
 } from './commentList.ts';
@@ -41,11 +42,10 @@ import type { JikkyoComment } from './socket.ts';
 const TICK_MS = 500;
 /** 「コピーしました」を出しておく時間 */
 const NOTICE_MS = 1500;
-/** 測る前の行の高さの見積もり（1 行の本文の高さ）。描いたあとに測った高さで置き換わる */
-const ROW_ESTIMATE_PX = 28;
 /** 見えている行の上下に余分に描く行の数（速くスクロールしても空白が見えないように） */
 const OVERSCAN = 15;
-const estimateRowSize = () => ROW_ESTIMATE_PX;
+/** 本文を折り返さず 1 行で切る画面の幅（行の max-sm:truncate と同じ） */
+const SINGLE_LINE_QUERY = '(width < 40rem)';
 
 const COLUMN_LABEL = {
   no: 'commentList.column.no',
@@ -56,19 +56,54 @@ const COLUMN_LABEL = {
   time: 'commentList.column.time',
 } as const satisfies Record<keyof CommentColumns, MessageKey>;
 
-/** 列の幅（本文は残りを使う）。行ごとに同じ幅にして、列をそろえる */
-const columnTemplate = (columns: CommentColumns) =>
-  [
-    columns.no && '3.5rem',
-    'minmax(8rem,1fr)',
-    columns.icon && '2rem',
-    columns.name && '6.5rem',
-    columns.userId && '6.5rem',
-    columns.badge && '2rem',
-    columns.time && '4.75rem',
+/** 本文以外の列の幅（rem）。本文は残りを使う */
+const COLUMN_REM = {
+  no: 3.5,
+  icon: 2,
+  name: 6.5,
+  userId: 6.5,
+  badge: 2,
+  time: 4.75,
+} as const satisfies Record<keyof CommentColumns, number>;
+/** 本文の列の最小の幅（rem） */
+const BODY_MIN_REM = 8;
+/** 本文のセルの左右の余白（CELL の px-2） */
+const BODY_PADDING_REM = 1;
+
+/** 列の幅。行ごとに同じ幅にして、列をそろえる */
+const columnTemplate = (columns: CommentColumns) => {
+  const width = (column: keyof CommentColumns) => columns[column] && `${COLUMN_REM[column]}rem`;
+  return [
+    width('no'),
+    `minmax(${BODY_MIN_REM}rem,1fr)`,
+    width('icon'),
+    width('name'),
+    width('userId'),
+    width('badge'),
+    width('time'),
   ]
     .filter(Boolean)
     .join(' ');
+};
+
+/** リストの幅が width（px）のときの、本文の折り返す幅（px） */
+const bodyTextWidth = (columns: CommentColumns, width: number) => {
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  let fixed = 0;
+  for (const column of COMMENT_COLUMNS) if (columns[column]) fixed += COLUMN_REM[column];
+  return Math.max(BODY_MIN_REM * rem, width - fixed * rem) - BODY_PADDING_REM * rem;
+};
+
+/**
+ * 測った行の高さ（コメントの key ごと）。リストを閉じても残し、開き直したときに測り直さずに済ませる
+ * （測り直すたびに高さの合計が変わり、スクロールバーのつまみがずれる）。
+ * 本文の幅が変わったら（layout が変わったら）捨てる
+ */
+type RowSizes = {
+  comments: readonly JikkyoComment[];
+  layout: string;
+  sizes: Map<string | number | bigint, number>;
+};
 
 /** セルの余白（列の間を空ける） */
 const CELL = 'px-2 py-1';
@@ -149,6 +184,12 @@ export const CommentList = ({
   const loading = feed.loading || waiting;
   const force = commentForce(shown, wall ?? Date.now());
 
+  // 録画や実況チャンネルが替わったら（key が別物になるので）忘れる
+  const rowSizes = useRef<RowSizes>(undefined);
+  if (rowSizes.current?.comments !== feed.comments) {
+    rowSizes.current = { comments: feed.comments, layout: '', sizes: new Map() };
+  }
+
   const [notice, setNotice] = useState<string>();
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
@@ -219,6 +260,7 @@ export const CommentList = ({
           handle={handle}
           flash={flash}
           fill={height !== undefined}
+          rowSizes={rowSizes.current}
         />
       )}
     </section>
@@ -234,8 +276,10 @@ const CommentRows = ({
   handle,
   flash,
   fill,
+  rowSizes,
 }: {
   fill: boolean;
+  rowSizes: RowSizes;
   comments: readonly JikkyoComment[];
   loading: boolean;
   wall: number | undefined;
@@ -252,18 +296,59 @@ const CommentRows = ({
 
   // 数千〜数万行になるので、見えている行とその上下だけを描く。
   // 行の高さは本文の折り返しで変わるので、描いた行を測って位置を決める
+  // 本文の折り返す幅。スマホでは折り返さないので undefined（1 行）にする
+  const [listWidth, setListWidth] = useState<{ width: number; singleLine: boolean }>();
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () =>
+      setListWidth({ width: el.clientWidth, singleLine: matchMedia(SINGLE_LINE_QUERY).matches });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const textWidth =
+    listWidth && !listWidth.singleLine ? bodyTextWidth(columns, listWidth.width) : undefined;
+  const layout = listWidth ? String(textWidth) : undefined;
+
   // getItemKey が変わると全行の位置を計算し直すので、コメントが替わったときだけ作り直す
   const getItemKey = useCallback((i: number) => comments[i].key, [comments]);
+  // 測る前の行は、測ったことがあればその高さ、なければ本文の長さから見積もる。
+  // 見積もりが外れると、測ったときに高さの合計が変わってスクロールバーのつまみがずれる
+  const estimateSize = useCallback(
+    (i: number) =>
+      rowSizes.sizes.get(comments[i].key) ?? estimateCommentRowHeight(comments[i].text, textWidth),
+    [comments, rowSizes, textWidth],
+  );
   const virtualizer = useVirtualizer({
     count: comments.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: estimateRowSize,
+    estimateSize,
     overscan: OVERSCAN,
     getItemKey,
+    // 測った高さを覚えておく（リストを閉じて開き直したときに使う）
+    measureElement: (el, entry, instance) => {
+      const size = measureElement(el, entry, instance);
+      const comment = comments[Number(el.getAttribute('data-index'))];
+      if (comment) rowSizes.sizes.set(comment.key, size);
+      return size;
+    },
     // 再生に合わせたスクロールを描画の中から呼ぶので、flushSync を使わない
     useFlushSync: false,
   });
   const items = virtualizer.getVirtualItems();
+
+  // 本文の幅が変わったら、測った高さを捨てて見積もり直し、描いている行を測り直す
+  useLayoutEffect(() => {
+    if (layout === undefined) return;
+    if (rowSizes.layout !== layout) {
+      rowSizes.layout = layout;
+      rowSizes.sizes.clear();
+    }
+    virtualizer.measure();
+    for (const el of virtualizer.elementsCache.values()) virtualizer.measureElement(el);
+  }, [layout, rowSizes, virtualizer]);
 
   // 再生位置のコメントが一番下に来るようにスクロールする
   useLayoutEffect(() => {
