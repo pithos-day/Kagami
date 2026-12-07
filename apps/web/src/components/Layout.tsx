@@ -61,7 +61,9 @@ const AppShell = () => {
               role="alert"
               className="mx-auto mt-2 flex max-w-5xl items-center gap-3 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm max-md:mx-4"
             >
-              <span className="flex-1">{t('preferences.syncError', { error: syncError })}</span>
+              <span className="flex-1 whitespace-pre-line">
+                {t('preferences.syncError', { error: syncError })}
+              </span>
               <button
                 type="button"
                 className="text-muted-foreground underline"

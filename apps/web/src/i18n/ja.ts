@@ -271,7 +271,7 @@ export const ja = {
 
   // アプリの設定（管理者だけ）
   'preferences.syncError':
-    '設定をアカウントに保存できませんでした（{error}）。この端末では変えた設定のまま使えますが、次に開いたときはアカウントの設定に戻ります。',
+    '設定をアカウントに保存できませんでした（{error}）。\nこの端末では変えた設定のまま使えますが、次に開いたときはアカウントの設定に戻ります。',
   'preferences.syncError.close': '閉じる',
   'settings.nav': '設定の項目',
   'settings.personal': '個人',
