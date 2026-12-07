@@ -16,11 +16,12 @@ var ErrInvalidPreference = errors.New("設定の値が正しくありません")
 
 // preferenceValidators は保存してよい項目と、値の確かめ方（キーは画面のブラウザの保存先と同じ）
 var preferenceValidators = map[string]func(string) bool{
-	"kagami.theme":           oneOf("system", "light", "dark"),
-	"kagami.captions":        oneOf("on", "off"),
-	"kagami.comments":        oneOf("on", "off"),
-	"kagami.showSubChannels": oneOf("on", "off"),
-	"kagami.player.clock":    oneOf("on", "off"),
+	"kagami.theme":             oneOf("system", "light", "dark"),
+	"kagami.captions":          oneOf("on", "off"),
+	"kagami.comments":          oneOf("on", "off"),
+	"kagami.showSubChannels":   oneOf("on", "off"),
+	"kagami.player.clock":      oneOf("on", "off"),
+	"kagami.experimental.show": oneOf("on", "off"),
 	"kagami.commentAppearance": jsonObject(map[string]func(any) bool{
 		"opacity":   numberIn(0.1, 1),
 		"scale":     numberIn(0.5, 2),
