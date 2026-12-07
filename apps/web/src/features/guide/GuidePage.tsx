@@ -21,7 +21,9 @@ import { PX_PER_MINUTE, programBlock, timeAt, timeOffset } from './layout.ts';
 import { reserveMarksByProgram } from './reserveState.ts';
 import { mergeSchedules } from './schedule.ts';
 
-const DAYS = 8;
+/** 前の日から 8 日先までの 9 日分。終わった番組は server が残しておいたものを出す */
+const PAST_DAYS = 1;
+const DAYS = PAST_DAYS + 8;
 /** 画面の外も、この時間ぶんは先に描いておく（速くスクロールしても空白が見えないように） */
 const RENDER_MARGIN_MS = 3 * HOUR_MS;
 /** 表示中の前後この時間に入る日の番組表を取りに行く */
@@ -32,11 +34,11 @@ const JUMP_OFFSET_PX = 60;
 /** 色を付けるジャンル（ARIB の大分類）。スポーツ・ドラマ・音楽・アニメだけ */
 const GENRE_COLORED = new Set([1, 3, 4, 7]);
 
-/** 8 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
+/** 前の日からの 9 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
 export const GuidePage = () => {
   const now = useNow();
-  // 表の始まりは開いた日の 4 時で固定する（日付をまたいでも位置がずれないように）
-  const [rangeStart] = useState(() => guideDayStart(Date.now()));
+  // 表の始まりは開いた日の前の日の 4 時で固定する（日付をまたいでも位置がずれないように）
+  const [rangeStart] = useState(() => addDays(guideDayStart(Date.now()), -PAST_DAYS));
   const rangeEnd = addDays(rangeStart, DAYS);
   const days = useMemo(
     () => Array.from({ length: DAYS }, (_, i) => addDays(rangeStart, i)),
@@ -44,7 +46,11 @@ export const GuidePage = () => {
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, height: 800 });
+  // 最初は現在時刻のあたりを取りに行く（前の日の番組表を待たずに出せるように）
+  const [view, setView] = useState(() => ({
+    top: Math.max(0, timeOffset(Date.now(), rangeStart) - JUMP_OFFSET_PX),
+    height: 800,
+  }));
   const viewStart = timeAt(view.top, rangeStart);
   const viewEnd = timeAt(view.top + view.height, rangeStart);
 

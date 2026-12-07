@@ -59,7 +59,9 @@ type Config struct {
 	Archive            bool
 	ArchiveDir         string
 	ArchiveTSRetention time.Duration
-	Logger             *slog.Logger
+	// Programs は終わった番組を残しておく（nil なら番組表に足さない）
+	Programs *ProgramArchive
+	Logger   *slog.Logger
 }
 
 type Server struct {
@@ -94,6 +96,10 @@ func New(cfg Config, s *store.Store) http.Handler {
 			r.Out.URL.RawPath = ""
 			// 作成した予約・ルールの ID を読むので、圧縮させない
 			if r.In.Method == http.MethodPost {
+				r.Out.Header.Del("Accept-Encoding")
+			}
+			// 番組表は終わった番組を足すので、圧縮させない
+			if srv.fillsSchedules(r.In.Method, r.Out.URL.Path) {
 				r.Out.Header.Del("Accept-Encoding")
 			}
 		},
@@ -253,11 +259,18 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (srv *Server) fillsSchedules(method, p string) bool {
+	return srv.cfg.Programs != nil && method == http.MethodGet && p == "/api/schedules"
+}
+
 // modifyEPGResponse は EPGStation の返事を読んで、Kagami 側の記録や返事を直す。
-// 予約・ルールを作ったときは作ったユーザーを記録し、ルールを消したときはフォルダの指定を消す
+// 予約・ルールを作ったときは作ったユーザーを記録し、ルールを消したときはフォルダの指定を消す。
+// 番組表には終わった番組を足す
 func (srv *Server) modifyEPGResponse(res *http.Response) error {
 	req := res.Request
 	switch {
+	case srv.fillsSchedules(req.Method, req.URL.Path) && res.StatusCode == http.StatusOK:
+		return srv.fillSchedules(res)
 	case req.Method == http.MethodPost && res.StatusCode/100 == 2:
 		return srv.recordOwner(res)
 	case req.Method == http.MethodDelete && res.StatusCode/100 == 2:

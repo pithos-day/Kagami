@@ -80,6 +80,7 @@ export const ProgramDialog = ({ program, channelName, mark, onClose }: Props) =>
         {program.description && <p>{program.description}</p>}
         {program.extended && <pre className="program-dialog-extended">{program.extended}</pre>}
       </div>
+      {isPast && mark === undefined && <p className="muted">{t('program.ended')}</p>}
       {blocked && <p className="error">{blocked}</p>}
       {conflicts.length > 0 && (
         <p className="error">

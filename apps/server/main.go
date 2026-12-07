@@ -101,6 +101,11 @@ func run(logger *slog.Logger, dataFile string) error {
 		return fmt.Errorf("ARCHIVE_TS_RETENTION_HOURS は 0 以上の数: %s", os.Getenv("ARCHIVE_TS_RETENTION_HOURS"))
 	}
 
+	programs, err := server.OpenProgramArchive(filepath.Join(dataDir, "programs.json"))
+	if err != nil {
+		return fmt.Errorf("残しておいた番組を読めません: %w", err)
+	}
+
 	cfg := server.Config{
 		EPGStationURL:      epg,
 		TranscoderURL:      transcoder,
@@ -115,6 +120,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		Archive:            archive == "on",
 		ArchiveDir:         filepath.Join(dataDir, "archive"),
 		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour)),
+		Programs:           programs,
 		Logger:             logger,
 	}
 	listen := env("SERVER_LISTEN", "127.0.0.1:8083")
@@ -137,6 +143,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepArchive(ctx, cfg, s)
 	go server.KeepTrash(ctx, cfg, s)
 	go server.KeepHistory(ctx, cfg, s)
+	go server.KeepPrograms(ctx, cfg)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()

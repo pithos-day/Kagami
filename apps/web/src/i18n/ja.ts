@@ -144,6 +144,7 @@ export const ja = {
   'program.owner.outside': '不明（{name} 以外で予約）',
   'program.conflict': '同じ時間に{names}を録画するので、チューナーが足りず予約できません。',
   'program.conflict.name': '「{name}」',
+  'program.ended': '放送が終わった番組は予約できません。',
   'program.watch': '視聴する',
   'program.reserve': '予約する',
   'program.unskip': '除外を解除',
