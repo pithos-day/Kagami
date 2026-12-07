@@ -1,0 +1,105 @@
+package store
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"maps"
+)
+
+// ユーザーごとの表示の設定（テーマ、字幕や実況コメントの表示など）。どの端末で開いても同じ設定にする。
+// 画面はブラウザにも同じ値を残し、開いたときは server の値を優先する。
+// 項目ごとに保存して、別の端末で別の項目を変えても上書きし合わないようにする。
+// 値は画面がブラウザに保存するのと同じ文字列（on / off や JSON）で持つ
+
+var ErrInvalidPreference = errors.New("設定の値が正しくありません")
+
+// preferenceValidators は保存してよい項目と、値の確かめ方（キーは画面のブラウザの保存先と同じ）
+var preferenceValidators = map[string]func(string) bool{
+	"kagami.theme":           oneOf("system", "light", "dark"),
+	"kagami.captions":        oneOf("on", "off"),
+	"kagami.comments":        oneOf("on", "off"),
+	"kagami.showSubChannels": oneOf("on", "off"),
+	"kagami.player.clock":    oneOf("on", "off"),
+	"kagami.commentAppearance": jsonObject(map[string]func(any) bool{
+		"opacity":   numberIn(0.1, 1),
+		"scale":     numberIn(0.5, 2),
+		"heatmap":   isBool,
+		"colors":    isBool,
+		"sizes":     isBool,
+		"positions": isBool,
+	}),
+	"kagami.screenshot.overlay": jsonObject(map[string]func(any) bool{
+		"captions": isBool,
+		"comments": isBool,
+		"clock":    isBool,
+	}),
+}
+
+const maxPreferenceLen = 1024
+
+func oneOf(values ...string) func(string) bool {
+	return func(v string) bool {
+		for _, x := range values {
+			if v == x {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func isBool(v any) bool { _, ok := v.(bool); return ok }
+
+func numberIn(lo, hi float64) func(any) bool {
+	return func(v any) bool {
+		n, ok := v.(float64)
+		return ok && n >= lo && n <= hi
+	}
+}
+
+// jsonObject は fields だけを持つ JSON のオブジェクトか（足りない項目は画面が既定にする）
+func jsonObject(fields map[string]func(any) bool) func(string) bool {
+	return func(v string) bool {
+		var obj map[string]any
+		dec := json.NewDecoder(bytes.NewReader([]byte(v)))
+		if err := dec.Decode(&obj); err != nil || obj == nil || dec.More() {
+			return false
+		}
+		for k, x := range obj {
+			check, ok := fields[k]
+			if !ok || !check(x) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// Preferences はユーザーの表示の設定（保存した項目だけ）
+func (s *Store) Preferences(userID string) map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.d.Preferences[userID])
+}
+
+// SetPreference は 1 項目を保存する
+func (s *Store) SetPreference(userID, key, value string) error {
+	check, ok := preferenceValidators[key]
+	if !ok || len(value) > maxPreferenceLen || !check(value) {
+		return ErrInvalidPreference
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.findLocked(userID) == nil {
+		return ErrNotFound
+	}
+	if s.d.Preferences == nil {
+		s.d.Preferences = map[string]map[string]string{}
+	}
+	if s.d.Preferences[userID] == nil {
+		s.d.Preferences[userID] = map[string]string{}
+	}
+	s.d.Preferences[userID][key] = value
+	return s.saveLocked()
+}

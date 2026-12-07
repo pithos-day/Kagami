@@ -1,7 +1,10 @@
 import { useMemo } from 'react';
 import { useChannels } from '../../api/epgstation/queries.ts';
 import { mainChannelIds } from '../../lib/channels.ts';
-import { useStoredFlag } from '../../lib/useStoredFlag.ts';
+import { createStoredFlag } from '../../lib/storedStore.ts';
+
+/** サブチャンネルを出すか。アカウントにも保存する */
+const showSubSetting = createStoredFlag('kagami.showSubChannels', false, { sync: true });
 
 /**
  * サブチャンネル（札幌テレビ2 など）を出すかどうか。既定は出さない。
@@ -9,7 +12,8 @@ import { useStoredFlag } from '../../lib/useStoredFlag.ts';
  */
 export const useChannelFilter = () => {
   const channels = useChannels();
-  const [showSub, setShowSub] = useStoredFlag('kagami.showSubChannels', false);
+  const showSub = showSubSetting.use();
+  const setShowSub = showSubSetting.set;
   const mainIds = useMemo(
     () => (channels.data ? mainChannelIds(channels.data) : undefined),
     [channels.data],

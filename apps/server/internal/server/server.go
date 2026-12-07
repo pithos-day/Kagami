@@ -144,6 +144,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("DELETE /api/kagami/history/{id}", srv.requireUser(http.HandlerFunc(srv.deleteHistory)))
 	mux.Handle("GET /api/kagami/history/{id}/thumbnail", srv.requireUser(http.HandlerFunc(srv.historyThumbnail)))
 	mux.Handle("PUT /api/kagami/history/{id}/thumbnail", srv.requireUser(http.HandlerFunc(srv.putHistoryThumbnail)))
+	mux.Handle("GET /api/kagami/preferences", srv.requireUser(http.HandlerFunc(srv.preferences)))
+	mux.Handle("PUT /api/kagami/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.putPreference)))
 	mux.Handle("GET /api/kagami/history-settings", srv.requireUser(http.HandlerFunc(srv.historySettings)))
 	mux.Handle("PUT /api/kagami/history-settings", srv.requireAdmin(http.HandlerFunc(srv.updateHistorySettings)))
 

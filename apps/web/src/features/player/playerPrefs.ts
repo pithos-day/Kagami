@@ -1,7 +1,7 @@
 import { createStoredFlag, createStoredStore } from '../../lib/storedStore.ts';
 
 /** 録画で放送当時の時刻を右上に出すか。既定は出さない */
-export const clockSetting = createStoredFlag('kagami.player.clock', false);
+export const clockSetting = createStoredFlag('kagami.player.clock', false, { sync: true });
 
 /** スクリーンショットに重ねるもの。どれもプレイヤーで表示しているときだけ重ねる */
 export type ScreenshotOverlay = { captions: boolean; comments: boolean; clock: boolean };
@@ -31,6 +31,8 @@ export const parseScreenshotOverlay = (stored: string | null): ScreenshotOverlay
 export const screenshotOverlaySetting = createStoredStore(
   'kagami.screenshot.overlay',
   parseScreenshotOverlay,
+  JSON.stringify,
+  { sync: true },
 );
 
 /** 再生速度の範囲と、メニューに並べる速度（YouTube と同じく 0.25〜3 倍） */

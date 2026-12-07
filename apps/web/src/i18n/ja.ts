@@ -175,6 +175,9 @@ export const ja = {
   'account.role': '権限',
 
   // アプリの設定（管理者だけ）
+  'preferences.syncError':
+    '設定をアカウントに保存できませんでした（{error}）。この端末では変えた設定のまま使えますが、次に開いたときはアカウントの設定に戻ります。',
+  'preferences.syncError.close': '閉じる',
   'settings.nav': '設定の項目',
   'settings.personal': '個人',
   'settings.admin': '管理',
@@ -285,7 +288,8 @@ export const ja = {
   'antenna.blocked.viewing':
     '{channel}を視聴中の人がいるので、チューナーが空いていません。視聴が終わってから測ってください。',
   'appearance.title': '外観設定',
-  'appearance.description': 'このブラウザでの表示の設定です。ほかの端末には反映されません。',
+  'appearance.description':
+    '表示の設定です。アカウントに保存するので、ほかの端末でも同じ設定になります（スクリーンショットのクリップボードへのコピーだけは、この端末だけの設定です）。',
   'appearance.theme': 'テーマ',
   'appearance.theme.description': 'ライト・ダークを選ぶか、端末の設定に合わせます。',
   'appearance.theme.system': 'システムに合わせる',

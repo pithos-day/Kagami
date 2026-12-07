@@ -1,0 +1,58 @@
+package store
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestPreferences(t *testing.T) {
+	s, path := open(t)
+	u, err := s.Setup("pithos", "password1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"kagami.theme":              "dark",
+		"kagami.captions":           "on",
+		"kagami.commentAppearance":  `{"opacity":0.5,"scale":1.2,"heatmap":false}`,
+		"kagami.screenshot.overlay": `{"clock":false}`,
+	} {
+		if err := s.SetPreference(u.ID, key, value); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reopened.Preferences(u.ID)
+	if len(got) != 4 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
+		t.Fatalf("保存した設定: %v", got)
+	}
+	// 項目ごとに上書きする
+	if err := reopened.SetPreference(u.ID, "kagami.theme", "light"); err != nil || reopened.Preferences(u.ID)["kagami.captions"] != "on" {
+		t.Fatalf("ほかの項目は残す: %v %v", err, reopened.Preferences(u.ID))
+	}
+}
+
+func TestPreferenceRejectsInvalid(t *testing.T) {
+	s, _ := open(t)
+	u, _ := s.Setup("pithos", "password1")
+	for _, c := range [][2]string{
+		{"kagami.volume", "0.5"},
+		{"kagami.theme", "blue"},
+		{"kagami.captions", "yes"},
+		{"kagami.commentAppearance", `{"opacity":5}`},
+		{"kagami.commentAppearance", `{"unknown":true}`},
+		{"kagami.commentAppearance", `[1]`},
+		{"kagami.commentAppearance", `{} {}`},
+		{"kagami.screenshot.overlay", `{"clock":"on"}`},
+	} {
+		if err := s.SetPreference(u.ID, c[0], c[1]); !errors.Is(err, ErrInvalidPreference) {
+			t.Fatalf("%s=%s は断る: %v", c[0], c[1], err)
+		}
+	}
+	if err := s.SetPreference("nobody", "kagami.theme", "dark"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("いないユーザー: %v", err)
+	}
+}

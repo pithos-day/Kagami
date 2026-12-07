@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { createStoredStore } from '../../lib/storedStore.ts';
 
-/** コメントの表示の設定。このブラウザに覚えておく */
+/** コメントの表示の設定。アカウントにも保存する */
 export type CommentAppearance = {
   /** 不透明度（0.1〜1）。外観設定で変える */
   opacity: number;
@@ -49,34 +49,15 @@ export const parseCommentAppearance = (stored: string | null): CommentAppearance
   };
 };
 
-const read = () => {
-  try {
-    return parseCommentAppearance(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return DEFAULT_COMMENT_APPEARANCE;
-  }
-};
-
-let current = read();
-const listeners = new Set<() => void>();
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+/** コメントの見た目の設定。アカウントにも保存し、このブラウザにも残す */
+const appearanceSetting = createStoredStore(STORAGE_KEY, parseCommentAppearance, JSON.stringify, {
+  sync: true,
+});
 
 /** いまの設定（描画のループから読む） */
-export const getCommentAppearance = () => current;
+export const getCommentAppearance = appearanceSetting.get;
 
-export const setCommentAppearance = (next: Partial<CommentAppearance>) => {
-  current = { ...current, ...next };
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-  } catch {
-    // 保存できなくても、このページの間は効く
-  }
-  for (const l of listeners) l();
-};
+export const setCommentAppearance = (next: Partial<CommentAppearance>) =>
+  appearanceSetting.set({ ...appearanceSetting.get(), ...next });
 
-export const useCommentAppearance = () =>
-  useSyncExternalStore(subscribe, getCommentAppearance, getCommentAppearance);
+export const useCommentAppearance = appearanceSetting.use;

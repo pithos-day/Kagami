@@ -1,4 +1,6 @@
-import { useStoredFlag } from '../../lib/useStoredFlag.ts';
+import { createStoredFlag } from '../../lib/storedStore.ts';
 
-/** 字幕を表示するか。既定は表示しない */
-export const useCaptionsSetting = () => useStoredFlag('kagami.captions', false);
+/** 字幕を出すか。アカウントにも保存する */
+const captionsSetting = createStoredFlag('kagami.captions', false, { sync: true });
+
+export const useCaptionsSetting = () => [captionsSetting.use(), captionsSetting.set] as const;

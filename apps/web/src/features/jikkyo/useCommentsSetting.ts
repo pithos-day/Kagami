@@ -1,4 +1,6 @@
-import { useStoredFlag } from '../../lib/useStoredFlag.ts';
+import { createStoredFlag } from '../../lib/storedStore.ts';
 
-/** 実況コメントを流すか。視聴の妨げにならないよう、既定は流さない（流せる番組のときだけ流せる） */
-export const useCommentsSetting = () => useStoredFlag('kagami.comments', false);
+/** 実況コメントを流すか。アカウントにも保存する */
+const commentsSetting = createStoredFlag('kagami.comments', false, { sync: true });
+
+export const useCommentsSetting = () => [commentsSetting.use(), commentsSetting.set] as const;

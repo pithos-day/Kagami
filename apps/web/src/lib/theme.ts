@@ -1,51 +1,36 @@
-import { useState } from 'react';
+import { createStoredStore } from './storedStore.ts';
 
 export type ThemeSetting = 'system' | 'light' | 'dark';
 
-/** index.html の先頭のスクリプトも同じキーを読む */
-const STORAGE_KEY = 'kagami.theme';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
-
-const readSetting = (): ThemeSetting => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored === 'light' || stored === 'dark' ? stored : 'system';
-  } catch {
-    return 'system';
-  }
-};
 
 /** 設定と OS の設定から、実際に使うテーマを決める */
 export const resolveTheme = (setting: ThemeSetting, systemDark: boolean) =>
   setting === 'system' ? (systemDark ? 'dark' : 'light') : setting;
 
-// 保存できないブラウザでも、ページを開いている間は選んだテーマを使う
-let current: ThemeSetting = 'system';
+/**
+ * テーマの設定。アカウントにも保存し、このブラウザにも残す。
+ * index.html の先頭のスクリプトも同じキー（kagami.theme）を読み、描画の前に付ける（ちらつかないように）
+ */
+const themeSetting = createStoredStore<ThemeSetting>(
+  'kagami.theme',
+  (stored) => (stored === 'light' || stored === 'dark' ? stored : 'system'),
+  (value) => value,
+  { sync: true },
+);
 
 const apply = () => {
-  document.documentElement.dataset.theme = resolveTheme(current, matchMedia(DARK_QUERY).matches);
+  document.documentElement.dataset.theme = resolveTheme(
+    themeSetting.get(),
+    matchMedia(DARK_QUERY).matches,
+  );
 };
 
-/** 起動時に一度呼ぶ。「システムに合わせる」の間は、OS の設定が変わったら追いかける */
+/** 起動時に一度呼ぶ。設定が変わったとき（ほかの端末で変えた値を読んだときも）と、「システムに合わせる」の間に OS の設定が変わったときに付け直す */
 export const initTheme = () => {
-  current = readSetting();
   apply();
+  themeSetting.subscribe(apply);
   matchMedia(DARK_QUERY).addEventListener('change', apply);
 };
 
-/** テーマの設定。このブラウザに覚えておく */
-export const useThemeSetting = () => {
-  const [setting, setSetting] = useState(() => current);
-  const update = (next: ThemeSetting) => {
-    current = next;
-    apply();
-    setSetting(next);
-    try {
-      if (next === 'system') localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // 保存できなくても、このページの間は切り替わる
-    }
-  };
-  return [setting, update] as const;
-};
+export const useThemeSetting = () => [themeSetting.use(), themeSetting.set] as const;

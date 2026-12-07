@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
+import { startPreferenceSync, usePreferenceSyncError } from '../lib/preferenceSync.ts';
 import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
 import { AppFooter } from './AppFooter.tsx';
 import { BrandIcon } from './BrandIcon.tsx';
@@ -17,6 +18,9 @@ export const Layout = () => (
 
 const AppShell = () => {
   useEpgEvents();
+  // 表示の設定をアカウントと同期する（ログインしている間だけ）
+  useEffect(() => startPreferenceSync(), []);
+  const [syncError, clearSyncError] = usePreferenceSyncError();
   // 視聴画面はトップページから開くので、ホームを選ばれた状態にする
   const { pathname } = useLocation();
   const watching = pathname.startsWith('/live/');
@@ -49,6 +53,21 @@ const AppShell = () => {
       </header>
       <main className="app-main" ref={mainRef}>
         <div className="app-content">
+          {syncError && (
+            <div
+              role="alert"
+              className="mx-auto mt-2 flex max-w-5xl items-center gap-3 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm max-md:mx-4"
+            >
+              <span className="flex-1">{t('preferences.syncError', { error: syncError })}</span>
+              <button
+                type="button"
+                className="text-muted-foreground underline"
+                onClick={clearSyncError}
+              >
+                {t('preferences.syncError.close')}
+              </button>
+            </div>
+          )}
           <Outlet />
         </div>
         {footer && <AppFooter />}

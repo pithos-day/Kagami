@@ -101,6 +101,8 @@ type data struct {
 	HistoryRetentionDays *int `json:"historyRetentionDays,omitempty"`
 	// H.264 の変換設定。未設定なら DefaultEncoding
 	Encoding *Encoding `json:"encoding,omitempty"`
+	// ユーザーの ID → 表示の設定（項目 → 値）
+	Preferences map[string]map[string]string `json:"preferences,omitempty"`
 }
 
 var (
@@ -406,6 +408,7 @@ func (s *Store) DeleteUser(id string) error {
 	// 視聴位置・視聴履歴とお気に入りはその人だけのものなので消す（予約した人の記録は「削除されたユーザー」として残す）
 	delete(s.d.Progress, id)
 	delete(s.d.History, id)
+	delete(s.d.Preferences, id)
 	for rec, users := range s.d.Favorites {
 		s.setFavoriteUsersLocked(rec, slices.DeleteFunc(users, func(u string) bool { return u == id }))
 	}
