@@ -31,7 +31,13 @@ type Archive struct {
 	StartedAt   int64 `json:"startedAt,omitempty"`
 	DoneAt      int64 `json:"doneAt,omitempty"`
 	TSDeletedAt int64 `json:"tsDeletedAt,omitempty"`
+	// Source が ArchiveSourceRawTS なら、録画ではなく視聴したときに受信した TS から保存した（ProgramID はその番組）
+	Source    string `json:"source,omitempty"`
+	ProgramID int64  `json:"programId,omitempty"`
 }
+
+// ArchiveSourceRawTS は、終わった番組を視聴したときに受信した TS から保存した記録
+const ArchiveSourceRawTS = "rawts"
 
 // Archive は録画のエンコードの記録を返す
 func (s *Store) Archive(recordedID int64) (Archive, bool) {

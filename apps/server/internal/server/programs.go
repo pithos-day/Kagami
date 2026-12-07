@@ -158,6 +158,14 @@ func (a *ProgramArchive) record(schedules []scheduleChannel, from, to time.Time)
 	}
 }
 
+// program は残しておいた番組
+func (a *ProgramArchive) program(id int64) (archivedProgram, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, ok := a.programs[id]
+	return p, ok
+}
+
 // prune は終わってから keep より経った番組を捨てる
 func (a *ProgramArchive) prune(now time.Time) {
 	a.mu.Lock()

@@ -126,6 +126,9 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 		if err := srv.store.SetArchive(id, a); err != nil {
 			return err
 		}
+		if a.Source == store.ArchiveSourceRawTS {
+			srv.removeEmptyRecorded(ctx, id)
+		}
 	}
 	if err := srv.startFollowArchives(ctx, running); err != nil {
 		return err
@@ -219,6 +222,10 @@ func (srv *Server) finishArchive(ctx context.Context, job archiveJob) error {
 			srv.cfg.Logger.Info("録画をエンコードしました", "recordedId", job.RecordedID)
 		} else {
 			srv.cfg.Logger.Warn("録画をエンコードできませんでした", "recordedId", job.RecordedID, "err", a.Error)
+			// TS から保存した録画はやり直せない（元の TS は transcoder が消す）ので、空の入れ物は消す
+			if a.Source == store.ArchiveSourceRawTS {
+				srv.removeEmptyRecorded(ctx, job.RecordedID)
+			}
 		}
 	}
 	return srv.transcoderDo(ctx, http.MethodDelete, "/archive/jobs/"+strconv.FormatInt(job.RecordedID, 10), nil, nil)
@@ -252,6 +259,12 @@ func (srv *Server) collectArchive(ctx context.Context, job archiveJob, a *store.
 	a.Captions = job.Captions > 0
 	a.SubAudio = job.SubAudio
 	a.DoneAt = time.Now().UnixMilli()
+	// TS から保存した録画は EPGStation がサムネイルを作らないので、作らせる
+	if a.Source == store.ArchiveSourceRawTS {
+		if err := srv.epgDo(ctx, http.MethodPost, "/api/thumbnails/videos/"+strconv.FormatInt(encoded.ID, 10)); err != nil {
+			srv.cfg.Logger.Warn("サムネイルを作れません", "recordedId", job.RecordedID, "err", err)
+		}
+	}
 	return nil
 }
 

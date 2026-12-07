@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
@@ -77,6 +78,8 @@ type Server struct {
 	nicoCache         nicoUserCache
 	related           relatedCache
 	commentCountCache commentCountCache
+	// rawSaveMu は、視聴したときの TS から同じ番組を同時に保存しないようにする
+	rawSaveMu sync.Mutex
 }
 
 type ctxKey struct{}
@@ -152,6 +155,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
 	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
 
+	mux.Handle("GET /api/kagami/rawts", srv.requireUser(http.HandlerFunc(srv.rawCoverage)))
+	mux.Handle("POST /api/kagami/rawts/save", srv.requireUser(http.HandlerFunc(srv.saveFromRawTS)))
 	mux.Handle("GET /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.history)))
 	mux.Handle("POST /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.recordHistory)))
 	mux.Handle("DELETE /api/kagami/history/{id}", srv.requireUser(http.HandlerFunc(srv.deleteHistory)))
