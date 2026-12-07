@@ -41,6 +41,9 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return result{}, err
 	}
+	if req.Source == SourceRawTS {
+		return m.encodeRaw(ctx, req, dir, progress)
+	}
 	videoURL := m.epgStationURL + "/api/videos/" + strconv.FormatInt(req.VideoFileID, 10)
 	// 番組の途中から始まった録画なら、その前を視聴した分を先頭につなげる
 	pre := m.preparePrefix(ctx, req, videoURL, dir)
@@ -77,79 +80,13 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 	}
 	defer input.Close()
 
-	stats := newTSStats()
-	var read atomic.Int64
-	source := io.TeeReader(input, writerFunc(func(b []byte) (int, error) {
-		n := read.Add(int64(len(b)))
+	stats, err := m.runPipeline(ctx, dir, input, func(n int64) {
 		if size > 0 {
 			progress(math.Min(float64(n)/float64(size), 0.99))
 		}
-		return stats.Write(b)
-	}))
-
-	// どれかが失敗したら残りも止める（止めないと、読み手のいない tsreadex が書き込みで待ち続ける）
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	filter := exec.CommandContext(runCtx, m.tools.TSReadEx, tsreadex.Args...)
-	filter.Stdin = source
-	filtered, err := filter.StdoutPipe()
-	if err != nil {
-		return result{}, err
-	}
-	settings := m.settings()
-	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir, settings, m.vaapiDevice))
-	subCmd, subStderr := m.ffmpeg(runCtx, subArgs(dir, settings))
-	mainIn, err := mainCmd.StdinPipe()
-	if err != nil {
-		return result{}, err
-	}
-	subIn, err := subCmd.StdinPipe()
-	if err != nil {
-		return result{}, err
-	}
-
-	var started []*exec.Cmd
-	for _, c := range []*exec.Cmd{mainCmd, subCmd, filter} {
-		if err := c.Start(); err != nil {
-			killAndWait(started)
-			return result{}, fmt.Errorf("%s を起動できません: %w", filepath.Base(c.Path), err)
-		}
-		started = append(started, c)
-	}
-	// tsreadex の出力を 2 つの ffmpeg に配る。片方が止まったら書き込みが失敗して全体が止まる
-	var copyErr error
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		_, copyErr = io.Copy(io.MultiWriter(mainIn, subIn), filtered)
-		mainIn.Close()
-		subIn.Close()
-		if copyErr != nil {
-			stop()
-		}
 	})
-	// StdoutPipe は読み終えてから Wait する（先に Wait すると読んでいる途中でパイプが閉じられる）
-	wg.Wait()
-	filterErr := filter.Wait()
-	mainErr := mainCmd.Wait()
-	subErr := subCmd.Wait()
-	if ctx.Err() != nil {
-		return result{}, ctx.Err()
-	}
-	if stats.scrambledOverOnePercent() {
-		return result{}, permanentError{fmt.Sprintf("スクランブルが解除されていない録画です（%d / %d パケット）", stats.scrambled, stats.packets)}
-	}
-	// ffmpeg が先に止まったときは、その理由のほうが役に立つので先に見る
-	if mainErr != nil {
-		return result{}, fmt.Errorf("ffmpeg（映像）が失敗しました: %w: %s", mainErr, mainStderr.LastLine())
-	}
-	if subErr != nil {
-		return result{}, fmt.Errorf("ffmpeg（副音声）が失敗しました: %w: %s", subErr, subStderr.LastLine())
-	}
-	if filterErr != nil {
-		return result{}, fmt.Errorf("tsreadex が失敗しました: %w", filterErr)
-	}
-	if copyErr != nil {
-		return result{}, fmt.Errorf("ffmpeg に渡せませんでした: %w", copyErr)
+	if err != nil {
+		return result{}, err
 	}
 	// 録画を追いかけたときは、EPGStation が録画を終えたと言うまで読めたときだけ使う
 	// （伸びなくなっただけでは、録画の途中で止まった mp4 になっているかもしれない）。長さは録画が終わってから測り直す
@@ -181,16 +118,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 
 	// 副音声は、二か国語か音声が 2 つ以上あった番組だけ残す（ほかは主音声の複製）
 	subAudio := req.DualMono || stats.maxAudio >= 2
-	subPath := filepath.Join(dir, SubAudioFile)
-	if subAudio {
-		sub, err := m.probe(ctx, subPath)
-		if err != nil {
-			return result{}, err
-		}
-		if !sub.audio || !closeDuration(sub.duration, probe.duration) {
-			return result{}, permanentError{"副音声の長さが映像と合いません"}
-		}
-	} else if err := os.Remove(subPath); err != nil {
+	if err := m.keepSubAudio(ctx, dir, subAudio, probe.duration); err != nil {
 		return result{}, err
 	}
 
@@ -206,6 +134,99 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		}
 	}
 	return result{captions: captions, subAudio: subAudio, duration: probe.duration}, nil
+}
+
+// keepSubAudio は副音声を残すなら長さを確かめ、残さないなら消す
+func (m *Manager) keepSubAudio(ctx context.Context, dir string, keep bool, duration float64) error {
+	subPath := filepath.Join(dir, SubAudioFile)
+	if !keep {
+		return os.Remove(subPath)
+	}
+	sub, err := m.probe(ctx, subPath)
+	if err != nil {
+		return err
+	}
+	if !sub.audio || !closeDuration(sub.duration, duration) {
+		return permanentError{"副音声の長さが映像と合いません"}
+	}
+	return nil
+}
+
+// runPipeline は TS を tsreadex に通し、映像と主音声の mp4、副音声、字幕のデータを dir に書き出す。
+// read には読んだバイト数の合計を渡す
+func (m *Manager) runPipeline(ctx context.Context, dir string, input io.Reader, read func(int64)) (*tsStats, error) {
+	stats := newTSStats()
+	var total atomic.Int64
+	source := io.TeeReader(input, writerFunc(func(b []byte) (int, error) {
+		read(total.Add(int64(len(b))))
+		return stats.Write(b)
+	}))
+
+	// どれかが失敗したら残りも止める（止めないと、読み手のいない tsreadex が書き込みで待ち続ける）
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	filter := exec.CommandContext(runCtx, m.tools.TSReadEx, tsreadex.Args...)
+	filter.Stdin = source
+	filtered, err := filter.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	settings := m.settings()
+	mainCmd, mainStderr := m.ffmpeg(runCtx, mainArgs(dir, settings, m.vaapiDevice))
+	subCmd, subStderr := m.ffmpeg(runCtx, subArgs(dir, settings))
+	mainIn, err := mainCmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	subIn, err := subCmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	var started []*exec.Cmd
+	for _, c := range []*exec.Cmd{mainCmd, subCmd, filter} {
+		if err := c.Start(); err != nil {
+			killAndWait(started)
+			return nil, fmt.Errorf("%s を起動できません: %w", filepath.Base(c.Path), err)
+		}
+		started = append(started, c)
+	}
+	// tsreadex の出力を 2 つの ffmpeg に配る。片方が止まったら書き込みが失敗して全体が止まる
+	var copyErr error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, copyErr = io.Copy(io.MultiWriter(mainIn, subIn), filtered)
+		mainIn.Close()
+		subIn.Close()
+		if copyErr != nil {
+			stop()
+		}
+	})
+	// StdoutPipe は読み終えてから Wait する（先に Wait すると読んでいる途中でパイプが閉じられる）
+	wg.Wait()
+	filterErr := filter.Wait()
+	mainErr := mainCmd.Wait()
+	subErr := subCmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if stats.scrambledOverOnePercent() {
+		return nil, permanentError{fmt.Sprintf("スクランブルが解除されていない録画です（%d / %d パケット）", stats.scrambled, stats.packets)}
+	}
+	// ffmpeg が先に止まったときは、その理由のほうが役に立つので先に見る
+	if mainErr != nil {
+		return nil, fmt.Errorf("ffmpeg（映像）が失敗しました: %w: %s", mainErr, mainStderr.LastLine())
+	}
+	if subErr != nil {
+		return nil, fmt.Errorf("ffmpeg（副音声）が失敗しました: %w: %s", subErr, subStderr.LastLine())
+	}
+	if filterErr != nil {
+		return nil, fmt.Errorf("tsreadex が失敗しました: %w", filterErr)
+	}
+	if copyErr != nil {
+		return nil, fmt.Errorf("ffmpeg に渡せませんでした: %w", copyErr)
+	}
+	return stats, nil
 }
 
 // openInput は録画の TS を読み始める。録画中なら追いかけて読み、大きさと長さは分からないので -1 と 0 を返す
@@ -279,14 +300,7 @@ func mainArgs(dir string, s encoding.Archive, vaapiDevice string) []string {
 	if len(filters) > 0 {
 		args = append(args, "-vf", strings.Join(filters, ","))
 	}
-	if gpu {
-		args = append(args, "-c:v", "h264_vaapi", "-profile:v", s.Profile, "-rc_mode", "CQP", "-qp", strconv.Itoa(s.QP))
-	} else {
-		args = append(args,
-			"-c:v", "libx264", "-preset", s.Preset, "-crf", strconv.Itoa(s.CRF),
-			"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
-		)
-	}
+	args = append(args, videoCodecArgs(s)...)
 	return append(args,
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(s.AudioBitrate)+"k",
 		"-movflags", "+faststart",
@@ -295,6 +309,17 @@ func mainArgs(dir string, s encoding.Archive, vaapiDevice string) []string {
 		"-muxdelay", "0", "-muxpreload", "0",
 		"-f", "mpegts", filepath.Join(dir, captionsTemp),
 	)
+}
+
+// videoCodecArgs は映像のエンコーダーの引数。視聴した TS から保存するときの黒い画面も、同じ引数でエンコードしてつなげる
+func videoCodecArgs(s encoding.Archive) []string {
+	if s.Encoder == encoding.VAAPI {
+		return []string{"-c:v", "h264_vaapi", "-profile:v", s.Profile, "-rc_mode", "CQP", "-qp", strconv.Itoa(s.QP)}
+	}
+	return []string{
+		"-c:v", "libx264", "-preset", s.Preset, "-crf", strconv.Itoa(s.CRF),
+		"-profile:v", s.Profile, "-pix_fmt", "yuv420p",
+	}
 }
 
 // subArgs は副音声だけの m4a を書き出す。二か国語のときは副音声（右）を使う。
@@ -313,28 +338,42 @@ func subArgs(dir string, s encoding.Archive) []string {
 }
 
 func convertCaptions(dir string) (int, error) {
+	captions, err := loadCaptions(dir)
+	if err != nil {
+		return 0, err
+	}
+	if err := saveCaptions(dir, captions); err != nil {
+		return 0, err
+	}
+	return len(captions), nil
+}
+
+// loadCaptions は ffmpeg が書き出した字幕のデータを読み、元の TS を消す
+func loadCaptions(dir string) ([]Caption, error) {
 	src, err := os.Open(filepath.Join(dir, captionsTemp))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	defer src.Close()
 	captions, err := readCaptions(src)
+	src.Close()
 	if err != nil {
-		return 0, fmt.Errorf("字幕を読めません: %w", err)
+		return nil, fmt.Errorf("字幕を読めません: %w", err)
 	}
+	_ = os.Remove(filepath.Join(dir, captionsTemp))
+	return captions, nil
+}
+
+// saveCaptions は字幕を captions.json に書く
+func saveCaptions(dir string, captions []Caption) error {
 	dst, err := os.Create(filepath.Join(dir, CaptionsFile))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if err := writeCaptions(dst, captions); err != nil {
 		dst.Close()
-		return 0, err
+		return err
 	}
-	if err := dst.Close(); err != nil {
-		return 0, err
-	}
-	_ = os.Remove(filepath.Join(dir, captionsTemp))
-	return len(captions), nil
+	return dst.Close()
 }
 
 func closeDuration(a, b float64) bool {

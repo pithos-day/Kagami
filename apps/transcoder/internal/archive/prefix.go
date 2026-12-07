@@ -28,13 +28,17 @@ const (
 	headPackets = 3000
 )
 
-// Prefixes は視聴したときに受信した TS（rawts.Store）
-type Prefixes interface {
+// RawTS は視聴したときに受信した TS（rawts.Store）
+type RawTS interface {
 	WritePrefix(channelID int64, from, near time.Time, head [][]byte, w io.Writer) (rawts.Prefix, error)
+	Coverage() map[int64][]rawts.Range
+	Keep() time.Duration
+	Hold(ctx context.Context, channelID int64, from, to time.Time) (*rawts.Held, error)
 }
 
-// SetPrefixes は、途中から始まった録画の前に、視聴したときに受信した TS を足せるようにする
-func (m *Manager) SetPrefixes(p Prefixes) { m.prefixes = p }
+// SetRawTS は、途中から始まった録画の前に視聴したときに受信した TS を足したり、
+// 終わった番組をその TS から保存したりできるようにする
+func (m *Manager) SetRawTS(r RawTS) { m.raw = r }
 
 // prefix は録画の前につなげる TS。path が空なら足さない
 type prefix struct {
@@ -48,7 +52,7 @@ func (p prefix) ok() bool { return p.path != "" }
 // preparePrefix は録画中のファイルが番組の途中から始まっていれば、番組の開始から録画の先頭の直前までに受信した TS を dir に書き出す。
 // 足せないとき（視聴していない、録画の開始まで受信が続いていない、調べられない）は空を返し、いつもどおり録画だけをエンコードする
 func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir string) prefix {
-	if m.prefixes == nil || !req.Follow || req.ChannelID <= 0 || req.ProgramStartAt <= 0 {
+	if m.raw == nil || !req.Follow || req.ChannelID <= 0 || req.ProgramStartAt <= 0 {
 		return prefix{}
 	}
 	log := m.logger.With("recordedId", req.RecordedID)
@@ -99,7 +103,7 @@ const prefixRetry = 12 * time.Second
 func (m *Manager) writePrefix(ctx context.Context, channelID int64, from, near time.Time, head [][]byte, f *os.File) (rawts.Prefix, error) {
 	deadline := m.now().Add(prefixRetry)
 	for {
-		pre, err := m.prefixes.WritePrefix(channelID, from, near, head, f)
+		pre, err := m.raw.WritePrefix(channelID, from, near, head, f)
 		if !errors.Is(err, rawts.ErrNoOverlap) || !m.now().Before(deadline) {
 			return pre, err
 		}

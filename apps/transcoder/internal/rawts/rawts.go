@@ -44,6 +44,8 @@ type channel struct {
 	nextSeq int64
 	nextRun int64
 	writing bool
+	// 書いているチャンクの始まり（書いていなければゼロ）。残っている区間に、まだ一覧に載せていないチャンクも入れるのに使う
+	openStart time.Time
 }
 
 type Store struct {
@@ -221,6 +223,9 @@ func (w *writer) open(now time.Time) error {
 	}
 	w.f = f
 	w.cur = chunk{seq: seq, run: w.run, start: now}
+	w.c.mu.Lock()
+	w.c.openStart = now
+	w.c.mu.Unlock()
 	return nil
 }
 
@@ -232,13 +237,14 @@ func (w *writer) rotate(now time.Time) {
 	_ = w.f.Close()
 	w.f = nil
 	w.cur.end = now
+	w.c.mu.Lock()
+	defer w.c.mu.Unlock()
+	w.c.openStart = time.Time{}
 	if w.cur.size == 0 {
 		_ = os.Remove(w.c.path(w.cur.seq))
 		return
 	}
-	w.c.mu.Lock()
 	w.c.chunks = append(w.c.chunks, w.cur)
-	w.c.mu.Unlock()
 }
 
 // fail は書けなくなったら、視聴を止めないように書くのだけやめる
@@ -249,6 +255,9 @@ func (w *writer) fail(err error) {
 		_ = w.f.Close()
 		_ = os.Remove(w.c.path(w.cur.seq))
 		w.f = nil
+		w.c.mu.Lock()
+		w.c.openStart = time.Time{}
+		w.c.mu.Unlock()
 	}
 }
 

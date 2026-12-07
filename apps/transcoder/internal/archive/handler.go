@@ -13,6 +13,7 @@ import (
 //	GET    /archive/jobs                 全部のジョブの状態（[]Status）
 //	GET    /archive/jobs/{id}/{file}     終わったジョブの captions.json か sub.m4a
 //	DELETE /archive/jobs/{id}            ジョブを止めて作業用のファイルを消す
+//	GET    /archive/raw                  視聴したときに受信した TS の残っている区間（RawCoverage）。残していなければ 404
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /archive/jobs", func(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +24,7 @@ func (m *Manager) Handler() http.Handler {
 		}
 		if err := m.Start(req); err != nil {
 			status := http.StatusBadRequest
-			if errors.Is(err, ErrBusy) {
+			if errors.Is(err, ErrBusy) || errors.Is(err, ErrGaps) || errors.Is(err, ErrNotCovered) {
 				status = http.StatusConflict
 			}
 			writeJSON(w, status, map[string]string{"error": err.Error()})
@@ -47,6 +48,14 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		http.ServeFile(w, r, path)
+	})
+	mux.HandleFunc("GET /archive/raw", func(w http.ResponseWriter, r *http.Request) {
+		cov, ok := m.RawCoverage()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, cov)
 	})
 	mux.HandleFunc("DELETE /archive/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

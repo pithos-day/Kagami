@@ -126,7 +126,7 @@ func run(logger *slog.Logger) error {
 	archives.SetEncoding(effective.Archive, cfg.VAAPIDevice)
 	// 番組の途中から始まった録画は、その前を視聴した分を保存用の mp4 の先頭に足す
 	if raw != nil {
-		archives.SetPrefixes(raw)
+		archives.SetRawTS(raw)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/archive/", archives.Handler())

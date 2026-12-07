@@ -4,6 +4,8 @@
 // ジョブは録画ごとに持ち、いくつでも同時に動かせる。どの録画をいつエンコードするかは server が決め、
 // できた mp4 は EPGStation にエンコード済みのファイルとして登録する。
 // 字幕（captions.json）と副音声（sub.m4a）は server が取りに来て保存し、終わったらジョブを消す。
+//
+// 終わった番組は、視聴したときに受信した TS から保存できる（Source が SourceRawTS、raw.go）。
 package archive
 
 import (
@@ -37,7 +39,16 @@ type Request struct {
 	// 録画のチャンネルと番組の開始時刻（ミリ秒）。番組の途中から録画が始まったとき、その前を視聴した分を足すのに使う
 	ChannelID      int64 `json:"channelId,omitempty"`
 	ProgramStartAt int64 `json:"programStartAt,omitempty"`
+	// Source が SourceRawTS なら、録画ではなく視聴したときに受信した TS の From〜To（ミリ秒）をエンコードする。
+	// 途切れているところは黒い画面と無音で埋める。AllowGaps でなければ、途切れていると始めない
+	Source    string `json:"source,omitempty"`
+	From      int64  `json:"from,omitempty"`
+	To        int64  `json:"to,omitempty"`
+	AllowGaps bool   `json:"allowGaps,omitempty"`
 }
+
+// SourceRawTS は視聴したときに受信した TS から保存するジョブ
+const SourceRawTS = "rawts"
 
 // State はジョブの状態
 type State string
@@ -95,8 +106,8 @@ type Manager struct {
 	epgStationURL string
 	follower      Follower
 	logger        *slog.Logger
-	// prefixes は視聴したときの巻き戻し用のセグメント。nil なら録画の前に足さない
-	prefixes Prefixes
+	// raw は視聴したときに受信した TS。nil なら録画の前に足さず、終わった番組も保存できない
+	raw RawTS
 	// 変換設定（SetEncoding で決める）。空なら既定の値
 	encoding encoding.Archive
 	// GPU で変換するときのデバイス
@@ -146,11 +157,18 @@ func (m *Manager) settings() encoding.Archive {
 
 // Start はエンコードを始める。同じ録画のジョブが残っていれば（終わっていても）、消すまでは始めない
 func (m *Manager) Start(req Request) error {
-	if req.RecordedID <= 0 || req.VideoFileID <= 0 {
+	if req.RecordedID <= 0 || (req.VideoFileID <= 0 && req.Source != SourceRawTS) {
 		return errors.New("recordedId と videoFileId が要ります")
 	}
 	if !req.DryRun && req.FileName == "" {
 		return errors.New("fileName が要ります")
+	}
+	if req.Source == SourceRawTS {
+		if err := m.checkRaw(req); err != nil {
+			return err
+		}
+	} else if req.Source != "" {
+		return errors.New("source が正しくありません")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
