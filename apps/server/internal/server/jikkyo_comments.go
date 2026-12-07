@@ -123,8 +123,9 @@ type liveComment struct {
 	Mail   string `json:"mail,omitempty"`
 	Text   string `json:"text"`
 	// UserID と Premium はコメントリストに出す（threadComment を参照）
-	UserID  string `json:"userId,omitempty"`
-	Premium bool   `json:"premium,omitempty"`
+	UserID    string `json:"userId,omitempty"`
+	Premium   bool   `json:"premium,omitempty"`
+	Anonymity bool   `json:"anonymity,omitempty"`
 }
 
 // collectComments は実況チャンネル id で from〜to（ミリ秒）に投稿されたコメントを時刻順に集める
@@ -148,7 +149,7 @@ func (srv *Server) collectComments(ctx context.Context, id string, from, to time
 		}
 		for _, c := range comments {
 			if !c.At.Before(from) && c.At.Before(to) && c.Content != "" {
-				out = append(out, liveComment{Thread: th.ID, No: c.No, At: c.At.UnixMilli(), Mail: c.Mail, Text: c.Content, UserID: c.UserID, Premium: c.Premium})
+				out = append(out, liveComment{Thread: th.ID, No: c.No, At: c.At.UnixMilli(), Mail: c.Mail, Text: c.Content, UserID: c.UserID, Premium: c.Premium, Anonymity: c.Anonymity})
 			}
 		}
 	}

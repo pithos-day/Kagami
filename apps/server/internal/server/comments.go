@@ -50,6 +50,8 @@ type savedComment struct {
 	Text    string `json:"text"`
 	UserID  string `json:"userId,omitempty"`
 	Premium bool   `json:"premium,omitempty"`
+	// Anonymity は 184（匿名）でコメントしたか
+	Anonymity bool `json:"anonymity,omitempty"`
 }
 
 type savedComments struct {
@@ -224,7 +226,7 @@ func (srv *Server) saveComments(ctx context.Context, p pendingComments) error {
 		}
 		for _, c := range comments {
 			if !c.At.Before(start) && c.At.Before(end) && c.Content != "" {
-				out.Comments = append(out.Comments, savedComment{No: c.No, At: c.At.UnixMilli(), Mail: c.Mail, Text: c.Content, UserID: c.UserID, Premium: c.Premium})
+				out.Comments = append(out.Comments, savedComment{No: c.No, At: c.At.UnixMilli(), Mail: c.Mail, Text: c.Content, UserID: c.UserID, Premium: c.Premium, Anonymity: c.Anonymity})
 			}
 		}
 	}
@@ -246,8 +248,9 @@ type threadComment struct {
 	// UserID はニコニコ実況なら nicolive: で始まる（184 は nicolive:a:…、生 ID は nicolive:<数字>）。
 	// NX-Jikkyo で直接投稿されたものは 16 進数のハッシュ
 	UserID string
-	// Premium はニコニコのプレミアム会員か
-	Premium bool
+	// Premium はニコニコのプレミアム会員か、Anonymity は 184（匿名）でコメントしたか
+	Premium   bool
+	Anonymity bool
 }
 
 func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadComment, error) {
@@ -271,12 +274,13 @@ func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadCommen
 	// 途中で切れたら JSON の読み込みが失敗するので、保存しない（次の回にやり直す）
 	var thread struct {
 		Comments []struct {
-			No      int64  `json:"no"`
-			Date    string `json:"date"`
-			Mail    string `json:"mail"`
-			Content string `json:"content"`
-			UserID  string `json:"user_id"`
-			Premium bool   `json:"premium"`
+			No        int64  `json:"no"`
+			Date      string `json:"date"`
+			Mail      string `json:"mail"`
+			Content   string `json:"content"`
+			UserID    string `json:"user_id"`
+			Premium   bool   `json:"premium"`
+			Anonymity bool   `json:"anonymity"`
 		} `json:"comments"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&thread); err != nil {
@@ -288,7 +292,7 @@ func (srv *Server) threadComments(ctx context.Context, id int64) ([]threadCommen
 		if !ok {
 			continue
 		}
-		out = append(out, threadComment{No: c.No, At: at, Mail: c.Mail, Content: c.Content, UserID: c.UserID, Premium: c.Premium})
+		out = append(out, threadComment{No: c.No, At: at, Mail: c.Mail, Content: c.Content, UserID: c.UserID, Premium: c.Premium, Anonymity: c.Anonymity})
 	}
 	return out, nil
 }

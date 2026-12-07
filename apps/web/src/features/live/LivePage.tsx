@@ -239,7 +239,7 @@ export const LivePage = () => {
       <aside className="min-w-0 max-sm:px-4">
         {feed && (
           <div className="mb-4">
-            <CommentList feed={feed} programStart={program?.startAt} handle={playbackRef} />
+            <CommentList feed={feed} programStart={program?.startAt} handle={playbackRef} live />
           </div>
         )}
         <h2 className="mb-2 text-base font-bold">{t('live.onAir')}</h2>

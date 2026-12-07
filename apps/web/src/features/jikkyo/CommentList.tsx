@@ -20,7 +20,7 @@ import {
 } from '../../components/ui/dropdown-menu.tsx';
 import { type MessageKey, t } from '../../i18n/index.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
-import { formatClock, formatProgramTime } from '../player/timeline.ts';
+import { formatClock, formatProgramTime, type Range } from '../player/timeline.ts';
 import {
   COMMENT_COLUMNS,
   type CommentBadge,
@@ -112,16 +112,18 @@ export type CommentListFeed = {
  * 実況コメントのリスト。視聴ページの右側（スマホでは番組情報の下）に出す。
  * 左から「番号・本文・アイコン・名前・ユーザー ID・バッジ・時間」の順に並べ、本文以外は「…」から出し入れする。
  * 時間は番組の開始（programStart）から数え、押すとそこへ動く。それ以外を押すと本文をコピーする。
- * ライブでは、見た区間か録画で巻き戻せる区間（handle の ranges）のコメントだけを出す
+ * ライブ（live）では、見た区間か録画で巻き戻せる区間（handle の ranges）のコメントだけを出す
  */
 export const CommentList = ({
   feed,
   programStart,
   handle,
+  live = false,
 }: {
   feed: CommentListFeed;
   programStart: number | undefined;
   handle: RefObject<PlaybackHandle | undefined>;
+  live?: boolean;
 }) => {
   const [open, setOpen] = useCommentListOpen();
   const [columns, toggleColumn] = useCommentColumns();
@@ -131,14 +133,24 @@ export const CommentList = ({
     return () => clearInterval(id);
   }, []);
 
+  // プレイヤーは画質を変えたり録画から再生し直したりするたびに作り直され、その間は handle がない。
+  // その間は最後に読んだ再生位置と区間のまま出す（実況チャンネルが替わったら忘れる）
+  const last = useRef<{
+    comments: readonly JikkyoComment[];
+    wall?: number;
+    ranges?: Range[];
+  }>({ comments: feed.comments });
+  if (last.current.comments !== feed.comments) last.current = { comments: feed.comments };
   const playback = handle.current;
-  const wall = playback?.wallTime();
-  // ライブでプレイヤーの準備ができる前は、どこまで見たか分からないので出さない
-  const shown = playback?.ranges
-    ? commentsInRanges(feed.comments, playback.ranges())
-    : playback
-      ? feed.comments
-      : [];
+  if (playback) {
+    last.current.wall = playback.wallTime() ?? last.current.wall;
+    if (playback.ranges) last.current.ranges = playback.ranges();
+  }
+  const { wall, ranges } = last.current;
+  // ライブでプレイヤーの準備ができる前は、どこまで見たか分からないので読み込み中にする
+  const waiting = live && ranges === undefined;
+  const shown = !live ? feed.comments : ranges ? commentsInRanges(feed.comments, ranges) : [];
+  const loading = feed.loading || waiting;
   const force = commentForce(shown, wall ?? Date.now());
 
   const [notice, setNotice] = useState<string>();
@@ -166,7 +178,7 @@ export const CommentList = ({
           <h2 className="m-0 shrink-0 text-base font-bold">{t('commentList.title')}</h2>
           <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
             {notice ??
-              (feed.loading && shown.length === 0
+              (loading && shown.length === 0
                 ? t('commentList.loading')
                 : t('commentList.summary', {
                     count: shown.length.toLocaleString(),
@@ -201,7 +213,7 @@ export const CommentList = ({
       {open && (
         <CommentRows
           comments={shown}
-          loading={feed.loading}
+          loading={loading}
           wall={wall}
           columns={columns}
           programStart={programStart}
@@ -240,6 +252,9 @@ const CommentRows = ({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!following || !el) return;
+    // 本文を選んでいる間は動かさない（選んだところがずれる）
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
     if (anchor < 0) {
       el.scrollTop = 0;
       return;
