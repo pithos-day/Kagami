@@ -168,6 +168,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("PUT /api/kagami/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.putPreference)))
 	mux.Handle("GET /api/kagami/history-settings", srv.requireUser(http.HandlerFunc(srv.historySettings)))
 	mux.Handle("PUT /api/kagami/history-settings", srv.requireAdmin(http.HandlerFunc(srv.updateHistorySettings)))
+	mux.Handle("GET /api/kagami/experimental", srv.requireUser(http.HandlerFunc(srv.experimental)))
+	mux.Handle("PUT /api/kagami/experimental", srv.requireAdmin(http.HandlerFunc(srv.updateExperimental)))
 
 	mux.Handle("GET /api/kagami/folders", srv.requireUser(http.HandlerFunc(srv.folders)))
 	mux.Handle("POST /api/kagami/folders", srv.requireAdmin(http.HandlerFunc(srv.createFolder)))

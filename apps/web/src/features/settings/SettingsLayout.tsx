@@ -1,5 +1,6 @@
 import {
   Clapperboard,
+  FlaskConical,
   HardDrive,
   History,
   type LucideIcon,
@@ -32,6 +33,7 @@ const GROUPS: Group[] = [
       { to: '/settings/encoding', label: 'appSettings.encoding', icon: Clapperboard },
       { to: '/settings/users', label: 'appSettings.users', icon: Users },
       { to: '/settings/antenna', label: 'settings.antenna', icon: RadioTower },
+      { to: '/settings/experimental', label: 'appSettings.experimental', icon: FlaskConical },
     ],
   },
 ];

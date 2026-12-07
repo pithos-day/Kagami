@@ -21,6 +21,7 @@ import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
 import {
   EncodingPage,
+  ExperimentalPage,
   HistorySettingsPage,
   StoragePage,
   UsersPage,
@@ -121,6 +122,14 @@ export const router = createBrowserRouter([
             element: (
               <AdminOnly>
                 <AntennaPage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'experimental',
+            element: (
+              <AdminOnly>
+                <ExperimentalPage />
               </AdminOnly>
             ),
           },

@@ -284,6 +284,12 @@ export const ja = {
   'appSettings.history.retention': '保持期間',
   'appSettings.history.retention.days': '{days} 日',
   'appSettings.history.retention.unlimited': '無制限',
+  'appSettings.experimental': '試験的な機能',
+  'appSettings.experimental.description':
+    '開発中の機能を Kagami 全体で使えるようにします。各ユーザーは外観の設定で、表示するかを選べます。',
+  'appSettings.experimental.enabled': '試験的な機能を有効にする',
+  'appSettings.experimental.enabled.description':
+    '録画の解析など、サーバーの負荷が増える機能を含みます。動作が不安定なことがあります。',
   'appSettings.encoding': 'エンコード画質',
   'appSettings.encoding.description':
     'ライブと録画の再生（HLS）と、録画の保存用の mp4 を H.264 に変換する設定です。',
@@ -405,6 +411,12 @@ export const ja = {
   'appearance.comments.sizeCommand': 'コメントの大きさの指定を反映する',
   'appearance.comments.sizeCommand.description':
     'オフにすると、大きい・小さいを指定したコメントもすべて標準の大きさで表示します。',
+  'appearance.experimental': '試験的な機能',
+  'appearance.experimental.description': '開発中の機能です。動作が不安定なことがあります。',
+  'appearance.experimental.show': '試験的な機能を表示する',
+  'appearance.experimental.show.description':
+    '管理者が有効にした試験的な機能を、この画面に表示します。',
+  'appearance.experimental.disabled': '管理者が試験的な機能を有効にしていません。',
   'appearance.player': 'プレイヤー',
   'appearance.player.description': '視聴と録画の再生に使うプレイヤーの設定です。',
   'appearance.player.screenshotClipboard': 'スクリーンショットをクリップボードにもコピーする',

@@ -1,6 +1,7 @@
 import { SettingsPage } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
 import { EncodingSettings } from './EncodingSettings.tsx';
+import { ExperimentalSettings } from './ExperimentalSettings.tsx';
 import { HistorySettings } from './HistorySettings.tsx';
 import { StorageSettings } from './StorageSettings.tsx';
 import { NewUserSettings, UsersSettings } from './UsersSettings.tsx';
@@ -32,5 +33,14 @@ export const UsersPage = () => (
   <SettingsPage title={t('appSettings.users')} description={t('appSettings.users.page')}>
     <UsersSettings />
     <NewUserSettings />
+  </SettingsPage>
+);
+
+export const ExperimentalPage = () => (
+  <SettingsPage
+    title={t('appSettings.experimental')}
+    description={t('appSettings.experimental.description')}
+  >
+    <ExperimentalSettings />
   </SettingsPage>
 );
