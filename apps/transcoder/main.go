@@ -201,7 +201,11 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmlibrary.FFmpeg{Path: cfg.FFmpeg, EPGStationURL: cfg.EPGStationURL})
-	mux.Handle("/cm/library/", cmlibrary.Handler(cmLibrary, cmHarvester))
+	// メソッドを付けずに登録すると "GET /cm/" と衝突して起動時に panic するので、使うメソッドごとに登録する
+	cmLibraryHandler := cmlibrary.Handler(cmLibrary, cmHarvester)
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {
+		mux.Handle(method+" /cm/library/", cmLibraryHandler)
+	}
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
