@@ -40,7 +40,10 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 			ID int64 `json:"id"`
 		} `json:"videoFiles"`
 	}
-	if err := srv.getJSON(r.Context(), srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id)), &rec); isNotFound(err) {
+	// EPGStation は isHalfWidth がないと 400 を返す
+	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))
+	u.RawQuery = "isHalfWidth=true"
+	if err := srv.getJSON(r.Context(), u, &rec); isNotFound(err) {
 		writeError(w, http.StatusNotFound, "録画がありません")
 		return
 	} else if err != nil {

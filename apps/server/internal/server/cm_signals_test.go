@@ -12,7 +12,12 @@ import (
 // TestCMSignals は、試験的な機能を有効にしたときだけ、録画のファイルの手がかりを transcoder から返すことを確かめる
 func TestCMSignals(t *testing.T) {
 	backend := http.NewServeMux()
-	backend.HandleFunc("GET /api/recorded/5", func(w http.ResponseWriter, _ *http.Request) {
+	backend.HandleFunc("GET /api/recorded/5", func(w http.ResponseWriter, r *http.Request) {
+		// 本物の EPGStation と同じく、isHalfWidth がなければ断る
+		if r.URL.Query().Get("isHalfWidth") == "" {
+			http.Error(w, `{"status":400}`, http.StatusBadRequest)
+			return
+		}
 		_, _ = w.Write([]byte(`{"id":5,"videoFiles":[{"id":9}]}`))
 	})
 	backend.HandleFunc("GET /cm/recorded/9", func(w http.ResponseWriter, _ *http.Request) {
