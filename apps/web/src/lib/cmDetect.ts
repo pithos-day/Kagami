@@ -65,6 +65,13 @@ const LOGO_EDGE = 10;
 const COMBINED_EDGE = 60;
 /** ロゴがない区間がこれより長ければ、CM が 1 回で続いているとはみなさない（秒。番組の中のコーナーなど） */
 const LOGO_CM_MAX = 480;
+/**
+ * 15 秒おきの無音が並ばなくても、ロゴがないこの長さ（秒）の区間の両端が切れ目の無音で、
+ * 両端の間が 15 秒の倍数（CM_PAIR_TOLERANCE 秒のずれまで）なら CM にする（90 秒と 30 秒の CM など）
+ */
+const PAIR_CM_MIN = 45;
+const PAIR_CM_MAX = 180;
+const CM_PAIR_TOLERANCE = 1;
 /** ロゴと無音で見分けた CM の間がこれ以内なら、1 回の CM としてつなげる（秒。CM 1 本より短い） */
 const COMBINED_JOIN_GAP = 15;
 /**
@@ -242,7 +249,8 @@ const logoOnly = (runs: readonly Span[], boundaries: readonly number[], span: Sp
  * ロゴと 15 秒おきの無音を合わせて見分ける。ロゴがない LOGO_CM_MIN 秒以上の区間のうち、15 秒おきの無音（chains）と
  * 重なるものだけを CM にする（ニュースの VTR などでロゴが消えたところを除く）。
  * 端はロゴの消えた・出た時刻の近くの切れ目に合わせ、なければ 15 秒おきの無音の端にする。
- * ロゴがない区間が LOGO_CM_MAX 秒より長ければ、中の 15 秒おきの無音を 1 つずつ CM にする（間の本編を CM にしない）
+ * ロゴがない区間が LOGO_CM_MAX 秒より長ければ、中の 15 秒おきの無音を 1 つずつ CM にする（間の本編を CM にしない）。
+ * 15 秒おきの無音と重ならなくても、両端が 15 秒の倍数だけ離れた切れ目なら CM にする
  */
 const combined = (
   runs: readonly Span[],
@@ -260,7 +268,20 @@ const combined = (
     const inside = chains
       .filter((c) => c.from < to + SNAP && c.to > from - SNAP)
       .map((c) => ({ from: Math.max(c.from, from - SNAP), to: Math.min(c.to, to + SNAP) }));
-    if (inside.length === 0) continue;
+    if (inside.length === 0) {
+      const start = snap(from, boundaries);
+      const end = snap(to, boundaries);
+      if (start === undefined || end === undefined) continue;
+      const length = end - start;
+      const multiple = Math.round(length / CM_UNIT);
+      if (
+        length >= PAIR_CM_MIN &&
+        length <= PAIR_CM_MAX &&
+        Math.abs(length - multiple * CM_UNIT) <= CM_PAIR_TOLERANCE
+      )
+        out.push({ from: start, to: end });
+      continue;
+    }
     const first = inside[0].from;
     const last = inside[inside.length - 1].to;
     const start =

@@ -252,6 +252,16 @@ describe('combined（D・E）', () => {
     ]);
   });
 
+  it('15 秒おきの無音がなくても、ロゴがない区間の両端が 15 秒の倍数だけ離れた切れ目なら CM にする', () => {
+    // 600〜720 秒はロゴがなく、両端の切れ目の間は 90 秒と 30 秒の CM で 120 秒
+    const logo = logoOf([600, 1], [120, 0], [1080, 1]);
+    const silences = [silence(600.5), silence(690.5), silence(720.5)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([{ from: 600.5, to: 720.5 }]);
+    // 両端の間が 15 秒の倍数でなければ CM にしない
+    const odd = [silence(600.5), silence(690.5), silence(713)];
+    expect(detectCm('combined', { silences: odd, logo }, span)).toEqual([]);
+  });
+
   it('15 秒より短い間でとぎれた CM はつなげる', () => {
     const logo = logoOf([600, 1], [60, 0], [10, 1], [60, 0], [1070, 1]);
     const silences = [...cmSilences(600, 660), ...cmSilences(670, 730)];
