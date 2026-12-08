@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { MessageSquareText, Star } from 'lucide-react';
 import { Link } from 'react-router';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
@@ -25,6 +26,7 @@ export const RecordedCard = ({ item, pattern }: { item: Item; pattern?: Thumbnai
   const meta = useRecordedMeta();
   const owner = meta.data?.owners[item.id];
   const favorites = meta.data?.favorites[item.id] ?? 0;
+  const myFavorite = meta.data?.myFavorites.includes(String(item.id)) ?? false;
   const comments = meta.data?.comments[item.id] ?? 0;
   const commentsLabel = t('recorded.comments', { count: comments.toLocaleString() });
   const size = item.videoFiles?.reduce((sum, file) => sum + file.size, 0) ?? 0;
@@ -40,7 +42,7 @@ export const RecordedCard = ({ item, pattern }: { item: Item; pattern?: Thumbnai
         {owner !== undefined && <PersonLabel userId={owner} />}
         <span className="inline-flex items-center gap-0.5">
           <Star
-            className="size-3.5 fill-amber-400 text-amber-400"
+            className={cn('size-3.5', myFavorite && 'fill-amber-400 text-amber-400')}
             aria-label={t('recorded.favorites')}
           />
           {favorites}

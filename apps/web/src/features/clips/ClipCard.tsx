@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { Star } from 'lucide-react';
 import { Link } from 'react-router';
 import { type Clip, clipThumbnailUrl } from '../../api/kagami/clips.ts';
@@ -47,7 +48,7 @@ export const ClipCard = ({ clip }: { clip: Clip }) => (
       <span>{formatClipCreatedAt(clip)}</span>
       <span className="inline-flex items-center gap-0.5">
         <Star
-          className="size-3.5 fill-amber-400 text-amber-400"
+          className={cn('size-3.5', clip.favorite && 'fill-amber-400 text-amber-400')}
           aria-label={t('recorded.favorites')}
         />
         {clip.favorites}
