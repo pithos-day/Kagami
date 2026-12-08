@@ -95,8 +95,9 @@ func (srv *Server) thumbnailCandidates(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
 		return
 	}
-	// コメントを保存したら選び直す。聞き直しのたびにコメントを読まないよう、ファイルの更新時刻と大きさで見分ける
-	key := fmt.Sprintf("%d:%d:%s", id, videoFileID, srv.savedCommentsStamp(id))
+	// コメントを保存したら選び直す。聞き直しのたびにコメントを読まないよう、ファイルの更新時刻と大きさで見分ける。
+	// CM を検出し終えたときも選び直す（CM の場面を外す）
+	key := fmt.Sprintf("%d:%d:%s:cm-%s", id, videoFileID, srv.savedCommentsStamp(id), srv.recordedCMState(r.Context(), videoFileID))
 	job := srv.thumbPicks.job(key, time.Now(), func(job *thumbPickJob) {
 		srv.runThumbPick(job, id, videoFileID)
 	})
@@ -196,9 +197,10 @@ func (srv *Server) pickThumbnails(ctx context.Context, id, videoFileID int64, co
 		seconds[i] = float64(at-fileStart) / 1000
 	}
 
+	cm := srv.recordedCMRanges(ctx, videoFileID, d.Duration, fileStart != rec.StartAt)
 	frames := srv.frameSource(ctx, videoFileID)
 	results = make([]thumbPickResult, 0, len(pickOrder))
-	for _, plan := range planPicks(span, seconds) {
+	for _, plan := range planPicks(span, seconds, cm) {
 		res := thumbPickResult{Key: plan.Key, Unavailable: plan.Unavailable}
 		if plan.Unavailable == "" {
 			pos, score, scored, ok := pickFrame(ctx, frames, plan)
@@ -213,6 +215,31 @@ func (srv *Server) pickThumbnails(ctx context.Context, id, videoFileID int64, co
 		results = append(results, res)
 	}
 	return results, frames.name, rec.IsRecording, nil
+}
+
+// recordedCMState は録画ファイルの CM の検出の状態（ready / pending など。transcoder に届かなければ unknown）
+func (srv *Server) recordedCMState(ctx context.Context, videoFileID int64) string {
+	var res struct {
+		State string `json:"state"`
+	}
+	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10), "ranges"), &res); err != nil || res.State == "" {
+		return "unknown"
+	}
+	return res.State
+}
+
+// recordedCMRanges は録画ファイルの CM の区間（ファイルの先頭からの秒数）。まだ検出していない・届かなければ nil
+func (srv *Server) recordedCMRanges(ctx context.Context, videoFileID int64, duration float64, lateStart bool) [][2]float64 {
+	u := srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10), "ranges")
+	u.RawQuery = url.Values{"duration": {strconv.FormatFloat(duration, 'f', -1, 64)}, "lateStart": {strconv.FormatBool(lateStart)}}.Encode()
+	var res struct {
+		Ranges [][2]float64 `json:"ranges"`
+	}
+	if err := srv.getJSON(ctx, u, &res); err != nil {
+		srv.cfg.Logger.Warn("CM の区間を取得できません", "videoFileId", videoFileID, "err", err)
+		return nil
+	}
+	return res.Ranges
 }
 
 // pickFrame は plan のコマから一番よいものを選ぶ。画質を見ない選び方は先頭の位置をそのまま使う

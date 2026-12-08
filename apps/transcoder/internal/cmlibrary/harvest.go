@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
@@ -135,7 +134,7 @@ func (h *Harvester) harvest(ctx context.Context, req Request) (Harvested, error)
 	if float64(len(signals.Logo)) < duration*minLogoCoverage {
 		return Harvested{Skipped: "局ロゴを見分けられない録画です"}, nil
 	}
-	ranges := cmsignal.DetectCM(signals.Silences, asShown(signals.Logo), asShown(signals.Watermark), cmsignal.Span{From: 0, To: duration}, true, false)
+	ranges := cmsignal.RecordedCM(signals, duration, false)
 	units := Units(ranges, signals.Silences, duration)
 	result := Harvested{Units: len(units)}
 	for _, u := range units {
@@ -148,15 +147,6 @@ func (h *Harvester) harvest(ctx context.Context, req Request) (Harvested, error)
 		}
 	}
 	return result, nil
-}
-
-// asShown は度合いを、画面が受け取るのと同じ値にする（JSON の float32 を 64bit で読んだ値。0.53 は 0.53 のまま）
-func asShown(v []float32) []float64 {
-	out := make([]float64, len(v))
-	for i, x := range v {
-		out[i], _ = strconv.ParseFloat(strconv.FormatFloat(float64(x), 'g', -1, 32), 64)
-	}
-	return out
 }
 
 // unitPrint は CM 1 本の指紋（時刻は CM の始まりからのコマ）

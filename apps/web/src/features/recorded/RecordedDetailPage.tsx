@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { Folder as FolderIcon, Star } from 'lucide-react';
+import { Folder as FolderIcon, LoaderCircle, Star } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -21,6 +21,7 @@ import { Button } from '../../components/ui/button.tsx';
 import { t } from '../../i18n/index.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
+import { cmTargetFile } from '../../lib/recordedCm.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
@@ -65,11 +66,14 @@ export const RecordedDetailPage = () => {
     files?.find((file) => file.id === archive?.encodedVideoFileId) ??
     files?.find((file) => file.type === 'encoded') ??
     files?.find((file) => file.type === 'ts');
-  // CM の区間（試験的な機能）。再生しているファイルを解析し、そのファイルの秒数で出す。NHK では出さない
+  // CM の区間。mp4 にエンコードしてから 1 回だけ検出し、その mp4 を再生しているときに出す。NHK では出さない
   const playingDuration = useVideoDuration(playingFile?.id).data;
   const cm = useRecordedCm({
     recordedId,
-    videoFileId: playingFile?.id,
+    targetFileId: cmTargetFile(files, archive?.encodedVideoFileId)?.id,
+    playingFileId: playingFile?.id,
+    // mp4 へのエンコードをあきらめた録画は、検出を待たない
+    awaitingFile: !(archive && archiveGaveUp(archive)),
     duration: playingDuration,
     lateStart:
       recorded.data !== undefined &&
@@ -107,7 +111,7 @@ export const RecordedDetailPage = () => {
               recorded={item}
               channelName={channelName}
               playback={playbackRef}
-              cm={cm?.ranges}
+              cm={cm.ranges}
             />
           ) : (
             thumbnail !== undefined && (
@@ -124,12 +128,6 @@ export const RecordedDetailPage = () => {
             )}
             {item.isEncoding && <span className="badge">{t('recorded.badge.encoding')}</span>}
             {item.isProtected && <span className="badge">{t('recorded.badge.protected')}</span>}
-            {/* CM の区間は再生バーに黄色で出す。ここには解析の状態と数を出す */}
-            {playingFile && cm && (
-              <span className="ml-2" title={t('cm.recorded.hint')}>
-                {t('cm.recorded.note', { note: cm.note })}
-              </span>
-            )}
             {archive?.state === 'encoding' && (
               <span className="badge">{t('recorded.badge.archiving')}</span>
             )}
@@ -139,7 +137,20 @@ export const RecordedDetailPage = () => {
               </span>
             )}
           </p>
-          <h1>{item.name}</h1>
+          <h1>
+            {item.name}
+            {/* CM を検出し終えるまで、タイトルの右に出す。検出したら CM の区間を再生バーに黄色で出す */}
+            {cm.state === 'detecting' && (
+              <span
+                role="img"
+                className="ml-2 inline-flex align-middle text-yellow-500"
+                title={t('cm.detecting')}
+                aria-label={t('cm.detecting')}
+              >
+                <LoaderCircle className="size-5 animate-spin" aria-hidden />
+              </span>
+            )}
+          </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
             <FavoriteButton recordedId={item.id} />
             {owner !== undefined && (

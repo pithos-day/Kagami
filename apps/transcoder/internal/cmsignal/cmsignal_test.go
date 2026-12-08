@@ -380,3 +380,34 @@ func TestRecordedCache(t *testing.T) {
 		t.Fatalf("前の形なら解析し直す: %d 回", runs.Load())
 	}
 }
+
+// TestRecordedPeek は、Peek が解析を始めず、解析して残したものだけを（チャンネルを知らなくても）返すことを確かめる
+func TestRecordedPeek(t *testing.T) {
+	var runs atomic.Int32
+	run := func(context.Context, []string, Options) (Signals, error) {
+		runs.Add(1)
+		return Signals{Silences: [][2]float64{{1, 2}}, Cuts: []float64{}}, nil
+	}
+	logger := slog.New(slog.DiscardHandler)
+	dir := t.TempDir()
+	r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+	if err := r.UseCache(dir); err != nil {
+		t.Fatal(err)
+	}
+	if state, _, _ := r.Peek(1, 3269404144); state != Pending || runs.Load() != 0 {
+		t.Fatalf("Peek で解析を始めた: %s %d", state, runs.Load())
+	}
+	if _, err := r.Wait(context.Background(), 1, 3269404144, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+	if err := restarted.UseCache(dir); err != nil {
+		t.Fatal(err)
+	}
+	if state, s, _ := restarted.Peek(1, 0); state != Ready || len(s.Silences) != 1 {
+		t.Fatalf("残した手がかり: %s %+v", state, s)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("解析した回数: %d", runs.Load())
+	}
+}

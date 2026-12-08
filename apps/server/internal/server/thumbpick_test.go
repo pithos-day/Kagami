@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -90,7 +91,7 @@ func TestCommentPeaks(t *testing.T) {
 
 func TestPlanPicks(t *testing.T) {
 	span := programSpan{0, 1800}
-	plans := planPicks(span, nil)
+	plans := planPicks(span, nil, nil)
 	if len(plans) != len(pickOrder) {
 		t.Fatalf("選び方の数: %d", len(plans))
 	}
@@ -112,7 +113,7 @@ func TestPlanPicks(t *testing.T) {
 			t.Errorf("決まった区間の外: %v", pos)
 		}
 	}
-	spoiler := planPicks(span, append(burst(500, 15, 50), burst(1500, 15, 100)...))[pickIndex(plans, pickSpoilerSafe)]
+	spoiler := planPicks(span, append(burst(500, 15, 50), burst(1500, 15, 100)...), nil)[pickIndex(plans, pickSpoilerSafe)]
 	for _, pos := range spoiler.Positions {
 		if pos > span.at(0.5)+peakSpreadSeconds {
 			t.Errorf("ネタバレを避ける選び方が後半を選んだ: %v", spoiler.Positions)
@@ -358,5 +359,26 @@ func TestFrameSourceStoryboard(t *testing.T) {
 	}
 	if sheets != 1 {
 		t.Errorf("スプライト画像は 1 回だけ読む: %v", paths)
+	}
+}
+
+// TestPlanPicksAvoidCM は、E（fixedRanges）と F（wholeQuality）が CM の区間（前後少し）のコマを外し、
+// 全部が CM なら外さないことを確かめる
+func TestPlanPicksAvoidCM(t *testing.T) {
+	span := programSpan{0, 1800}
+	base := planPicks(span, nil, nil)
+	// 23〜26%（414〜468 秒）と、F の 468 秒が CM
+	cm := [][2]float64{{400, 466}}
+	plans := planPicks(span, nil, cm)
+	inCM := func(p float64) bool { return p >= 400-cmMarginSeconds && p <= 466+cmMarginSeconds }
+	for _, key := range []string{pickFixedRanges, pickWholeQuality} {
+		before, after := base[pickIndex(base, key)].Positions, plans[pickIndex(plans, key)].Positions
+		if slices.ContainsFunc(after, inCM) || len(after) >= len(before) {
+			t.Errorf("%s: CM を外していない %v → %v", key, before, after)
+		}
+	}
+	all := [][2]float64{{0, 1800}}
+	if got := planPicks(span, nil, all)[pickIndex(base, pickWholeQuality)].Positions; !slices.Equal(got, base[pickIndex(base, pickWholeQuality)].Positions) {
+		t.Errorf("全部が CM なら外さない: %v", got)
 	}
 }

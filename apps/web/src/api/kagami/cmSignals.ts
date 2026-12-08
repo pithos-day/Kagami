@@ -30,12 +30,17 @@ export type LiveCmSignals = {
 
 /** 解析している途中なら、この間隔で聞き直す */
 const PENDING_INTERVAL = 5000;
+/** 録画の CM をまだ検出していなければ、この間隔で聞き直す（CM を集めるときに検出するので急がない） */
+const RECORDED_PENDING_INTERVAL = 30 * 1000;
 /** 録画中なら、終わるまでこの間隔で聞き直す */
 const RECORDING_INTERVAL = 60 * 1000;
 /** ライブは見ている間にセグメントが増えるので、解析し終えてもこの間隔で聞き直す */
 const LIVE_INTERVAL = 30 * 1000;
 
-/** 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（CM の流れないチャンネル） */
+/**
+ * 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（CM の流れないチャンネル）。
+ * まだ検出していなければ pending（CM を集めるときに検出するので、しばらくかかる）
+ */
 export const useRecordedCmSignals = (
   recordedId: number,
   videoFileId: number | undefined,
@@ -51,7 +56,7 @@ export const useRecordedCmSignals = (
     staleTime: 10 * 60 * 1000,
     refetchInterval: (query) => {
       const state = query.state.data?.state;
-      if (state === 'pending') return PENDING_INTERVAL;
+      if (state === 'pending') return RECORDED_PENDING_INTERVAL;
       if (state === 'recording') return RECORDING_INTERVAL;
       return false;
     },

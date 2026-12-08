@@ -117,6 +117,31 @@ func (r *Recorded) get(ctx context.Context, videoFileID, channelID int64, title 
 	return Pending, Signals{}, ""
 }
 
+// Peek は videoFileID の手がかりを、解析を始めずに返す（覚えている・残したものだけ）。
+// まだなければ Pending（CM を集めるときに解析する。録画を開いただけでは解析しない）。
+// channelID が 0 なら、残したときのチャンネルを使う
+func (r *Recorded) Peek(videoFileID, channelID int64) (State, Signals, string) {
+	r.mu.Lock()
+	if e, ok := r.entries[videoFileID]; ok {
+		state, signals, err := e.state, e.signals, e.err
+		r.mu.Unlock()
+		return state, signals, err
+	}
+	r.mu.Unlock()
+	cached, hit := r.loadCached(videoFileID, channelID)
+	if !hit {
+		return Pending, Signals{}, ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.entries[videoFileID]; !ok {
+		r.order = append(r.order, videoFileID)
+		r.entries[videoFileID] = &recordedEntry{network: networkOf(channelID), state: Ready, signals: cached, at: r.now()}
+		r.pruneLocked()
+	}
+	return Ready, cached, ""
+}
+
 // ErrRecording は録画中で解析しないとき
 var ErrRecording = errors.New("録画中です")
 
@@ -160,7 +185,7 @@ func (r *Recorded) analyze(videoFileID, channelID int64, title string, threads i
 		r.watermarks.Add(channelID, videoFileID, title, signals.Frames, signals.Samples)
 	signals.Samples = nil
 	if err == nil && !learned {
-		r.saveCached(videoFileID, opts.Watermark, signals)
+		r.saveCached(videoFileID, channelID, opts.Watermark, signals)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

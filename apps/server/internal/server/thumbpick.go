@@ -174,9 +174,9 @@ type pickPlan struct {
 	Unavailable string
 }
 
-// planPicks は選び方ごとに、採点するコマの位置を決める。comments はファイルの先頭からの秒数。
+// planPicks は選び方ごとに、採点するコマの位置を決める。comments と cm（CM の区間）はファイルの先頭からの秒数。
 // 一覧の録画ごとに読むので、コマは合わせて 25 枚くらいまでにする（勢いのピークは選び方どうしで重なる）
-func planPicks(span programSpan, comments []float64) []pickPlan {
+func planPicks(span programSpan, comments []float64, cm [][2]float64) []pickPlan {
 	plans := make([]pickPlan, 0, len(pickOrder))
 	all := commentPeaks(comments, span, span, 2)
 	firstHalf := commentPeaks(comments, span, programSpan{span.Start, span.at(0.5)}, 2)
@@ -192,10 +192,10 @@ func planPicks(span programSpan, comments []float64) []pickPlan {
 		case pickSpoilerSafe:
 			p.Positions, p.Scored = spread(firstHalf, span), true
 		case pickFixedRanges:
-			p.Positions = append(evenly(span, 0.23, 0.26, 2), evenly(span, 0.60, 0.70, 3)...)
+			p.Positions = avoidCM(append(evenly(span, 0.23, 0.26, 2), evenly(span, 0.60, 0.70, 3)...), cm)
 			p.Scored = true
 		case pickWholeQuality:
-			p.Positions, p.Scored = evenly(span, 0.10, 0.90, 6), true
+			p.Positions, p.Scored = avoidCM(evenly(span, 0.10, 0.90, 6), cm), true
 		}
 		if len(p.Positions) == 0 {
 			p.Unavailable = "noComments"
@@ -203,6 +203,23 @@ func planPicks(span programSpan, comments []float64) []pickPlan {
 		plans = append(plans, p)
 	}
 	return plans
+}
+
+// cmMarginSeconds は CM の区間の前後で、CM の場面とみなす幅（区間の端は数秒ずれることがある）
+const cmMarginSeconds = 3
+
+// avoidCM は positions から CM の区間（前後 cmMarginSeconds を含む）にあるものを外す。
+// 全部が CM なら外さない（何も選べないよりはよい）
+func avoidCM(positions []float64, cm [][2]float64) []float64 {
+	out := slices.DeleteFunc(slices.Clone(positions), func(p float64) bool {
+		return slices.ContainsFunc(cm, func(r [2]float64) bool {
+			return p >= r[0]-cmMarginSeconds && p <= r[1]+cmMarginSeconds
+		})
+	})
+	if len(out) == 0 {
+		return positions
+	}
+	return out
 }
 
 // --- コマの採点 ---

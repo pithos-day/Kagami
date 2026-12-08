@@ -38,7 +38,7 @@ func TestCMLibraryHarvest(t *testing.T) {
 			{"id":6,"channelId":1,"name":"ゴミ箱","startAt":6,"videoFiles":[{"id":60,"type":"encoded"}]},
 			{"id":5,"channelId":1,"name":"TS","startAt":5,"videoFiles":[{"id":50,"type":"ts"}]},
 			{"id":4,"channelId":3269104120,"name":"番組[字]","startAt":4000,"videoFiles":[{"id":40,"type":"ts"},{"id":41,"type":"encoded"}]},
-			{"id":3,"channelId":1,"name":"古い","startAt":3,"videoFiles":[{"id":30,"type":"encoded"}]}
+			{"id":3,"channelId":1,"name":"古い","startAt":3,"videoFiles":[{"id":30,"type":"encoded"},{"id":31,"type":"encoded"}]}
 		]}`))
 	})
 	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
@@ -69,6 +69,10 @@ func TestCMLibraryHarvest(t *testing.T) {
 	if err := s.TrashRecorded(6, store.Trashed{}); err != nil {
 		t.Fatal(err)
 	}
+	// 3 は Kagami がエンコードした mp4（31）を、録画の画面と同じく先に選ぶ
+	if err := s.SetArchive(3, store.Archive{State: store.ArchiveDone, EncodedVideoFileID: 31}); err != nil {
+		t.Fatal(err)
+	}
 	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: s, client: fake.Client()}
 
 	state := newCMHarvestState()
@@ -80,7 +84,7 @@ func TestCMLibraryHarvest(t *testing.T) {
 	}
 	want := []cmHarvestRequest{
 		{RecordedID: 4, VideoFileID: 41, ChannelID: 3269104120, ProgramName: "番組[字]", StartAt: 4000, Threads: 1},
-		{RecordedID: 3, VideoFileID: 30, ChannelID: 1, ProgramName: "古い", StartAt: 3, Threads: 1},
+		{RecordedID: 3, VideoFileID: 31, ChannelID: 1, ProgramName: "古い", StartAt: 3, Threads: 1},
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("渡した録画: %+v、%+v のはず", got, want)

@@ -23,6 +23,8 @@ const (
 // cachedSignals は録画 1 本の手がかり
 type cachedSignals struct {
 	Version int `json:"version"`
+	// ChannelID は録画のチャンネル（チャンネルを知らずに読むときに、ウォーターマークの型を選ぶ）
+	ChannelID int64 `json:"channelId"`
 	// Watermark は解析に使った局のウォーターマークの型の名前（なければ空）。型が変わったら解析し直す
 	Watermark string  `json:"watermark"`
 	Signals   Signals `json:"signals"`
@@ -51,7 +53,8 @@ func templateName(t *WatermarkTemplate) string {
 	return t.Name
 }
 
-// loadCached は残した手がかり。ない・古い形・ウォーターマークの型が変わったなら false
+// loadCached は残した手がかり。ない・古い形・ウォーターマークの型が変わったなら false。
+// channelID が 0 なら、残したときのチャンネルで型を選ぶ
 func (r *Recorded) loadCached(videoFileID, channelID int64) (Signals, bool) {
 	if r.cacheDir == "" {
 		return Signals{}, false
@@ -61,18 +64,24 @@ func (r *Recorded) loadCached(videoFileID, channelID int64) (Signals, bool) {
 		return Signals{}, false
 	}
 	var c cachedSignals
-	if json.Unmarshal(b, &c) != nil || c.Version != signalsCacheVersion || c.Watermark != templateName(r.watermarks.Template(channelID)) {
+	if json.Unmarshal(b, &c) != nil || c.Version != signalsCacheVersion {
+		return Signals{}, false
+	}
+	if channelID <= 0 {
+		channelID = c.ChannelID
+	}
+	if c.Watermark != templateName(r.watermarks.Template(channelID)) {
 		return Signals{}, false
 	}
 	return c.Signals, true
 }
 
 // saveCached は手がかりを残し、残す数を超えたら古いものから消す。残せなくても解析の結果は使う
-func (r *Recorded) saveCached(videoFileID int64, watermark *WatermarkTemplate, s Signals) {
+func (r *Recorded) saveCached(videoFileID, channelID int64, watermark *WatermarkTemplate, s Signals) {
 	if r.cacheDir == "" {
 		return
 	}
-	b, err := json.Marshal(cachedSignals{Version: signalsCacheVersion, Watermark: templateName(watermark), Signals: s})
+	b, err := json.Marshal(cachedSignals{Version: signalsCacheVersion, ChannelID: channelID, Watermark: templateName(watermark), Signals: s})
 	if err == nil {
 		err = atomicfile.Write(r.cachePath(videoFileID), b)
 	}

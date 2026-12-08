@@ -1,12 +1,9 @@
 import { useMemo } from 'react';
-import {
-  type RecordedCmSignals,
-  useLiveCmSignals,
-  useRecordedCmSignals,
-} from '../../api/kagami/cmSignals.ts';
+import { useLiveCmSignals, useRecordedCmSignals } from '../../api/kagami/cmSignals.ts';
 import { t } from '../../i18n/index.ts';
 import { CM_LOGICS, type CmLogic, detectCm, type Span, usesLogo } from '../../lib/cmDetect.ts';
 import { detectLiveCm, hasLiveLogo } from '../../lib/liveCm.ts';
+import { type RecordedCmState, recordedCmState } from '../../lib/recordedCm.ts';
 import { createStoredStore } from '../../lib/storedStore.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
@@ -43,48 +40,55 @@ export type CmMarks = { logic: CmLogic; ranges: Span[]; note: string };
 const countNote = (ranges: readonly Span[]) =>
   ranges.length === 0 ? t('cm.note.none') : t('cm.note.count', { count: ranges.length });
 
-/** 手がかりがまだ使えないときの状態の文言 */
-const recordedSignalsNote = (
-  data: RecordedCmSignals | undefined,
-  isError: boolean,
-): string | undefined => {
-  if (isError || data?.state === 'failed') return t('cm.note.failed');
-  if (data?.state === 'recording') return t('cm.note.recording');
-  if (data?.state !== 'ready') return t('cm.note.pending');
-  return undefined;
-};
+/** 録画の CM の検出の状態と、再生バーに出す区間（ファイルの先頭からの秒数） */
+export type RecordedCm = { state: RecordedCmState; ranges: Span[] };
 
 /**
- * 録画の CM の区間（見分け方 E）。duration はファイルの長さ（秒）。lateStart は番組の途中から録れた録画。
- * CM の流れないチャンネル（noCm）のときは undefined（解析も頼まない）
+ * 録画の CM の区間（見分け方 E）。CM は録画を mp4 にエンコードしてから、CM を集めるときに 1 回だけ検出する
+ * （録画を開いただけでは検出しない）。区間は検出した mp4 を再生しているときだけ出す。
+ * duration・lateStart は再生しているファイルの長さ（秒）と、番組の途中から録れた録画か。
+ * awaitingFile は mp4 がまだなく、できる見込みがあるとき
  */
 export const useRecordedCm = ({
   recordedId,
-  videoFileId,
+  targetFileId,
+  playingFileId,
   duration,
   lateStart,
   noCm,
+  awaitingFile,
 }: {
   recordedId: number;
-  videoFileId: number | undefined;
+  targetFileId: number | undefined;
+  playingFileId: number | undefined;
   duration: number | undefined;
   lateStart: boolean;
   noCm: boolean;
-}): CmMarks | undefined => {
-  const logic = noCm ? undefined : RECORDED_CM_LOGIC;
-  const signals = useRecordedCmSignals(recordedId, videoFileId, logic !== undefined);
+  awaitingFile: boolean;
+}): RecordedCm => {
+  const signals = useRecordedCmSignals(recordedId, targetFileId, !noCm);
   const data = signals.data;
   return useMemo(() => {
-    if (logic === undefined) return undefined;
-    const note = recordedSignalsNote(data, signals.isError);
-    if (note) return { logic, ranges: [], note };
-    if (data?.state !== 'ready' || duration === undefined)
-      return { logic, ranges: [], note: t('cm.note.pending') };
-    if (usesLogo(logic) && !data.logo?.length)
-      return { logic, ranges: [], note: t('cm.note.noLogo') };
-    const ranges = detectCm(logic, data, { from: 0, to: duration }, { lateStart });
-    return { logic, ranges, note: countNote(ranges) };
-  }, [logic, data, signals.isError, duration, lateStart]);
+    const state = recordedCmState({
+      noCm,
+      hasTarget: targetFileId !== undefined,
+      awaitingFile,
+      signals: data?.state,
+      isError: signals.isError,
+    });
+    if (
+      state !== 'ready' ||
+      data?.state !== 'ready' ||
+      playingFileId !== targetFileId ||
+      duration === undefined ||
+      !data.logo?.length
+    )
+      return { state, ranges: [] };
+    return {
+      state,
+      ranges: detectCm(RECORDED_CM_LOGIC, data, { from: 0, to: duration }, { lateStart }),
+    };
+  }, [noCm, targetFileId, awaitingFile, data, signals.isError, playingFileId, duration, lateStart]);
 };
 
 /**

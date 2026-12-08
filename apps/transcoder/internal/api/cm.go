@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -16,9 +15,9 @@ import (
 // cmLiveMaxSpan は、ライブで 1 回に聞ける区間の長さの上限（巻き戻せる 3 時間と少し）
 const cmLiveMaxSpan = 3*time.Hour + 30*time.Minute
 
-// CMRecorded は録画ファイルの手がかり（cmsignal.Recorded）
+// CMRecorded は録画ファイルの手がかり（cmsignal.Recorded）。録画を開いただけでは解析しない（CM を集めるときに解析する）
 type CMRecorded interface {
-	Get(ctx context.Context, videoFileID, channelID int64, title string) (cmsignal.State, cmsignal.Signals, string)
+	Peek(videoFileID, channelID int64) (cmsignal.State, cmsignal.Signals, string)
 }
 
 // CMLive はライブの手がかり（cmsignal.Live）
@@ -28,7 +27,8 @@ type CMLive interface {
 
 // NewCMHandler は /cm/* を返す。
 //
-//	GET /cm/recorded/{videoFileId}?channelId&title       録画ファイルの手がかり（時刻はファイルの先頭からの秒数）
+//	GET /cm/recorded/{videoFileId}?channelId             録画ファイルの手がかり（時刻はファイルの先頭からの秒数）
+//	GET /cm/recorded/{videoFileId}/ranges?duration&lateStart  録画ファイルの CM の区間（見分け方 E。duration がなければ state だけ）
 //	GET /cm/live/{channelId}?quality&audio&from&to       ライブで見た区間の手がかり（時刻は Unix ミリ秒）
 func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 	mux := http.NewServeMux()
@@ -38,10 +38,9 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 			writeError(w, http.StatusBadRequest, "videoFileId が正しくありません")
 			return
 		}
-		// channelId は局のウォーターマークの型を選ぶのに使い（なければ見ない）、
-		// title（番組名）は型のない局で型を覚えるのに使う
+		// channelId は局のウォーターマークの型を選ぶのに使う（なければ解析したときのチャンネル）
 		channelID, _ := strconv.ParseInt(r.URL.Query().Get("channelId"), 10, 64)
-		state, signals, msg := rec.Get(r.Context(), id, max(channelID, 0), r.URL.Query().Get("title"))
+		state, signals, msg := rec.Peek(id, max(channelID, 0))
 		w.Header().Set("Cache-Control", "no-store")
 		switch state {
 		case cmsignal.Ready:
@@ -52,6 +51,27 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 		default:
 			writeJSON(w, http.StatusOK, map[string]any{"state": state})
 		}
+	})
+	// サムネイルを選ぶときに、CM の場面を外すのに使う。まだ解析していなければ state だけ返す
+	mux.HandleFunc("GET /cm/recorded/{videoFileId}/ranges", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		id, err := strconv.ParseInt(r.PathValue("videoFileId"), 10, 64)
+		duration, derr := strconv.ParseFloat(q.Get("duration"), 64)
+		if err != nil || id <= 0 || (q.Has("duration") && (derr != nil || duration <= 0)) {
+			writeError(w, http.StatusBadRequest, "videoFileId と duration が正しくありません")
+			return
+		}
+		state, signals, _ := rec.Peek(id, 0)
+		w.Header().Set("Cache-Control", "no-store")
+		if state != cmsignal.Ready || !q.Has("duration") {
+			writeJSON(w, http.StatusOK, map[string]any{"state": state})
+			return
+		}
+		ranges := [][2]float64{}
+		for _, s := range cmsignal.RecordedCM(signals, duration, q.Get("lateStart") == "true") {
+			ranges = append(ranges, [2]float64{s.From, s.To})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": state, "ranges": ranges})
 	})
 	mux.HandleFunc("GET /cm/live/{channelId}", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

@@ -127,6 +127,12 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 	return fmt.Errorf("録画 %d: %d %s", next.RecordedID, res.StatusCode, bytes.TrimSpace(b))
 }
 
+// cmVideoFile は EPGStation の録画のファイル
+type cmVideoFile struct {
+	ID   int64  `json:"id"`
+	Type string `json:"type"`
+}
+
 // nextCMHarvest は集めていない録画のうち、いちばん新しいもの。なければ nil。
 // エンコードした mp4 のある、録画中でもゴミ箱でもない録画だけ（TS は途中から正しく読めないので使わない）。
 // CM の流れないチャンネル（NHK）の録画は集めない
@@ -140,15 +146,12 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64
 		u.RawQuery = url.Values{"isHalfWidth": {"true"}, "limit": {strconv.Itoa(cmLibraryPage)}, "offset": {strconv.Itoa(offset)}}.Encode()
 		var page struct {
 			Records []struct {
-				ID          int64  `json:"id"`
-				ChannelID   int64  `json:"channelId"`
-				Name        string `json:"name"`
-				StartAt     int64  `json:"startAt"`
-				IsRecording bool   `json:"isRecording"`
-				VideoFiles  []struct {
-					ID   int64  `json:"id"`
-					Type string `json:"type"`
-				} `json:"videoFiles"`
+				ID          int64         `json:"id"`
+				ChannelID   int64         `json:"channelId"`
+				Name        string        `json:"name"`
+				StartAt     int64         `json:"startAt"`
+				IsRecording bool          `json:"isRecording"`
+				VideoFiles  []cmVideoFile `json:"videoFiles"`
 			} `json:"records"`
 			Total int `json:"total"`
 		}
@@ -159,10 +162,20 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64
 			if r.IsRecording || noCM[r.ChannelID] || done(r.ID) || srv.store.IsTrashed(r.ID) {
 				continue
 			}
+			// 録画の画面と同じファイルを選ぶ（Kagami がエンコードした mp4 を先に）。解析の結果を画面の CM の区間にも使う
+			var file int64
+			if a, ok := srv.store.Archive(r.ID); ok && a.EncodedVideoFileID > 0 && slices.ContainsFunc(r.VideoFiles, func(f cmVideoFile) bool {
+				return f.ID == a.EncodedVideoFileID && f.Type == "encoded"
+			}) {
+				file = a.EncodedVideoFileID
+			}
 			for _, f := range r.VideoFiles {
-				if f.Type == "encoded" {
-					return &cmHarvestRequest{RecordedID: r.ID, VideoFileID: f.ID, ChannelID: r.ChannelID, ProgramName: r.Name, StartAt: r.StartAt}, nil
+				if file == 0 && f.Type == "encoded" {
+					file = f.ID
 				}
+			}
+			if file > 0 {
+				return &cmHarvestRequest{RecordedID: r.ID, VideoFileID: file, ChannelID: r.ChannelID, ProgramName: r.Name, StartAt: r.StartAt}, nil
 			}
 		}
 		if len(page.Records) < cmLibraryPage || offset+cmLibraryPage >= page.Total {
