@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -27,14 +28,20 @@ const (
 	cmLibraryMaxBytes = 32 << 20
 	// 録画の一覧を 1 回に取る数
 	cmLibraryPage = 100
+	// 集められなかった録画（録画中・失敗）は、この間ほかの録画を先に集める
+	cmLibraryBackoff = time.Hour
 )
+
+// cmLibraryIDPattern は集めた CM の ID（transcoder の cmlibrary と同じ形）
+var cmLibraryIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // KeepCMLibrary は、試験的な機能を有効にしている間、録画から CM を集める
 func KeepCMLibrary(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
+	backoff := map[int64]time.Time{}
 	runEvery(ctx, cfg.Logger, cmLibraryInterval, func(warn func(string, error)) {
 		if s.Experimental() {
-			warn("録画から CM を集められません", srv.stepCMLibrary(ctx))
+			warn("録画から CM を集められません", srv.stepCMLibrary(ctx, backoff, time.Now()))
 		}
 	})
 }
@@ -48,8 +55,9 @@ type cmHarvestRequest struct {
 	StartAt     int64  `json:"startAt"`
 }
 
-// stepCMLibrary は集めていない録画を 1 本探して、transcoder に渡す（新しい録画から）
-func (srv *Server) stepCMLibrary(ctx context.Context) error {
+// stepCMLibrary は集めていない録画を 1 本探して、transcoder に渡す（新しい録画から）。
+// 集められなかった録画は backoff に入れ、しばらくはほかの録画を先に集める（1 本で止まらないように）
+func (srv *Server) stepCMLibrary(ctx context.Context, backoff map[int64]time.Time, now time.Time) error {
 	var harvested struct {
 		Records map[string]json.RawMessage `json:"records"`
 	}
@@ -58,7 +66,7 @@ func (srv *Server) stepCMLibrary(ctx context.Context) error {
 	}
 	next, err := srv.nextCMHarvest(ctx, func(id int64) bool {
 		_, ok := harvested.Records[strconv.FormatInt(id, 10)]
-		return ok
+		return ok || now.Before(backoff[id])
 	})
 	if err != nil || next == nil {
 		return err
@@ -77,15 +85,18 @@ func (srv *Server) stepCMLibrary(ctx context.Context) error {
 	// 集めるのに時間がかかるので、ふだんの上限を使わない
 	res, err := (&http.Client{}).Do(req)
 	if err != nil {
+		backoff[next.RecordedID] = now.Add(cmLibraryBackoff)
 		return err
 	}
 	defer res.Body.Close()
-	// 録画中（409）なら、終わってから集める
-	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusConflict {
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-		return fmt.Errorf("録画 %d: %d %s", next.RecordedID, res.StatusCode, bytes.TrimSpace(b))
+	if res.StatusCode == http.StatusOK {
+		delete(backoff, next.RecordedID)
+		return nil
 	}
-	return nil
+	// 録画中（409）や失敗は、しばらくしてから集め直す（transcoder も何度か失敗したらあきらめる）
+	backoff[next.RecordedID] = now.Add(cmLibraryBackoff)
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	return fmt.Errorf("録画 %d: %d %s", next.RecordedID, res.StatusCode, bytes.TrimSpace(b))
 }
 
 // nextCMHarvest は集めていない録画のうち、いちばん新しいもの。なければ nil。
@@ -145,6 +156,10 @@ func (srv *Server) cmLibraryEntries(w http.ResponseWriter, r *http.Request) {
 
 // putCMLibraryVerdict は集めた CM を CM か CM でないか判定する（管理者だけ）
 func (srv *Server) putCMLibraryVerdict(w http.ResponseWriter, r *http.Request) {
+	if !cmLibraryIDPattern.MatchString(r.PathValue("id")) {
+		writeError(w, http.StatusNotFound, "CM が見つかりません")
+		return
+	}
 	var body struct {
 		Verdict string `json:"verdict"`
 	}
@@ -158,6 +173,10 @@ func (srv *Server) putCMLibraryVerdict(w http.ResponseWriter, r *http.Request) {
 // serveCMLibraryFile は集めた CM の映像か縮小画像（管理者だけ）。Range はそのまま渡す
 func (srv *Server) serveCMLibraryFile(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !cmLibraryIDPattern.MatchString(r.PathValue("id")) {
+			writeError(w, http.StatusNotFound, "CM の映像がありません")
+			return
+		}
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
 			srv.cfg.TranscoderURL.JoinPath("/cm/library/entries", r.PathValue("id"), name).String(), nil)
 		if err != nil {

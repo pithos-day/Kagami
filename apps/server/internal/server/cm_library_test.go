@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
@@ -64,8 +66,10 @@ func TestCMLibraryHarvest(t *testing.T) {
 	}
 	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: s, client: fake.Client()}
 
+	backoff := map[int64]time.Time{}
+	now := time.Now()
 	for range 3 {
-		if err := srv.stepCMLibrary(context.Background()); err != nil {
+		if err := srv.stepCMLibrary(context.Background(), backoff, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -149,5 +153,39 @@ func TestCMLibraryAdminOnly(t *testing.T) {
 	b, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 206 || string(b) != "mp" || res.Header.Get("Content-Range") != "bytes 0-1/4" {
 		t.Errorf("映像: %d %q %v", res.StatusCode, b, res.Header)
+	}
+}
+
+// TestCMLibraryBackoff は、集められなかった録画をしばらく飛ばして、ほかの録画を先に集めることを確かめる
+func TestCMLibraryBackoff(t *testing.T) {
+	var got []int64
+	backend := http.NewServeMux()
+	backend.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"total":2,"records":[
+			{"id":2,"videoFiles":[{"id":20,"type":"encoded"}]},
+			{"id":1,"videoFiles":[{"id":10,"type":"encoded"}]}
+		]}`))
+	})
+	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"records":{}}`))
+	})
+	backend.HandleFunc("POST /cm/library/harvest", func(w http.ResponseWriter, r *http.Request) {
+		var req cmHarvestRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		got = append(got, req.RecordedID)
+		http.Error(w, `{"error":"録画中です"}`, http.StatusConflict)
+	})
+	fake := httptest.NewServer(backend)
+	t.Cleanup(fake.Close)
+	u, _ := url.Parse(fake.URL)
+	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: newTestStore(t), client: fake.Client()}
+	backoff := map[int64]time.Time{}
+	now := time.Now()
+	for _, at := range []time.Time{now, now.Add(time.Minute), now.Add(2 * time.Minute), now.Add(cmLibraryBackoff + time.Minute)} {
+		_ = srv.stepCMLibrary(context.Background(), backoff, at)
+	}
+	// 2 → 1 → （どちらも待つ）→ 2
+	if want := []int64{2, 1, 2}; !slices.Equal(got, want) {
+		t.Errorf("渡した録画: %v、%v のはず", got, want)
 	}
 }
