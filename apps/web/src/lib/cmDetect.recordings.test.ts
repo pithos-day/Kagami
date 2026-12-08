@@ -1,4 +1,6 @@
+import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import expected from './cmDetect.recordings.expected.json';
 import recordings from './cmDetect.recordings.json';
 import { type CmLogic, detectCm, type Span } from './cmDetect.ts';
 
@@ -74,5 +76,26 @@ describe.each(['combined', 'combinedEdges'] as const)('実際の録画（%s）',
     const { missed, extra } = grade(r, run(logic, r));
     expect(missed).toBeLessThanOrEqual(missedBudgets[logic][r.label] ?? 0);
     expect(extra).toBe(0);
+  });
+});
+
+/**
+ * transcoder も同じ見分け方（D・E）で CM を集める（apps/transcoder/internal/cmsignal/detect.go）。
+ * 両方がこの結果と同じになることを確かめる。見分け方を変えたら UPDATE_CM_EXPECTED=1 で作り直し、Go も合わせる
+ */
+describe('transcoder と同じ結果', () => {
+  const now = Object.fromEntries(
+    (recordings as Recording[]).map((r) => [
+      r.label,
+      { combined: run('combined', r), combinedEdges: run('combinedEdges', r) },
+    ]),
+  );
+  it('D・E の区間が記録した結果と同じ', () => {
+    if (process.env.UPDATE_CM_EXPECTED)
+      writeFileSync(
+        new URL('./cmDetect.recordings.expected.json', import.meta.url),
+        `${JSON.stringify(now, null, 2)}\n`,
+      );
+    else expect(now).toEqual(expected);
   });
 });
