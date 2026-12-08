@@ -28,8 +28,6 @@ const (
 	logoMinPixels = 15
 	// ロゴのある隅では、相関の上位と下位がこれ以上離れる
 	logoMinSeparation = 0.3
-	// ロゴが出ているとみなす相関（上位 25% の相関に対する割合）
-	logoPresentRatio = 0.5
 )
 
 // LogoFrameArgs は、1 秒ごとの画面の上の 90 行（640x360 に縮めたグレー）を標準出力に書く ffmpeg の出力の引数
@@ -67,11 +65,10 @@ func gy(img []uint8, p int) float32 {
 }
 
 // LogoScores はコマごとの、ロゴの輪郭と合う度合い（-1〜1）。ロゴが見つからなければ nil。
-// 左右の隅のうち、相関がはっきり 2 つに分かれる（出たり消えたりする）もので、出ている時間が長い方を使う。
-// 局や番組のロゴは CM の間のほかはずっと出ているが、ワイプや株価の表示などは番組の一部でしか出ない
+// 左右の隅のうち、相関がはっきり 2 つに分かれる（ロゴが出たり消えたりする）方を使う
 func LogoScores(frames []corners) []float32 {
 	var best []float32
-	bestPresent := 0.0
+	bestSep := 0.0
 	for side := range 2 {
 		imgs := make([][]uint8, len(frames))
 		for i, f := range frames {
@@ -83,26 +80,15 @@ func LogoScores(frames []corners) []float32 {
 		}
 		sorted := slices.Clone(scores)
 		slices.Sort(sorted)
-		if float64(percentile(sorted, 75)-percentile(sorted, 10)) < logoMinSeparation {
-			continue
-		}
-		present := float64(len(sorted)-countBelow(sorted, percentile(sorted, 75)*logoPresentRatio)) / float64(len(sorted))
-		if present > bestPresent {
-			best, bestPresent = scores, present
+		sep := float64(percentile(sorted, 75) - percentile(sorted, 10))
+		if sep > bestSep {
+			best, bestSep = scores, sep
 		}
 	}
+	if bestSep < logoMinSeparation {
+		return nil
+	}
 	return best
-}
-
-// countBelow は並べ替えた v のうち、t 以下の数
-func countBelow(sorted []float32, t float32) int {
-	n, _ := slices.BinarySearchFunc(sorted, t, func(a, b float32) int {
-		if a <= b {
-			return -1
-		}
-		return 1
-	})
-	return n
 }
 
 // sideScores は 1 つの隅のロゴの型を作り、コマごとの相関を返す。型が作れなければ nil。
