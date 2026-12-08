@@ -1,6 +1,4 @@
-import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import expected from './cmDetect.recordings.expected.json';
 import recordings from './cmDetect.recordings.json';
 import { type CmLogic, detectCm, type Span } from './cmDetect.ts';
 
@@ -81,21 +79,16 @@ describe.each(['combined', 'combinedEdges'] as const)('実際の録画（%s）',
 
 /**
  * transcoder も同じ見分け方（D・E）で CM を集める（apps/transcoder/internal/cmsignal/detect.go）。
- * 両方がこの結果と同じになることを確かめる。見分け方を変えたら UPDATE_CM_EXPECTED=1 で作り直し、Go も合わせる
+ * 両方がこの結果と同じになることを確かめる。見分け方を変えたら vitest -u で作り直し、Go も合わせる
  */
-describe('transcoder と同じ結果', () => {
+it('D・E の区間が、transcoder と比べる結果と同じ', async () => {
   const now = Object.fromEntries(
     (recordings as Recording[]).map((r) => [
       r.label,
       { combined: run('combined', r), combinedEdges: run('combinedEdges', r) },
     ]),
   );
-  it('D・E の区間が記録した結果と同じ', () => {
-    if (process.env.UPDATE_CM_EXPECTED)
-      writeFileSync(
-        new URL('./cmDetect.recordings.expected.json', import.meta.url),
-        `${JSON.stringify(now, null, 2)}\n`,
-      );
-    else expect(now).toEqual(expected);
-  });
+  await expect(`${JSON.stringify(now, null, 2)}\n`).toMatchFileSnapshot(
+    './cmDetect.recordings.expected.json',
+  );
 });
