@@ -8,14 +8,24 @@ import (
 	"testing"
 )
 
-// logoFrames は、右上にロゴ（四角の枠）があるコマと、ないコマ（CM）を作る。背景は毎コマ変わるノイズ
-func logoFrames(withLogo []bool) []corners {
+// logoFrames は、右上にロゴ（四角の枠）があるコマと、ないコマ（CM）を作る。背景は毎コマ変わるノイズ。
+// wipe が true のコマには、左上にワイプ（ロゴより大きくはっきりした枠）も出す
+func logoFrames(withLogo []bool, wipe ...[]bool) []corners {
 	rng := rand.New(rand.NewPCG(1, 2))
 	frames := make([]corners, len(withLogo))
 	for i, logo := range withLogo {
 		frame := make([]byte, logoFrameWidth*logoFrameHeight)
 		for p := range frame {
 			frame[p] = uint8(80 + rng.IntN(60))
+		}
+		if len(wipe) > 0 && wipe[0][i] {
+			for y := 10; y < 80; y++ {
+				for x := 20; x < 140; x++ {
+					if y < 14 || y >= 76 || x < 24 || x >= 136 {
+						frame[y*logoFrameWidth+x] = 255
+					}
+				}
+			}
 		}
 		if logo {
 			for y := 20; y < 50; y++ {
@@ -48,6 +58,20 @@ func TestLogoScores(t *testing.T) {
 		if !withLogo[i] && s > 0.2 {
 			t.Errorf("%d 秒はロゴがないのに %.2f", i, s)
 		}
+	}
+}
+
+func TestLogoScoresPrefersLongerPresence(t *testing.T) {
+	// 右上のロゴは CM（60〜120 秒）のほかはずっと出ていて、左上のワイプは 150〜250 秒にだけ出る
+	withLogo := make([]bool, 300)
+	wipe := make([]bool, 300)
+	for i := range withLogo {
+		withLogo[i] = i < 60 || i >= 120
+		wipe[i] = i >= 150 && i < 250
+	}
+	scores := LogoScores(logoFrames(withLogo, wipe))
+	if scores == nil || scores[30] < 0.5 || scores[90] > 0.2 || scores[200] < 0.5 {
+		t.Errorf("ワイプではなくロゴの隅を使うはず: 30 秒 %.2f, 90 秒 %.2f, 200 秒 %.2f", scores[30], scores[90], scores[200])
 	}
 }
 
