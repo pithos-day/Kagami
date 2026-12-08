@@ -267,15 +267,14 @@ export const useSetRuleEnabled = () => {
 };
 
 /**
- * 2 つのルールの中身を入れ替える（並べ替え）。EPGStation はルール ID の小さいルールを優先するので、
- * ID はそのままに中身を入れ替える。作成者とフォルダの指定も一緒に入れ替わる
+ * ルールを並べ替える。ids[0] の中身を ids の最後へ移し、間のルールを 1 つずつずらす（lib/ruleOrder.ts の ruleMove）。
+ * EPGStation はルール ID の小さいルールを優先するので、ID はそのままに中身を移す。作成者とフォルダの指定も一緒に移る
  */
-export const useSwapRules = () => {
+export const useMoveRules = () => {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateRules();
   return useMutation({
-    mutationFn: ({ a, b }: { a: number; b: number }) =>
-      request<void>('/api/kagami/rules/swap', json('POST', { a, b })),
+    mutationFn: (ids: number[]) => request<void>('/api/kagami/rules/move', json('POST', { ids })),
     onSettled: () =>
       Promise.all([
         invalidate(),

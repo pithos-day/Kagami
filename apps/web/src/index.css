@@ -903,6 +903,32 @@
     border-color: var(--destructive);
   }
 
+  /* 行の並べ替えドラッグ（lib/dragGhost.ts）。掴んだ行は一覧では隠し、半透明のコピーをポインタに付いてこさせる */
+  .row-drag-source {
+    visibility: hidden;
+  }
+
+  .row-drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1000;
+    list-style: none;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    opacity: 0.8;
+    pointer-events: none;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+  }
+
+  /* 掴む部分。タッチではここだけスクロールにせず、ドラッグにする */
+  .drag-handle {
+    cursor: grab;
+    touch-action: none;
+    color: var(--muted-foreground);
+  }
+
   .badge-reserved {
     background: var(--reserved-bg);
     border-color: var(--reserved-border);
@@ -1351,6 +1377,16 @@
 
   .tuner-status .badge {
     margin: 0 0.5rem 0 0;
+  }
+
+  /* ドラッグ中はどこでも掴んでいるカーソルにし、文字を選ばない（ほかの指定より後に置く） */
+  body.row-dragging {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  body.row-dragging * {
+    cursor: inherit;
   }
 }
 

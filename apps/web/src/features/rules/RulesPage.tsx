@@ -1,24 +1,26 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { cn } from 'cn';
+import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
+import { type PointerEvent, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   useChannelNames,
   useDeleteRule,
+  useMoveRules,
   useRecording,
   useRules,
   useSetRuleEnabled,
-  useSwapRules,
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
-import { RECORDING_RULE_REASON, type RuleMove, ruleMove } from '../../lib/ruleOrder.ts';
+import { moveItem, RECORDING_RULE_REASON, type RuleMove, ruleMove } from '../../lib/ruleOrder.ts';
 import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
 import { ruleConditionLabels } from './ruleForm.ts';
+import { useRowDrag } from './useRowDrag.ts';
 
 export const RulesPage = () => {
   const rules = useRules();
   const setEnabled = useSetRuleEnabled();
   const deleteRule = useDeleteRule();
-  const swapRules = useSwapRules();
+  const moveRules = useMoveRules();
   const recording = useRecording();
   const recordingRuleIds = useMemo(
     () =>
@@ -29,12 +31,33 @@ export const RulesPage = () => {
   // 削除を確かめているルール
   const [deleting, setDeleting] = useState<{ id: number; label: string }>();
   const channelNames = useChannelNames();
+  const listRef = useRef<HTMLUListElement>(null);
+  // 並べ替えを送ってから一覧を取り直すまでは、動かしたあとの並びで出す
+  const [moving, setMoving] = useState<{ from: number; to: number }>();
+  // ドロップしたが動かせなかった理由
+  const [moveNotice, setMoveNotice] = useState<string>();
+
+  const move = (from: number, to: number) => {
+    const ids = rules.data?.rules.map((rule) => rule.id) ?? [];
+    const m = ruleMove(ids, from, to, recordingRuleIds);
+    if (m.kind === 'blocked') {
+      setMoveNotice(m.reason);
+      return;
+    }
+    setMoveNotice(undefined);
+    setMoving({ from, to });
+    moveRules.mutate(m.ids, { onSettled: () => setMoving(undefined) });
+  };
+  const { drag, start } = useRowDrag(move);
 
   if (rules.error) return <p className="page error">{rules.error.message}</p>;
   if (rules.isPending) return <p className="page muted">読み込み中…</p>;
 
-  const error = setEnabled.error ?? deleteRule.error ?? swapRules.error;
-  const ruleIds = rules.data.rules.map((rule) => rule.id);
+  const error = setEnabled.error ?? deleteRule.error ?? moveRules.error;
+  const order = drag ? { from: drag.from, to: drag.at } : moving;
+  const shown = order ? moveItem(rules.data.rules, order.from, order.to) : rules.data.rules;
+  const ruleIds = shown.map((rule) => rule.id);
+  const sortable = ruleIds.length > 1 && !moveRules.isPending;
 
   return (
     <section className="page">
@@ -47,11 +70,13 @@ export const RulesPage = () => {
       </div>
       {rules.data.rules.length > 1 && (
         <p className="muted">
-          チューナーが足りないときは、上のルールの予約ほど優先して録画します。矢印で並べ替えられます。
+          チューナーが足りないときは、番号の小さい（上の）ルールの予約ほど優先して録画します。
+          左端を掴んでドラッグするか、矢印で並べ替えられます。
           {rules.data.rules.some((rule) => recordingRuleIds?.has(rule.id)) &&
-            ` ${RECORDING_RULE_REASON}`}
+            ' 「録画中」のルールは、録画が終わるまで動かせません。'}
         </p>
       )}
+      {moveNotice && <p className="error">{moveNotice}</p>}
       {error && <p className="error">{error.message}</p>}
       {deleting && (
         <ConfirmDialog
@@ -72,31 +97,46 @@ export const RulesPage = () => {
           ルールはありません。キーワードや放送局を指定すると、一致する番組が自動で予約されます。
         </p>
       ) : (
-        <ul className="list">
-          {rules.data.rules.map((rule, index) => {
+        <ul className="list" ref={listRef}>
+          {shown.map((rule, index) => {
             const s = rule.searchOption;
             const conditions = ruleConditionLabels(s, channelNames);
 
             return (
               <li
                 key={rule.id}
-                className="list-row"
+                data-drag-row
+                className={cn('list-row flex-wrap', drag?.at === index && 'row-drag-source')}
                 data-disabled={!rule.reserveOption.enable || undefined}
               >
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="flex min-w-0 flex-1 basis-64 items-center gap-2">
+                  {ruleIds.length > 1 && (
+                    <DragHandle
+                      reason={recordingRuleIds?.has(rule.id) ? RECORDING_RULE_REASON : undefined}
+                      disabled={!sortable}
+                      onPointerDown={(e) => listRef.current && start(listRef.current, index, e)}
+                    />
+                  )}
+                  <span
+                    className="min-w-[1.5em] shrink-0 text-center font-semibold tabular-nums"
+                    title="優先順位"
+                    data-drag-position
+                  >
+                    {index + 1}
+                  </span>
                   {ruleIds.length > 1 && (
                     <div className="flex shrink-0 flex-col gap-1">
                       <MoveButton
                         direction="up"
-                        move={ruleMove(ruleIds, index, -1, recordingRuleIds)}
-                        pending={swapRules.isPending}
-                        onSwap={(a, b) => swapRules.mutate({ a, b })}
+                        move={ruleMove(ruleIds, index, index - 1, recordingRuleIds)}
+                        disabled={!sortable}
+                        onMove={() => move(index, index - 1)}
                       />
                       <MoveButton
                         direction="down"
-                        move={ruleMove(ruleIds, index, 1, recordingRuleIds)}
-                        pending={swapRules.isPending}
-                        onSwap={(a, b) => swapRules.mutate({ a, b })}
+                        move={ruleMove(ruleIds, index, index + 1, recordingRuleIds)}
+                        disabled={!sortable}
+                        onMove={() => move(index, index + 1)}
                       />
                     </div>
                   )}
@@ -111,7 +151,7 @@ export const RulesPage = () => {
                     </p>
                   </div>
                 </div>
-                <div className="list-actions">
+                <div className="list-actions ml-auto">
                   <label className="switch">
                     <input
                       type="checkbox"
@@ -148,17 +188,39 @@ export const RulesPage = () => {
   );
 };
 
+/** 掴んでドラッグする部分。録画中のルールは動かせないので押せなくし、理由を title に出す */
+const DragHandle = ({
+  reason,
+  disabled,
+  onPointerDown,
+}: {
+  reason: string | undefined;
+  disabled: boolean;
+  onPointerDown: (e: PointerEvent<HTMLElement>) => void;
+}) => (
+  <button
+    type="button"
+    className="drag-handle shrink-0 border-0 bg-transparent px-0.5 py-2"
+    aria-label="ドラッグして並べ替える"
+    title={reason ?? 'ドラッグして並べ替える'}
+    disabled={disabled || reason !== undefined}
+    onPointerDown={onPointerDown}
+  >
+    <GripVertical className="size-4" aria-hidden />
+  </button>
+);
+
 /** ルールを 1 つ上か下へ動かすボタン。動かせないときは押せなくし、理由があれば title にも出す */
 const MoveButton = ({
   direction,
   move,
-  pending,
-  onSwap,
+  disabled,
+  onMove,
 }: {
   direction: 'up' | 'down';
   move: RuleMove;
-  pending: boolean;
-  onSwap: (a: number, b: number) => void;
+  disabled: boolean;
+  onMove: () => void;
 }) => {
   const label = direction === 'up' ? '上へ（優先度を上げる）' : '下へ（優先度を下げる）';
   const Icon = direction === 'up' ? ChevronUp : ChevronDown;
@@ -169,8 +231,8 @@ const MoveButton = ({
       className="px-1.5 py-0.5"
       aria-label={label}
       title={reason ?? label}
-      disabled={move.kind === 'blocked' || pending}
-      onClick={() => move.kind === 'swap' && onSwap(move.a, move.b)}
+      disabled={move.kind === 'blocked' || disabled}
+      onClick={onMove}
     >
       <Icon className="size-4" aria-hidden />
     </button>

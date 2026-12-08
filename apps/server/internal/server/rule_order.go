@@ -14,50 +14,63 @@ import (
 )
 
 // EPGStation はチューナーが足りないとき、ルール ID の小さいルールの予約を優先する（優先度の項目はない）。
-// そこでルールの並べ替えは、ID はそのままに 2 つのルールの中身を入れ替えて行う
+// そこでルールの並べ替えは、ID はそのままにルールの中身を移して行う
 
-// swapRetryInterval と swapRetryLimit は、入れ替えたあとに予約の除外を付け直すときの待ち方
+// swapRetryInterval と swapRetryLimit は、並べ替えたあとに予約の除外を付け直すときの待ち方
 var (
 	swapRetryInterval = 2 * time.Second
 	swapRetryLimit    = 60 * time.Second
 )
 
-// swapRules は 2 つのルールの中身（条件・保存先・有効かなど）を入れ替える。
+// maxRuleMove は 1 回で動かせるルールの数（EPGStation のルールを 1 つずつ書き換えるので、限りを付ける）
+const maxRuleMove = 200
+
+// moveRules はルールを一覧の別の位置へ動かす。ids は動かすルールから行き先のルールまで、一覧の順に並べたもので、
+// ids[0] の中身を ids の最後へ移し、間のルールの中身を 1 つずつ ids[0] の側へずらす（隣どうしなら入れ替え）。
 // 録画中のルールは中身を変えると録画が止まるので断る。
-// ルールの予約で除外していた番組は、入れ替えたあとの ID の予約でも除外し直す
-func (srv *Server) swapRules(w http.ResponseWriter, r *http.Request) {
+// ルールの予約で除外していた番組は、中身が移った先の ID の予約でも除外し直す
+func (srv *Server) moveRules(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		A int64 `json:"a"`
-		B int64 `json:"b"`
+		IDs []int64 `json:"ids"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if body.A <= 0 || body.B <= 0 || body.A == body.B {
-		writeError(w, http.StatusBadRequest, "入れ替える 2 つのルールを指定してください")
+	ids := body.IDs
+	seen := map[int64]bool{}
+	valid := len(ids) >= 2 && len(ids) <= maxRuleMove
+	for _, id := range ids {
+		valid = valid && id > 0 && !seen[id]
+		seen[id] = true
+	}
+	if !valid {
+		writeError(w, http.StatusBadRequest, "動かすルールと行き先のルールを指定してください")
 		return
 	}
 	srv.ruleSwapMu.Lock()
 	defer srv.ruleSwapMu.Unlock()
 	ctx := r.Context()
-	a, b := body.A, body.B
 
 	recording, err := srv.recordingRules(ctx)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if recording[a] || recording[b] {
-		writeError(w, http.StatusConflict, "録画中のルールは並べ替えられません。録画が終わってから並べ替えてください")
-		return
+	for _, id := range ids {
+		if recording[id] {
+			writeError(w, http.StatusConflict, "録画中のルールは、録画が終わるまで並べ替えられません（ほかのルールの間を通して動かすこともできません）")
+			return
+		}
 	}
 
-	ruleA, err := srv.ruleOption(ctx, a)
-	if err == nil {
-		var ruleB map[string]json.RawMessage
-		if ruleB, err = srv.ruleOption(ctx, b); err == nil {
-			err = srv.swapRuleOptions(ctx, a, b, ruleA, ruleB)
+	rules := make([]map[string]json.RawMessage, len(ids))
+	for i, id := range ids {
+		if rules[i], err = srv.ruleOption(ctx, id); err != nil {
+			break
 		}
+	}
+	if err == nil {
+		err = srv.rotateRuleOptions(ctx, ids, rules)
 	}
 	if err != nil {
 		if isNotFound(err) {
@@ -70,37 +83,53 @@ func (srv *Server) swapRules(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// swapRuleOptions は中身を入れ替え、Kagami に覚えているルールごとの指定も入れ替えて、除外を付け直し始める
-func (srv *Server) swapRuleOptions(ctx context.Context, a, b int64, ruleA, ruleB map[string]json.RawMessage) error {
-	skippedA, err := srv.skippedPrograms(ctx, a)
-	if err != nil {
-		return err
+// rotatedTo は ids[i] の中身を移す先。ids[0] は最後へ、ほかは 1 つ前へ
+func rotatedTo(ids []int64, i int) int64 {
+	if i == 0 {
+		return ids[len(ids)-1]
 	}
-	skippedB, err := srv.skippedPrograms(ctx, b)
-	if err != nil {
-		return err
+	return ids[i-1]
+}
+
+// rotateRuleOptions は中身を移し、Kagami に覚えているルールごとの指定も一緒に移して、除外を付け直し始める。
+// 途中で書き換えられなくなったら、書き換えたルールを元に戻す
+func (srv *Server) rotateRuleOptions(ctx context.Context, ids []int64, rules []map[string]json.RawMessage) error {
+	skipped := make([]map[int64]bool, len(ids))
+	for i, id := range ids {
+		var err error
+		if skipped[i], err = srv.skippedPrograms(ctx, id); err != nil {
+			return err
+		}
 	}
-	past, err := srv.settlePastRecorded(ctx, a, b)
+	past, err := srv.settlePastRecorded(ctx, ids)
 	if err != nil {
 		return err
 	}
 
-	if err := srv.putRule(ctx, a, ruleB); err != nil {
-		return err
-	}
-	if err := srv.putRule(ctx, b, ruleA); err != nil {
-		if restoreErr := srv.putRule(context.WithoutCancel(ctx), a, ruleA); restoreErr != nil {
-			return fmt.Errorf("%w（ルール %d を元に戻せません: %v）", err, a, restoreErr)
+	// ids[i] には ids[i+1] の中身（最後には ids[0] の中身）を入れる
+	for i, id := range ids {
+		next := rules[(i+1)%len(ids)]
+		if err := srv.putRule(ctx, id, next); err != nil {
+			for j := range i {
+				if restoreErr := srv.putRule(context.WithoutCancel(ctx), ids[j], rules[j]); restoreErr != nil {
+					return fmt.Errorf("%w（ルール %d を元に戻せません: %v）", err, ids[j], restoreErr)
+				}
+			}
+			return err
 		}
-		return err
 	}
-	if err := srv.store.SwapRules(a, b, past); err != nil {
-		srv.cfg.Logger.Warn("ルールの作成者とフォルダの指定を入れ替えられません", "a", a, "b", b, "err", err)
+	moves := make(map[int64]int64, len(ids))
+	for i, id := range ids {
+		moves[id] = rotatedTo(ids, i)
+	}
+	if err := srv.store.MoveRules(moves, past); err != nil {
+		srv.cfg.Logger.Warn("ルールの作成者とフォルダの指定を移せません", "ids", ids, "err", err)
 	}
 
 	// EPGStation はルールを変えたあと、少し遅れて予約を作り直す
-	srv.startReskip(context.WithoutCancel(ctx), b, skippedA)
-	srv.startReskip(context.WithoutCancel(ctx), a, skippedB)
+	for i := range ids {
+		srv.startReskip(context.WithoutCancel(ctx), rotatedTo(ids, i), skipped[i])
+	}
 	return nil
 }
 
@@ -300,19 +329,22 @@ func (srv *Server) reskipPrograms(ctx context.Context, ruleID int64, gen uint64,
 	}
 }
 
-// settlePastRecorded は 2 つのルールのこれまでの録画を、入れ替える前のルールの指定でフォルダに入れてから、その録画の ID を返す。
-// 録画に残るルール ID は前の中身のままなので、入れ替えたあとの指定では入れないようにする
-func (srv *Server) settlePastRecorded(ctx context.Context, a, b int64) ([]int64, error) {
+// settlePastRecorded は動かすルールのこれまでの録画を、動かす前のルールの指定でフォルダに入れてから、その録画の ID を返す。
+// 録画に残るルール ID は前の中身のままなので、動かしたあとの指定では入れないようにする
+func (srv *Server) settlePastRecorded(ctx context.Context, ids []int64) ([]int64, error) {
 	folders := srv.store.RuleFolders()
-	_, hasA := folders[strconv.FormatInt(a, 10)]
-	_, hasB := folders[strconv.FormatInt(b, 10)]
-	if hasA || hasB {
+	hasFolder := false
+	for _, id := range ids {
+		_, ok := folders[strconv.FormatInt(id, 10)]
+		hasFolder = hasFolder || ok
+	}
+	if hasFolder {
 		if err := srv.stepFolders(ctx, true); err != nil {
 			srv.cfg.Logger.Warn("録画をルールのフォルダに入れられません", "err", err)
 		}
 	}
 	var past []int64
-	for _, id := range []int64{a, b} {
+	for _, id := range ids {
 		recs, err := listRecorded[folderRecorded](ctx, srv, "ruleId="+strconv.FormatInt(id, 10))
 		if err != nil {
 			return nil, fmt.Errorf("録画の一覧: %w", err)
