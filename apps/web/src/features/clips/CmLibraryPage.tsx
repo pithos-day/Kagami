@@ -1,0 +1,223 @@
+import { cn } from 'cn';
+import { useState } from 'react';
+import { useChannelNames } from '../../api/epgstation/queries.ts';
+import {
+  type CmLibraryEntry,
+  type CmVerdict,
+  cmThumbnailUrl,
+  cmVideoUrl,
+  useCmLibrary,
+  useJudgeCm,
+} from '../../api/kagami/cmLibrary.ts';
+import { t } from '../../i18n/index.ts';
+import {
+  arrangeCmLibrary,
+  type CmLibraryOrder,
+  type CmVerdictFilter,
+  countVerdicts,
+} from '../../lib/cmLibrary.ts';
+import { formatClockDuration } from '../../lib/format.ts';
+import { formatDate, formatTime } from '../../lib/time.ts';
+import { RecordedTabs } from '../recorded/RecordedTabs.tsx';
+import { useCanSeeCmLibrary } from './cmLibraryAccess.ts';
+
+/**
+ * 録画から集めた CM の一覧（試験的な機能、管理者だけ）。CM を選んで映像を見て、CM か CM でないかを判定する。
+ * はじめは判定していない CM を、流れた番組の多い順に出す（判定すると効き目の大きいもの）
+ */
+export const CmLibraryPage = () => {
+  const canSee = useCanSeeCmLibrary();
+  const library = useCmLibrary(canSee);
+  const [verdict, setVerdict] = useState<CmVerdictFilter>('');
+  const [order, setOrder] = useState<CmLibraryOrder>('frequent');
+  const [selectedId, setSelectedId] = useState<string>();
+  const list = library.data ?? [];
+  const shown = arrangeCmLibrary(list, verdict, order);
+  const counts = countVerdicts(list);
+  const selected = list.find((e) => e.id === selectedId);
+
+  if (!canSee)
+    return (
+      <section className="page">
+        <RecordedTabs />
+        <p className="muted">{t('cmLibrary.unavailable')}</p>
+      </section>
+    );
+  return (
+    <section className="page">
+      <RecordedTabs />
+      <div className="page-header">
+        <h1>{t('cmLibrary.title', { count: library.data ? list.length : '' })}</h1>
+        {library.data && (
+          <span className="list-meta">
+            {t('cmLibrary.counts', {
+              unjudged: counts[''],
+              cm: counts.cm,
+              notCm: counts.notCm,
+            })}
+          </span>
+        )}
+      </div>
+      <p className="muted mb-4">{t('cmLibrary.description')}</p>
+      {selected && <CmReview entry={selected} onClose={() => setSelectedId(undefined)} />}
+      <div className="mb-4 flex flex-wrap gap-2">
+        <select
+          value={verdict}
+          onChange={(e) => setVerdict(e.target.value as CmVerdictFilter)}
+          aria-label={t('cmLibrary.filter.verdict')}
+        >
+          <option value="">{t('cmLibrary.verdict.unjudged')}</option>
+          <option value="cm">{t('cmLibrary.verdict.cm')}</option>
+          <option value="notCm">{t('cmLibrary.verdict.notCm')}</option>
+          <option value="all">{t('cmLibrary.filter.all')}</option>
+        </select>
+        <select
+          value={order}
+          onChange={(e) => setOrder(e.target.value as CmLibraryOrder)}
+          aria-label={t('cmLibrary.order')}
+        >
+          <option value="frequent">{t('cmLibrary.order.frequent')}</option>
+          <option value="recent">{t('cmLibrary.order.recent')}</option>
+        </select>
+      </div>
+      {library.error && <p className="error">{library.error.message}</p>}
+      {library.isPending && <p className="muted">{t('common.loading')}</p>}
+      {library.data && list.length === 0 && <p className="muted">{t('cmLibrary.empty')}</p>}
+      {list.length > 0 && shown.length === 0 && (
+        <p className="muted">{t('cmLibrary.empty.filtered')}</p>
+      )}
+      <ul className="recorded-grid">
+        {shown.map((entry) => (
+          <li key={entry.id}>
+            <CmCard
+              entry={entry}
+              selected={entry.id === selectedId}
+              onSelect={() => setSelectedId(entry.id)}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
+const formatAiredAt = (ms: number) => `${formatDate(ms)} ${formatTime(ms)}`;
+
+const VerdictBadge = ({ verdict }: { verdict: CmVerdict }) =>
+  verdict === 'cm' ? (
+    <span className="badge">{t('cmLibrary.verdict.cm')}</span>
+  ) : verdict === 'notCm' ? (
+    <span className="badge badge-danger">{t('cmLibrary.verdict.notCm')}</span>
+  ) : null;
+
+/** 一覧の 1 件。サムネイル・長さ・判定・流れた番組と回数 */
+const CmCard = ({
+  entry,
+  selected,
+  onSelect,
+}: {
+  entry: CmLibraryEntry;
+  selected: boolean;
+  onSelect: () => void;
+}) => (
+  <button
+    type="button"
+    onClick={onSelect}
+    aria-pressed={selected}
+    className={cn(
+      'recorded-card block w-full cursor-pointer rounded-md border-0 bg-transparent p-0 text-left',
+      selected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
+    )}
+  >
+    <div className="thumbnail">
+      {entry.hasVideo && <img src={cmThumbnailUrl(entry.id)} alt="" loading="lazy" />}
+      <div className="thumbnail-badges">
+        <VerdictBadge verdict={entry.verdict} />
+      </div>
+      <span className="absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1.5 py-0.5 text-white text-xs tabular-nums">
+        {formatClockDuration(entry.duration)}
+      </span>
+    </div>
+    <p className="recorded-card-title">{entry.programs.join('・') || entry.origin.programName}</p>
+    <p className="list-meta">
+      {t('cmLibrary.airings', { airings: entry.airings, programs: entry.programs.length })}
+    </p>
+    <p className="list-meta">
+      {t('cmLibrary.lastAired', { time: formatAiredAt(entry.lastAiredAt) })}
+    </p>
+  </button>
+);
+
+/** 選んだ CM の映像と判定のボタン */
+const CmReview = ({ entry, onClose }: { entry: CmLibraryEntry; onClose: () => void }) => {
+  const judge = useJudgeCm();
+  const channelNames = useChannelNames();
+  const set = (verdict: CmVerdict) => judge.mutate({ id: entry.id, verdict });
+  return (
+    <div className="mb-6 grid gap-4 rounded-lg bg-muted p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {entry.hasVideo ? (
+        // biome-ignore lint/a11y/useMediaCaption: 放送の CM で、字幕のファイルはない
+        <video
+          key={entry.id}
+          src={cmVideoUrl(entry.id)}
+          controls
+          autoPlay
+          className="aspect-video w-full rounded-md bg-black"
+        />
+      ) : (
+        <p className="muted">{t('cmLibrary.noVideo')}</p>
+      )}
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="m-0 font-semibold">
+          {entry.programs.join('・') || entry.origin.programName}{' '}
+          <VerdictBadge verdict={entry.verdict} />
+        </p>
+        <p className="list-meta m-0">
+          {t('cmLibrary.airings', { airings: entry.airings, programs: entry.programs.length })}
+        </p>
+        <p className="list-meta m-0">
+          {t('cmLibrary.aired', {
+            first: formatAiredAt(entry.firstAiredAt),
+            last: formatAiredAt(entry.lastAiredAt),
+          })}
+        </p>
+        <p className="list-meta m-0">
+          {t('cmLibrary.origin', {
+            channel: channelNames.get(entry.origin.channelId) ?? entry.origin.channelId,
+            program: entry.origin.programName,
+          })}
+        </p>
+        {entry.hasVideo && entry.padding > 0 && (
+          <p className="list-meta m-0">
+            {t('cmLibrary.padding', { seconds: entry.padding.toFixed(0) })}
+          </p>
+        )}
+        <div className="list-actions mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={judge.isPending || entry.verdict === 'cm'}
+            onClick={() => set('cm')}
+          >
+            {t('cmLibrary.judge.cm')}
+          </button>
+          <button
+            type="button"
+            disabled={judge.isPending || entry.verdict === 'notCm'}
+            onClick={() => set('notCm')}
+          >
+            {t('cmLibrary.judge.notCm')}
+          </button>
+          {entry.verdict !== '' && (
+            <button type="button" disabled={judge.isPending} onClick={() => set('')}>
+              {t('cmLibrary.judge.clear')}
+            </button>
+          )}
+          <button type="button" onClick={onClose}>
+            {t('common.close')}
+          </button>
+        </div>
+        {judge.error && <p className="error m-0">{judge.error.message}</p>}
+      </div>
+    </div>
+  );
+};

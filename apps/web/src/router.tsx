@@ -6,6 +6,7 @@ import { AntennaPage } from './features/antenna/AntennaPage.tsx';
 import { AdminOnly } from './features/auth/AdminOnly.tsx';
 import { ClipPage } from './features/clips/ClipPage.tsx';
 import { ClipsPage } from './features/clips/ClipsPage.tsx';
+import { CmLibraryPage } from './features/clips/CmLibraryPage.tsx';
 import { FavoriteClipsPage } from './features/clips/FavoriteClipsPage.tsx';
 import { GuidePage } from './features/guide/GuidePage.tsx';
 import { HistoryPage } from './features/history/HistoryPage.tsx';
@@ -73,6 +74,7 @@ export const router = createBrowserRouter([
       // ゴミ箱は全員が使う（一般ユーザーは自分のクリップだけ。録画は server が管理者にだけ返す）
       { path: 'recorded/trash', element: <TrashPage /> },
       { path: 'recorded/clips', element: <ClipsPage /> },
+      { path: 'recorded/cm', element: <CmLibraryPage /> },
       { path: 'clips/:clipId', element: <ClipPage /> },
       { path: 'recorded/folders/:folderId', element: <RecordedFolderPage /> },
       { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },

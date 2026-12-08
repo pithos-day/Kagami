@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import type { CmLibraryEntry } from '../api/kagami/cmLibrary.ts';
+import { arrangeCmLibrary, countVerdicts } from './cmLibrary.ts';
+
+const entry = (
+  id: string,
+  programs: number,
+  airings: number,
+  lastAiredAt: number,
+  verdict: CmLibraryEntry['verdict'] = '',
+): CmLibraryEntry => ({
+  id,
+  duration: 15,
+  programs: Array.from({ length: programs }, (_, i) => `番組${i}`),
+  networks: [32694],
+  airings,
+  firstAiredAt: 0,
+  lastAiredAt,
+  verdict,
+  origin: { recordedId: 1, videoFileId: 1, channelId: 1, programName: '', start: 0, end: 15 },
+  padding: 1,
+  hasVideo: true,
+  createdAt: 0,
+});
+
+const entries = [
+  entry('a', 1, 1, 400),
+  entry('b', 3, 3, 100),
+  entry('c', 3, 5, 200),
+  entry('d', 2, 9, 300, 'cm'),
+  entry('e', 1, 2, 500, 'notCm'),
+];
+
+describe('arrangeCmLibrary', () => {
+  it('流れた番組の多い順、同じなら回数の多い順に並べる', () => {
+    expect(arrangeCmLibrary(entries, 'all', 'frequent').map((e) => e.id)).toEqual([
+      'c',
+      'b',
+      'd',
+      'e',
+      'a',
+    ]);
+  });
+
+  it('最後に流れた新しい順に並べる', () => {
+    expect(arrangeCmLibrary(entries, 'all', 'recent').map((e) => e.id)).toEqual([
+      'e',
+      'a',
+      'd',
+      'c',
+      'b',
+    ]);
+  });
+
+  it('判定で絞り込む', () => {
+    expect(arrangeCmLibrary(entries, '', 'frequent').map((e) => e.id)).toEqual(['c', 'b', 'a']);
+    expect(arrangeCmLibrary(entries, 'notCm', 'frequent').map((e) => e.id)).toEqual(['e']);
+  });
+});
+
+it('判定ごとの数', () => {
+  expect(countVerdicts(entries)).toEqual({ '': 3, cm: 1, notCm: 1 });
+});
