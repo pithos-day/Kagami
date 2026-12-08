@@ -73,6 +73,11 @@ func NewRecorded(src RecordedSource, run Runner, watermarks *WatermarkStore, gat
 // channelID は録画のチャンネル（局のウォーターマークの型を選ぶ。0 なら見ない）。
 // title は番組名（型のない局で、型を覚えるのに使う。同じ番組の録画を 1 本と数える）
 func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64, title string) (State, Signals, string) {
+	return r.get(ctx, videoFileID, channelID, title, 0)
+}
+
+// get は Get と同じ。threads は解析を始めるときの ffmpeg のスレッドの上限（Options.Threads）
+func (r *Recorded) get(ctx context.Context, videoFileID, channelID int64, title string, threads int) (State, Signals, string) {
 	r.mu.Lock()
 	e, ok := r.entries[videoFileID]
 	if ok && !(e.state == Failed && r.now().Sub(e.at) > recordedRetryAfter) {
@@ -95,17 +100,18 @@ func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64, title 
 	}
 	r.entries[videoFileID] = &recordedEntry{network: networkOf(channelID), state: Pending, at: r.now()}
 	r.pruneLocked()
-	go r.analyze(videoFileID, channelID, title)
+	go r.analyze(videoFileID, channelID, title, threads)
 	return Pending, Signals{}, ""
 }
 
 // ErrRecording は録画中で解析しないとき
 var ErrRecording = errors.New("録画中です")
 
-// Wait は videoFileID の手がかりを、解析が終わるまで待って返す（Get と同じく、まだなければ解析を始める）
-func (r *Recorded) Wait(ctx context.Context, videoFileID, channelID int64, title string) (Signals, error) {
+// Wait は videoFileID の手がかりを、解析が終わるまで待って返す（Get と同じく、まだなければ解析を始める）。
+// threads は解析を始めるときの ffmpeg のスレッドの上限（裏で集めるとき。0 なら ffmpeg に任せる）
+func (r *Recorded) Wait(ctx context.Context, videoFileID, channelID int64, title string, threads int) (Signals, error) {
 	for {
-		state, signals, msg := r.Get(ctx, videoFileID, channelID, title)
+		state, signals, msg := r.get(ctx, videoFileID, channelID, title, threads)
 		switch state {
 		case Ready:
 			return signals, nil
@@ -122,11 +128,11 @@ func (r *Recorded) Wait(ctx context.Context, videoFileID, channelID int64, title
 	}
 }
 
-func (r *Recorded) analyze(videoFileID, channelID int64, title string) {
+func (r *Recorded) analyze(videoFileID, channelID int64, title string, threads int) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordedTimeout)
 	defer cancel()
 	started := r.now()
-	opts := Options{KeyframesOnly: true, Logo: true, Watermark: r.watermarks.Template(channelID)}
+	opts := Options{KeyframesOnly: true, Logo: true, Watermark: r.watermarks.Template(channelID), Threads: threads}
 	if r.watermarks.Wants(channelID) {
 		opts.Samples = LearnFrames
 	}
@@ -144,7 +150,7 @@ func (r *Recorded) analyze(videoFileID, channelID int64, title string) {
 	defer r.mu.Unlock()
 	if learned {
 		r.forgetNetworkLocked(networkOf(channelID))
-		go r.analyze(videoFileID, channelID, title)
+		go r.analyze(videoFileID, channelID, title, threads)
 		r.entries[videoFileID] = &recordedEntry{network: networkOf(channelID), state: Pending, at: r.now()}
 		r.order = append(r.order, videoFileID)
 		return

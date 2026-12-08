@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
@@ -81,7 +82,7 @@ func makeRecording(parts ...part) recording {
 
 type fakeAnalyzer map[int64]recording
 
-func (f fakeAnalyzer) Wait(_ context.Context, videoFileID, _ int64, _ string) (cmsignal.Signals, error) {
+func (f fakeAnalyzer) Wait(_ context.Context, videoFileID, _ int64, _ string, _ int) (cmsignal.Signals, error) {
 	r, ok := f[videoFileID]
 	if !ok {
 		return cmsignal.Signals{}, cmsignal.ErrRecording
@@ -101,9 +102,10 @@ func (f fakeMedia) Audio(_ context.Context, id int64, from, seconds float64) ([]
 	return pcm[a:min(len(pcm), a+int(seconds*cmprint.SampleRate))], nil
 }
 
-func (f fakeMedia) Clip(_ context.Context, _ int64, _, _ float64, dir string) error {
+// Clip は、スレッドの上限を映像のファイルの中身にして残す（依頼の上限が届くかを確かめる）
+func (f fakeMedia) Clip(_ context.Context, _ int64, _, _ float64, dir string, threads int) error {
 	for _, name := range []string{VideoFile, ThumbnailFile} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(strconv.Itoa(threads)), 0o644); err != nil {
 			return err
 		}
 	}
@@ -125,7 +127,7 @@ func TestHarvest(t *testing.T) {
 	}
 	h := NewHarvester(lib, fakeAnalyzer(recs), fakeMedia(recs))
 	ctx := context.Background()
-	got, err := h.Harvest(ctx, Request{RecordedID: 1, VideoFileID: 10, ChannelID: 3269404144, ProgramName: "番組イチ【字】", StartAt: 1_000_000})
+	got, err := h.Harvest(ctx, Request{RecordedID: 1, VideoFileID: 10, ChannelID: 3269404144, ProgramName: "番組イチ【字】", StartAt: 1_000_000, Threads: 2})
 	if err != nil || got.Units != 3 || got.New != 3 {
 		t.Fatalf("録画 1: %+v %v", got, err)
 	}
@@ -170,6 +172,11 @@ func TestHarvest(t *testing.T) {
 	}
 	if b.Origin.RecordedID != 1 || math.Abs(b.Origin.Start-315) > 0.1 {
 		t.Errorf("切り出した録画: %+v", b.Origin)
+	}
+	// 依頼のスレッドの上限でエンコードした
+	path, _ := lib.File(b.ID, VideoFile)
+	if video, err := os.ReadFile(path); err != nil || string(video) != "2" {
+		t.Errorf("エンコードのスレッドの上限: %q %v", video, err)
 	}
 
 	if _, err := lib.Judge(b.ID, NotCM); err != nil {

@@ -1,5 +1,6 @@
 import { SettingsPage } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
+import { CmSettings } from './CmSettings.tsx';
 import { EncodingSettings } from './EncodingSettings.tsx';
 import { ExperimentalSettings } from './ExperimentalSettings.tsx';
 import { HistorySettings } from './HistorySettings.tsx';
@@ -26,6 +27,12 @@ export const EncodingPage = () => (
     description={t('appSettings.encoding.description')}
   >
     <EncodingSettings />
+  </SettingsPage>
+);
+
+export const CmSettingsPage = () => (
+  <SettingsPage title={t('appSettings.cm')} description={t('appSettings.cm.description')}>
+    <CmSettings />
   </SettingsPage>
 );
 

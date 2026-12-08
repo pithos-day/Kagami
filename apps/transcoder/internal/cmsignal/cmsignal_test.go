@@ -324,3 +324,15 @@ func TestAnalyzerConcatSegments(t *testing.T) {
 		t.Fatalf("無音 %v、9.5〜10.5 秒のはず", s.Silences)
 	}
 }
+
+// TestArgsThreads は、スレッドの上限を指定したときだけ ffmpeg のスレッドを絞ることを確かめる
+func TestArgsThreads(t *testing.T) {
+	input := []string{"-i", "in.mp4"}
+	if args := strings.Join(Args(input, Options{}), " "); strings.Contains(args, "threads") {
+		t.Errorf("上限なしでも絞った: %s", args)
+	}
+	args := strings.Join(Args(input, Options{Threads: 1}), " ")
+	if !strings.Contains(args, "-filter_threads 1 -threads 1 -i in.mp4") {
+		t.Errorf("上限 1: %s", args)
+	}
+}

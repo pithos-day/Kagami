@@ -29,3 +29,15 @@ export const countVerdicts = (entries: readonly CmLibraryEntry[]) => {
   for (const e of entries) counts[e.verdict]++;
   return counts;
 };
+
+/**
+ * 判定したあとに見る CM。判定する前の一覧（shown）で、id の次にあるもの。最後なら undefined（閉じる）。
+ * 一覧は判定すると並びが変わる（未判定で絞っていれば消える）ので、押したときの一覧で決める
+ */
+export const nextCmToReview = (
+  shown: readonly CmLibraryEntry[],
+  id: string,
+): CmLibraryEntry | undefined => {
+  const i = shown.findIndex((e) => e.id === id);
+  return i < 0 ? undefined : shown[i + 1];
+};

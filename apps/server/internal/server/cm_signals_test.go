@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-// TestCMSignals は、試験的な機能を有効にしたときだけ、録画のファイルの手がかりを transcoder から返すことを確かめる。
+// TestCMSignals は、録画のファイルの手がかりはいつも、ライブの手がかりは試験的な機能を有効にしたときだけ、
+// transcoder から返すことを確かめる。
 // NHK（CM が流れない）は解析させない
 func TestCMSignals(t *testing.T) {
 	backend := http.NewServeMux()
@@ -58,8 +59,8 @@ func TestCMSignals(t *testing.T) {
 		t.Fatalf("初期設定: %d %s", code, body)
 	}
 
-	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 404 {
-		t.Fatalf("試験的な機能がオフなら断る: %d", code)
+	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 200 {
+		t.Fatalf("録画は試験的な機能がオフでも返す: %d", code)
 	}
 	if code, _ := e.do(admin, "GET", "/api/kagami/live/3/cm-signals?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
 		t.Fatalf("試験的な機能がオフなら断る（ライブ）: %d", code)

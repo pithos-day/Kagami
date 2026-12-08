@@ -40,11 +40,13 @@ type Request struct {
 	ProgramName string `json:"programName"`
 	// StartAt は録画ファイルの始まりの放送時刻（Unix ミリ秒）
 	StartAt int64 `json:"startAt"`
+	// Threads は解析とエンコードに使う ffmpeg のスレッドの上限（CPU を使いすぎないように）。0 なら ffmpeg に任せる
+	Threads int `json:"threads"`
 }
 
 // Analyzer は録画の CM の手がかり（cmsignal.Recorded）
 type Analyzer interface {
-	Wait(ctx context.Context, videoFileID, channelID int64, title string) (cmsignal.Signals, error)
+	Wait(ctx context.Context, videoFileID, channelID int64, title string, threads int) (cmsignal.Signals, error)
 }
 
 // Media は録画ファイルを読む
@@ -53,8 +55,9 @@ type Media interface {
 	Duration(ctx context.Context, videoFileID int64) (float64, error)
 	// Audio は from 秒から seconds 秒の音（cmprint.SampleRate のモノラル）
 	Audio(ctx context.Context, videoFileID int64, from, seconds float64) ([]int16, error)
-	// Clip は from 秒から seconds 秒の映像（VideoFile）と縮小画像（ThumbnailFile）を dir に作る
-	Clip(ctx context.Context, videoFileID int64, from, seconds float64, dir string) error
+	// Clip は from 秒から seconds 秒の映像（VideoFile）と縮小画像（ThumbnailFile）を dir に作る。
+	// threads は ffmpeg のスレッドの上限（0 なら ffmpeg に任せる）
+	Clip(ctx context.Context, videoFileID int64, from, seconds float64, dir string, threads int) error
 }
 
 // Harvester は録画から CM を集める。1 本ずつ動く
@@ -120,7 +123,7 @@ func (h *Harvester) Harvest(ctx context.Context, req Request) (Harvested, error)
 }
 
 func (h *Harvester) harvest(ctx context.Context, req Request) (Harvested, error) {
-	signals, err := h.analyzer.Wait(ctx, req.VideoFileID, req.ChannelID, req.ProgramName)
+	signals, err := h.analyzer.Wait(ctx, req.VideoFileID, req.ChannelID, req.ProgramName, req.Threads)
 	if err != nil {
 		return Harvested{}, fmt.Errorf("CM の手がかりを解析できません: %w", err)
 	}
@@ -236,7 +239,7 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 	}
 	from := math.Max(0, u.From-videoPadding)
 	to := math.Min(duration, u.To+videoPadding)
-	if err := h.media.Clip(ctx, req.VideoFileID, from, to-from, dir); err != nil {
+	if err := h.media.Clip(ctx, req.VideoFileID, from, to-from, dir, req.Threads); err != nil {
 		if ctx.Err() != nil {
 			_ = os.RemoveAll(dir)
 			return false, ctx.Err()

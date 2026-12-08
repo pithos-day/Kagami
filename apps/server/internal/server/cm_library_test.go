@@ -71,23 +71,23 @@ func TestCMLibraryHarvest(t *testing.T) {
 	}
 	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: s, client: fake.Client()}
 
-	backoff := map[int64]time.Time{}
+	state := newCMHarvestState()
 	now := time.Now()
 	for range 3 {
-		if err := srv.stepCMLibrary(context.Background(), backoff, now); err != nil {
+		if err := srv.stepCMLibrary(context.Background(), state, now); err != nil {
 			t.Fatal(err)
 		}
 	}
 	want := []cmHarvestRequest{
-		{RecordedID: 4, VideoFileID: 41, ChannelID: 3269104120, ProgramName: "番組[字]", StartAt: 4000},
-		{RecordedID: 3, VideoFileID: 30, ChannelID: 1, ProgramName: "古い", StartAt: 3},
+		{RecordedID: 4, VideoFileID: 41, ChannelID: 3269104120, ProgramName: "番組[字]", StartAt: 4000, Threads: 1},
+		{RecordedID: 3, VideoFileID: 30, ChannelID: 1, ProgramName: "古い", StartAt: 3, Threads: 1},
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("渡した録画: %+v、%+v のはず", got, want)
 	}
 }
 
-// TestCMLibraryAdminOnly は、集めた CM を管理者だけが、試験的な機能を有効にしているときだけ使えることを確かめる
+// TestCMLibraryAdminOnly は、集めた CM と CM の設定を管理者だけが使えることを確かめる（試験的な機能がオフでも使える）
 func TestCMLibraryAdminOnly(t *testing.T) {
 	var verdict string
 	backend := http.NewServeMux()
@@ -124,19 +124,25 @@ func TestCMLibraryAdminOnly(t *testing.T) {
 	e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`)
 	member := e.login("家族", "password1")
 
-	if code, _ := e.do(admin, "GET", "/api/kagami/cm-library", ""); code != 404 {
-		t.Fatalf("試験的な機能がオフなら断る: %d", code)
-	}
-	if err := s.SetExperimental(true); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"/api/kagami/cm-library", "/api/kagami/cm-library/0123456789abcdef/video", "/api/kagami/cm-library/0123456789abcdef/thumbnail"} {
+	for _, path := range []string{"/api/kagami/cm-settings", "/api/kagami/cm-library", "/api/kagami/cm-library/0123456789abcdef/video", "/api/kagami/cm-library/0123456789abcdef/thumbnail"} {
 		if code, _ := e.do(member, "GET", path, ""); code != 403 {
 			t.Errorf("管理者でなければ断る %s: %d", path, code)
 		}
 	}
 	if code, _ := e.do(member, "PUT", "/api/kagami/cm-library/0123456789abcdef/verdict", `{"verdict":"cm"}`); code != 403 {
 		t.Errorf("管理者でなければ判定できない: %d", code)
+	}
+	if code, _ := e.do(member, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":true,"minPrograms":1,"harvestPerHour":6,"harvestThreads":1}`); code != 403 {
+		t.Errorf("管理者でなければ CM の設定を変えられない: %d", code)
+	}
+	if code, body := e.do(admin, "GET", "/api/kagami/cm-settings", ""); code != 200 || body != `{"useUnjudged":true,"minPrograms":1,"harvestPerHour":6,"harvestThreads":1}`+"\n" {
+		t.Errorf("CM の設定の既定: %d %s", code, body)
+	}
+	if code, _ := e.do(admin, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":true,"minPrograms":1,"harvestPerHour":6,"harvestThreads":99}`); code != 400 {
+		t.Errorf("範囲の外のスレッドの数を断る: %d", code)
+	}
+	if code, body := e.do(admin, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":false,"minPrograms":2,"harvestPerHour":0,"harvestThreads":2}`); code != 200 || !strings.Contains(body, `"harvestPerHour":0`) {
+		t.Errorf("CM の設定を変える: %d %s", code, body)
 	}
 	if code, body := e.do(admin, "GET", "/api/kagami/cm-library", ""); code != 200 || !strings.Contains(body, "0123456789abcdef") {
 		t.Errorf("一覧: %d %s", code, body)
@@ -187,13 +193,72 @@ func TestCMLibraryBackoff(t *testing.T) {
 	t.Cleanup(fake.Close)
 	u, _ := url.Parse(fake.URL)
 	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: newTestStore(t), client: fake.Client()}
-	backoff := map[int64]time.Time{}
+	state := newCMHarvestState()
 	now := time.Now()
 	for _, at := range []time.Time{now, now.Add(time.Minute), now.Add(2 * time.Minute), now.Add(cmLibraryBackoff + time.Minute)} {
-		_ = srv.stepCMLibrary(context.Background(), backoff, at)
+		_ = srv.stepCMLibrary(context.Background(), state, at)
 	}
 	// 2 → 1 → （どちらも待つ）→ 2
 	if want := []int64{2, 1, 2}; !slices.Equal(got, want) {
+		t.Errorf("渡した録画: %v、%v のはず", got, want)
+	}
+}
+
+// TestCMLibraryPerHour は、1 時間に集め始める本数を CM の設定の上限までにし、0 なら集めないことを確かめる
+func TestCMLibraryPerHour(t *testing.T) {
+	var got []int64
+	backend := http.NewServeMux()
+	backend.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"total":3,"records":[
+			{"id":3,"videoFiles":[{"id":30,"type":"encoded"}]},
+			{"id":2,"videoFiles":[{"id":20,"type":"encoded"}]},
+			{"id":1,"videoFiles":[{"id":10,"type":"encoded"}]}
+		]}`))
+	})
+	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	})
+	harvested := map[string]bool{}
+	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
+		records := map[string]any{}
+		for id := range harvested {
+			records[id] = map[string]int{}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"records": records})
+	})
+	backend.HandleFunc("POST /cm/library/harvest", func(w http.ResponseWriter, r *http.Request) {
+		var req cmHarvestRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		got = append(got, req.RecordedID)
+		harvested[strconv.FormatInt(req.RecordedID, 10)] = true
+		_, _ = w.Write([]byte(`{}`))
+	})
+	fake := httptest.NewServer(backend)
+	t.Cleanup(fake.Close)
+	u, _ := url.Parse(fake.URL)
+	s := newTestStore(t)
+	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: s, client: fake.Client()}
+	settings := store.DefaultCMSettings
+	settings.HarvestPerHour = 0
+	if err := s.SetCMSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	state := newCMHarvestState()
+	now := time.Now()
+	_ = srv.stepCMLibrary(context.Background(), state, now)
+	if len(got) != 0 {
+		t.Fatalf("0 なら集めない: %v", got)
+	}
+
+	settings.HarvestPerHour = 2
+	if err := s.SetCMSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	// 2 本集めたら、最初に集め始めてから 1 時間たつまで待つ
+	for _, at := range []time.Time{now, now.Add(time.Minute), now.Add(2 * time.Minute), now.Add(59 * time.Minute), now.Add(time.Hour)} {
+		_ = srv.stepCMLibrary(context.Background(), state, at)
+	}
+	if want := []int64{3, 2, 1}; !slices.Equal(got, want) {
 		t.Errorf("渡した録画: %v、%v のはず", got, want)
 	}
 }

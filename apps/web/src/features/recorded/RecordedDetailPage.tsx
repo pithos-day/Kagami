@@ -26,7 +26,6 @@ import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
-import { CmLogicSwitch } from '../player/CmLogicSwitch.tsx';
 import { useRecordedCm } from '../player/cmMarks.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp } from './archive.ts';
@@ -125,6 +124,12 @@ export const RecordedDetailPage = () => {
             )}
             {item.isEncoding && <span className="badge">{t('recorded.badge.encoding')}</span>}
             {item.isProtected && <span className="badge">{t('recorded.badge.protected')}</span>}
+            {/* CM の区間は再生バーに黄色で出す。ここには解析の状態と数を出す */}
+            {playingFile && cm && (
+              <span className="ml-2" title={t('cm.recorded.hint')}>
+                {t('cm.recorded.note', { note: cm.note })}
+              </span>
+            )}
             {archive?.state === 'encoding' && (
               <span className="badge">{t('recorded.badge.archiving')}</span>
             )}
@@ -237,18 +242,14 @@ export const RecordedDetailPage = () => {
         </div>
       </div>
 
-      {/* 右上は CM の見分け方の切り替え（試験的な機能を出しているときだけ） */}
-      {playingFile && (cm || savedComments.available) && (
+      {playingFile && savedComments.available && (
         <div className="min-w-0 max-lg:order-3 lg:self-start">
-          <CmLogicSwitch marks={cm} />
-          {savedComments.available && (
-            <CommentList
-              feed={{ comments: savedComments.comments, loading: false }}
-              programStart={item.startAt}
-              handle={playbackRef}
-              height={playerHeight || undefined}
-            />
-          )}
+          <CommentList
+            feed={{ comments: savedComments.comments, loading: false }}
+            programStart={item.startAt}
+            handle={playbackRef}
+            height={playerHeight || undefined}
+          />
         </div>
       )}
       <aside className="min-w-0 max-lg:order-5 lg:col-start-2 lg:self-start">

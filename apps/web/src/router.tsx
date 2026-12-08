@@ -21,6 +21,7 @@ import { ReservesPage } from './features/reserves/ReservesPage.tsx';
 import { RuleEditPage } from './features/rules/RuleEditPage.tsx';
 import { RulesPage } from './features/rules/RulesPage.tsx';
 import {
+  CmSettingsPage,
   EncodingPage,
   ExperimentalPage,
   HistorySettingsPage,
@@ -124,6 +125,14 @@ export const router = createBrowserRouter([
             element: (
               <AdminOnly>
                 <AntennaPage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'cm',
+            element: (
+              <AdminOnly>
+                <CmSettingsPage />
               </AdminOnly>
             ),
           },

@@ -35,7 +35,7 @@ const RECORDING_INTERVAL = 60 * 1000;
 /** ライブは見ている間にセグメントが増えるので、解析し終えてもこの間隔で聞き直す */
 const LIVE_INTERVAL = 30 * 1000;
 
-/** 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（試験的な機能を出していないとき） */
+/** 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（CM の流れないチャンネル） */
 export const useRecordedCmSignals = (
   recordedId: number,
   videoFileId: number | undefined,

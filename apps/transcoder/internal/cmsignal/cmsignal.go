@@ -66,12 +66,18 @@ type Options struct {
 	Samples int
 	// Corners なら 1 秒ごとの画面の上の隅を Signals.Corners に残す（局ロゴの度合いは出さない。ライブは前後の時間のコマで型を作る）
 	Corners bool
+	// Threads が 0 より大きければ、ffmpeg のスレッドをこの数までにする（裏で CM を集めるときに CPU を使いすぎないように）。
+	// 0 なら ffmpeg に任せる（録画を開いて待っている人がいるとき）
+	Threads int
 }
 
 // Args は input（-i まで）から手がかりを取り出す ffmpeg の引数。無音とシーンチェンジは標準エラーに書き（Parse で読む）、
 // opts.Logo なら画面の上の隅を標準出力に書く（LogoFrameArgs）
 func Args(input []string, opts Options) []string {
 	args := []string{"-hide_banner", "-nostdin", "-nostats", "-loglevel", "info", "-fflags", "+discardcorrupt"}
+	if opts.Threads > 0 {
+		args = append(args, "-filter_threads", strconv.Itoa(opts.Threads), "-threads", strconv.Itoa(opts.Threads))
+	}
 	if opts.KeyframesOnly {
 		args = append(args, "-skip_frame", "nokey")
 	}

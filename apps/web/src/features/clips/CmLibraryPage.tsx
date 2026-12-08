@@ -15,6 +15,7 @@ import {
   type CmLibraryOrder,
   type CmVerdictFilter,
   countVerdicts,
+  nextCmToReview,
 } from '../../lib/cmLibrary.ts';
 import { formatClockDuration } from '../../lib/format.ts';
 import { formatDate, formatTime } from '../../lib/time.ts';
@@ -23,7 +24,7 @@ import { RecordedTabs } from '../recorded/RecordedTabs.tsx';
 import { useCanSeeCmLibrary } from './cmLibraryAccess.ts';
 
 /**
- * 録画から集めた CM の一覧（試験的な機能、管理者だけ）。CM を選んで映像を見て、CM か CM でないかを判定する。
+ * 録画から集めた CM の一覧（管理者だけ）。CM を選んで映像を見て、CM か CM でないかを判定する。
  * はじめは判定していない CM を、流れた番組の多い順に出す（判定すると効き目の大きいもの）
  */
 export const CmLibraryPage = () => {
@@ -60,7 +61,14 @@ export const CmLibraryPage = () => {
         )}
       </div>
       <p className="muted mb-4">{t('cmLibrary.description')}</p>
-      {selected && <CmReview entry={selected} onClose={() => setSelectedId(undefined)} />}
+      {selected && (
+        <CmReview
+          entry={selected}
+          onClose={() => setSelectedId(undefined)}
+          // 判定したら次の CM に移り、続けて見られるようにする
+          onJudged={() => setSelectedId(nextCmToReview(shown, selected.id)?.id)}
+        />
+      )}
       <div className="mb-4 flex flex-wrap gap-2">
         <select
           value={verdict}
@@ -149,11 +157,30 @@ const CmCard = ({
   </button>
 );
 
-/** 選んだ CM の映像と判定のボタン */
-const CmReview = ({ entry, onClose }: { entry: CmLibraryEntry; onClose: () => void }) => {
+/** CM の映像を流し始める位置（秒）。映像は CM の 1 秒前から始まるので、CM に入ってから少しのところ */
+const REVIEW_START = 2.5;
+
+/** 選んだ CM の映像と判定のボタン。CM か CM じゃないかを決めたら onJudged（未判定に戻したときは移らない） */
+const CmReview = ({
+  entry,
+  onClose,
+  onJudged,
+}: {
+  entry: CmLibraryEntry;
+  onClose: () => void;
+  onJudged: () => void;
+}) => {
   const judge = useJudgeCm();
   const channelNames = useChannelNames();
-  const set = (verdict: CmVerdict) => judge.mutate({ id: entry.id, verdict });
+  const set = (verdict: CmVerdict) =>
+    judge.mutate(
+      { id: entry.id, verdict },
+      {
+        onSuccess: () => {
+          if (verdict !== '') onJudged();
+        },
+      },
+    );
   return (
     <div className="mb-6 grid gap-4 rounded-lg bg-muted p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {entry.hasVideo ? (
@@ -162,6 +189,7 @@ const CmReview = ({ entry, onClose }: { entry: CmLibraryEntry; onClose: () => vo
           <VideoFilePlayer
             key={entry.id}
             src={cmVideoUrl(entry.id)}
+            start={REVIEW_START}
             info={{ title: entry.programs.join('・') || entry.origin.programName }}
           />
         </div>

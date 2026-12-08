@@ -8,19 +8,14 @@ import (
 	"strconv"
 )
 
-// CM を見分けるための手がかり（試験的な機能）。transcoder が無音とシーンチェンジを取り出し、
-// 画面がそこから CM の区間を決める（判定の仕方をいくつも並べて見比べる）。
-// transcoder の /cm/ は /api/play/ の外にあり、ここで試験的な機能を有効にしているかを確かめてから転送する
+// CM を見分けるための手がかり。transcoder が無音・シーンチェンジ・局ロゴを取り出し、画面がそこから CM の区間を決める。
+// 録画は見分け方 E で決める。ライブは試験的な機能で、ここで有効にしているかを確かめてから transcoder の /cm/ に転送する
 
 // cmSignalsMaxBytes は transcoder の返事の上限（3 時間分の無音とシーンチェンジでも数百 KB）
 const cmSignalsMaxBytes = 8 << 20
 
-// recordedCMSignals は録画の videoFileId のファイルの手がかり。試験的な機能を有効にしていなければ 404
+// recordedCMSignals は録画の videoFileId のファイルの手がかり
 func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
-	if !srv.store.Experimental() {
-		writeError(w, http.StatusNotFound, "試験的な機能は有効になっていません")
-		return
-	}
 	id, ok := recordedID(w, r)
 	if !ok {
 		return

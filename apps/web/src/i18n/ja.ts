@@ -162,9 +162,8 @@ export const ja = {
   'cmLibrary.title': '集めた CM {count} 本',
   'cmLibrary.counts': '未判定 {unjudged}・CM {cm}・CM じゃない {notCm}',
   'cmLibrary.description':
-    '録画から集めた CM 1 本ずつの映像です（試験的な機能）。見て確かめて、CM か CM じゃないかを決めると、ライブで CM を見分けるのに使います。',
-  'cmLibrary.unavailable':
-    '集めた CM は、試験的な機能を有効にしているときに管理者だけが見られます。',
+    '録画から集めた CM 1 本ずつの映像です。見て確かめて、CM か CM じゃないかを決めると、次の CM に移ります。判定は、ライブで CM を見分けるのに使います。',
+  'cmLibrary.unavailable': '集めた CM は管理者だけが見られます。',
   'cmLibrary.empty':
     'まだ CM を集めていません。録画から 1 本ずつ集めます（エンコードした録画だけ）。',
   'cmLibrary.empty.filtered': '条件に合う CM はありません',
@@ -325,12 +324,30 @@ export const ja = {
   'appSettings.history.retention': '保持期間',
   'appSettings.history.retention.days': '{days} 日',
   'appSettings.history.retention.unlimited': '無制限',
+  'appSettings.cm': 'CM',
+  'appSettings.cm.description':
+    '録画から CM を集めるときの負荷の上限と、集めた CM の使い方です。録画の CM は見分け方 E で見つけます。',
+  'appSettings.cm.harvest': '録画から CM を集める',
+  'appSettings.cm.harvest.description':
+    'エンコードした録画を新しい順に 1 本ずつ解析し、CM を 1 本ずつ映像と指紋で残します。NHK の録画は集めません。',
+  'appSettings.cm.harvestPerHour': '1 時間に集める録画の数',
+  'appSettings.cm.harvestPerHour.hint': '0 にすると集めません。録画 1 本で数分かかります',
+  'appSettings.cm.harvestThreads': '使うスレッドの数',
+  'appSettings.cm.harvestThreads.hint': '1 でおよそ CPU 1 コア分。増やすと速く、重くなります',
+  'appSettings.cm.match': '指紋で CM を見つけるとき',
+  'appSettings.cm.match.description':
+    'ライブで CM を指紋から見つける機能（準備中）で使う CM の条件です。今はまだどこにも効きません。「CM じゃない」と判定した CM は使わず、「CM」と判定した CM はいつも使います。',
+  'appSettings.cm.useUnjudged': 'まだ判定していない CM も使う',
+  'appSettings.cm.useUnjudged.description': '下の数以上の番組で流れた CM を使います',
+  'appSettings.cm.minPrograms': '流れた番組の数',
+  'appSettings.cm.minPrograms.hint': '判定していない CM を使うのに要る、流れた番組の数',
+  'appSettings.cm.invalid': '{min}〜{max} の整数を入れてください',
   'appSettings.experimental': '試験的な機能',
   'appSettings.experimental.description':
     '開発中の機能を Kagami 全体で使えるようにします。各ユーザーは外観の設定で、表示するかを選べます。',
   'appSettings.experimental.enabled': '試験的な機能を有効にする',
   'appSettings.experimental.enabled.description':
-    '録画の解析など、サーバーの負荷が増える機能を含みます。動作が不安定なことがあります。',
+    'ライブの CM の解析など、サーバーの負荷が増える機能を含みます。動作が不安定なことがあります。',
   'appSettings.encoding': 'エンコード画質',
   'appSettings.encoding.description':
     'ライブと録画の再生（HLS）と、録画の保存用の mp4 を H.264 に変換する設定です。',
@@ -494,6 +511,8 @@ export const ja = {
   'cm.logic.logo': '局ロゴが 30 秒以上消えたところ',
   'cm.logic.combined': 'C のうち A と重なるところ（ニュースの VTR などを除く）',
   'cm.logic.combinedEdges': 'D に、録画の先頭の数秒に残る前の枠の CM を足す',
+  'cm.recorded.note': 'CM の検出: {note}',
+  'cm.recorded.hint': '見つけた CM の区間は、再生バーに黄色で出ます',
   'cm.note.pending': '解析中',
   'cm.note.failed': '解析できません',
   'cm.note.recording': '録画が終わってから解析します',

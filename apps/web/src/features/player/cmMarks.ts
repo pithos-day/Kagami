@@ -21,11 +21,14 @@ export const cmLogicSetting = createStoredStore<CmLogic>(
   (value) => value,
 );
 
+/** 録画の CM の見分け方。見比べた結果、E（combinedEdges）に決めた */
+const RECORDED_CM_LOGIC: CmLogic = 'combinedEdges';
+
 /**
- * いまの見分け方。試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは
+ * ライブの見分け方（試験的な機能）。試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは
  * undefined（CM の区間を出さず、解析も頼まない）
  */
-const useCmLogic = (noCm: boolean): CmLogic | undefined => {
+const useLiveCmLogic = (noCm: boolean): CmLogic | undefined => {
   const experimental = useExperimental();
   const logic = cmLogicSetting.use();
   return experimental && !noCm ? logic : undefined;
@@ -52,8 +55,8 @@ const recordedSignalsNote = (
 };
 
 /**
- * 録画の CM の区間。duration はファイルの長さ（秒）。lateStart は番組の途中から録れた録画。
- * 試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは undefined
+ * 録画の CM の区間（見分け方 E）。duration はファイルの長さ（秒）。lateStart は番組の途中から録れた録画。
+ * CM の流れないチャンネル（noCm）のときは undefined（解析も頼まない）
  */
 export const useRecordedCm = ({
   recordedId,
@@ -68,7 +71,7 @@ export const useRecordedCm = ({
   lateStart: boolean;
   noCm: boolean;
 }): CmMarks | undefined => {
-  const logic = useCmLogic(noCm);
+  const logic = noCm ? undefined : RECORDED_CM_LOGIC;
   const signals = useRecordedCmSignals(recordedId, videoFileId, logic !== undefined);
   const data = signals.data;
   return useMemo(() => {
@@ -92,7 +95,7 @@ export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
   noCm: boolean,
 ): CmMarks | undefined => {
-  const logic = useCmLogic(noCm);
+  const logic = useLiveCmLogic(noCm);
   const signals = useLiveCmSignals(live, TIMESHIFT_SPAN_MS, logic !== undefined);
   const data = signals.data;
   return useMemo(() => {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
@@ -60,15 +61,25 @@ func (f FFmpeg) Audio(ctx context.Context, videoFileID int64, from, seconds floa
 }
 
 // Clip は 360p の mp4（CPU でエンコードする。短いので GPU を使うほどではない）と、真ん中の縮小画像を作る
-func (f FFmpeg) Clip(ctx context.Context, videoFileID int64, from, seconds float64, dir string) error {
+func (f FFmpeg) Clip(ctx context.Context, videoFileID int64, from, seconds float64, dir string, threads int) error {
 	video := filepath.Join(dir, VideoFile)
-	if _, err := f.run(ctx, "-dual_mono_mode", "main", "-ss", sec(from), "-i", f.url(videoFileID), "-t", sec(seconds),
+	// 上限なしだと libx264 が 4 コアほど使う。デコード・フィルタ・エンコードのスレッドをそろえて絞る
+	var limit []string
+	if threads > 0 {
+		n := strconv.Itoa(threads)
+		limit = []string{"-filter_threads", n, "-threads", n}
+	}
+	args := append(slices.Clone(limit), "-dual_mono_mode", "main", "-ss", sec(from), "-i", f.url(videoFileID), "-t", sec(seconds),
 		"-map", "0:v:0", "-map", "0:a:0", "-vf", "scale=-2:360",
-		"-c:v", "libx264", "-preset", "veryfast", "-b:v", "600k", "-maxrate", "800k", "-bufsize", "1600k",
-		"-c:a", "aac", "-ac", "2", "-b:a", "96k", "-movflags", "+faststart", "-f", "mp4", "-y", video); err != nil {
+		"-c:v", "libx264", "-preset", "veryfast", "-b:v", "600k", "-maxrate", "800k", "-bufsize", "1600k")
+	if threads > 0 {
+		args = append(args, "-threads", strconv.Itoa(threads))
+	}
+	args = append(args, "-c:a", "aac", "-ac", "2", "-b:a", "96k", "-movflags", "+faststart", "-f", "mp4", "-y", video)
+	if _, err := f.run(ctx, args...); err != nil {
 		return err
 	}
-	_, err := f.run(ctx, "-ss", sec(seconds/2), "-i", video, "-frames:v", "1", "-vf", "scale=640:360,setsar=1",
-		"-q:v", "4", "-f", "image2", "-y", filepath.Join(dir, ThumbnailFile))
+	_, err := f.run(ctx, append(slices.Clone(limit), "-ss", sec(seconds/2), "-i", video, "-frames:v", "1", "-vf", "scale=640:360,setsar=1",
+		"-q:v", "4", "-f", "image2", "-y", filepath.Join(dir, ThumbnailFile))...)
 	return err
 }

@@ -9,14 +9,16 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
-// 録画から集めた CM（試験的な機能）。transcoder が録画を見分け方 E で解析し、CM 1 本ずつの音の指紋と 360p の映像を残す。
-// ここでは試験的な機能を有効にしている間、集めていない録画を 1 本ずつ transcoder に渡す。
+// 録画から集めた CM。transcoder が録画を見分け方 E で解析し、CM 1 本ずつの音の指紋と 360p の映像を残す。
+// ここでは集めていない録画を 1 本ずつ transcoder に渡す。CPU を使いすぎないよう、1 時間に渡す本数と
+// ffmpeg のスレッドの数に上限を付ける（CM の設定）。
 // 集めた CM の一覧・映像・判定は管理者だけが使える（transcoder の /cm/library/ へ転送する）
 
 const (
@@ -35,15 +37,31 @@ const (
 // cmLibraryIDPattern は集めた CM の ID（transcoder の cmlibrary と同じ形）
 var cmLibraryIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// KeepCMLibrary は、試験的な機能を有効にしている間、録画から CM を集める
+// KeepCMLibrary は録画から CM を集める（CM の設定の上限の中で）
 func KeepCMLibrary(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
-	backoff := map[int64]time.Time{}
+	state := newCMHarvestState()
 	runEvery(ctx, cfg.Logger, cmLibraryInterval, func(warn func(string, error)) {
-		if s.Experimental() {
-			warn("録画から CM を集められません", srv.stepCMLibrary(ctx, backoff, time.Now()))
-		}
+		warn("録画から CM を集められません", srv.stepCMLibrary(ctx, state, time.Now()))
 	})
+}
+
+// cmHarvestState は CM を集めた記録（再起動したら忘れる）
+type cmHarvestState struct {
+	// backoff は集められなかった録画と、次に集め直す時刻
+	backoff map[int64]time.Time
+	// started は直近 1 時間に集め始めた時刻（1 時間あたりの上限に使う）
+	started []time.Time
+}
+
+func newCMHarvestState() *cmHarvestState {
+	return &cmHarvestState{backoff: map[int64]time.Time{}}
+}
+
+// allow は now に 1 本集め始めてよいか。perHour は 1 時間あたりの上限（0 なら集めない）
+func (s *cmHarvestState) allow(now time.Time, perHour int) bool {
+	s.started = slices.DeleteFunc(s.started, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
+	return len(s.started) < perHour
 }
 
 // cmHarvestRequest は transcoder に渡す、録画 1 本から CM を集める依頼
@@ -53,11 +71,19 @@ type cmHarvestRequest struct {
 	ChannelID   int64  `json:"channelId"`
 	ProgramName string `json:"programName"`
 	StartAt     int64  `json:"startAt"`
+	// Threads は解析とエンコードに使う ffmpeg のスレッドの上限
+	Threads int `json:"threads"`
 }
 
 // stepCMLibrary は集めていない録画を 1 本探して、transcoder に渡す（新しい録画から）。
+// 1 時間に集め始めた本数が CM の設定の上限に届いていれば、何もしない。
 // 集められなかった録画は backoff に入れ、しばらくはほかの録画を先に集める（1 本で止まらないように）
-func (srv *Server) stepCMLibrary(ctx context.Context, backoff map[int64]time.Time, now time.Time) error {
+func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now time.Time) error {
+	settings := srv.store.CMSettings()
+	if !state.allow(now, settings.HarvestPerHour) {
+		return nil
+	}
+	backoff := state.backoff
 	var harvested struct {
 		Records map[string]json.RawMessage `json:"records"`
 	}
@@ -71,6 +97,8 @@ func (srv *Server) stepCMLibrary(ctx context.Context, backoff map[int64]time.Tim
 	if err != nil || next == nil {
 		return err
 	}
+	next.Threads = settings.HarvestThreads
+	state.started = append(state.started, now)
 	body, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -143,15 +171,22 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64
 	}
 }
 
-// requireCMLibrary は試験的な機能を有効にしていなければ 404 を返す
-func (srv *Server) requireCMLibrary(next http.HandlerFunc) http.Handler {
-	return srv.requireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !srv.store.Experimental() {
-			writeError(w, http.StatusNotFound, "試験的な機能は有効になっていません")
-			return
-		}
-		next(w, r)
-	}))
+// cmSettings は CM の設定（管理者だけ）
+func (srv *Server) cmSettings(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, srv.store.CMSettings())
+}
+
+// updateCMSettings は CM の設定を変える（範囲は store が確かめる）
+func (srv *Server) updateCMSettings(w http.ResponseWriter, r *http.Request) {
+	var body store.CMSettings
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := srv.store.SetCMSettings(body); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	srv.cmSettings(w, r)
 }
 
 // cmLibraryEntries は集めた CM の一覧（管理者だけ）

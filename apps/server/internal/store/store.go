@@ -101,6 +101,8 @@ type data struct {
 	HistoryRetentionDays *int `json:"historyRetentionDays,omitempty"`
 	// H.264 の変換設定。未設定なら DefaultEncoding
 	Encoding *Encoding `json:"encoding,omitempty"`
+	// CM の検出の設定。未設定なら DefaultCMSettings
+	CMSettings *CMSettings `json:"cmSettings,omitempty"`
 	// 試験的な機能をアプリ全体で有効にするか（管理者が決める。既定はオフ）
 	Experimental bool `json:"experimental,omitempty"`
 	// ユーザーの ID → 表示の設定（項目 → 値）

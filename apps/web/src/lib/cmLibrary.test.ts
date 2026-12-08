@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CmLibraryEntry } from '../api/kagami/cmLibrary.ts';
-import { arrangeCmLibrary, countVerdicts } from './cmLibrary.ts';
+import { arrangeCmLibrary, countVerdicts, nextCmToReview } from './cmLibrary.ts';
 
 const entry = (
   id: string,
@@ -60,4 +60,18 @@ describe('arrangeCmLibrary', () => {
 
 it('判定ごとの数', () => {
   expect(countVerdicts(entries)).toEqual({ '': 3, cm: 1, notCm: 1 });
+});
+
+describe('nextCmToReview', () => {
+  const shown = [entry('a', 3, 3, 1), entry('b', 2, 2, 1), entry('c', 1, 1, 1)];
+
+  it('判定した CM の次を見る', () => {
+    expect(nextCmToReview(shown, 'a')?.id).toBe('b');
+    expect(nextCmToReview(shown, 'b')?.id).toBe('c');
+  });
+
+  it('最後と、一覧にない CM なら閉じる', () => {
+    expect(nextCmToReview(shown, 'c')).toBeUndefined();
+    expect(nextCmToReview(shown, 'x')).toBeUndefined();
+  });
 });
