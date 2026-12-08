@@ -267,14 +267,15 @@ export const useSetRuleEnabled = () => {
 };
 
 /**
- * ルールを並べ替える。ids[0] の中身を ids の最後へ移し、間のルールを 1 つずつずらす（lib/ruleOrder.ts の ruleMove）。
- * EPGStation はルール ID の小さいルールを優先するので、ID はそのままに中身を移す。作成者とフォルダの指定も一緒に移る
+ * ルールを ids の順に並べ替える（ids は一覧のルールを並べたい順にしたもの）。
+ * EPGStation はルール ID の小さいルールを優先するので、server は ID はそのままに中身を移す。
+ * 作成者とフォルダの指定も一緒に移る
  */
-export const useMoveRules = () => {
+export const useSaveRuleOrder = () => {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateRules();
   return useMutation({
-    mutationFn: (ids: number[]) => request<void>('/api/kagami/rules/move', json('POST', { ids })),
+    mutationFn: (ids: number[]) => request<void>('/api/kagami/rules/order', json('PUT', { ids })),
     onSettled: () =>
       Promise.all([
         invalidate(),

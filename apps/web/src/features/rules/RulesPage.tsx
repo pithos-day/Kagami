@@ -1,17 +1,24 @@
 import { cn } from 'cn';
 import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
-import { type PointerEvent, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useBlocker } from 'react-router';
 import {
   useChannelNames,
   useDeleteRule,
-  useMoveRules,
   useRecording,
   useRules,
+  useSaveRuleOrder,
   useSetRuleEnabled,
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
-import { moveItem, RECORDING_RULE_REASON, type RuleMove, ruleMove } from '../../lib/ruleOrder.ts';
+import {
+  mergeRuleOrder,
+  moveItem,
+  RECORDING_RULE_REASON,
+  type RuleMove,
+  ruleMove,
+  ruleOrderSaveBlock,
+} from '../../lib/ruleOrder.ts';
 import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
 import { ruleConditionLabels } from './ruleForm.ts';
 import { useRowDrag } from './useRowDrag.ts';
@@ -20,7 +27,7 @@ export const RulesPage = () => {
   const rules = useRules();
   const setEnabled = useSetRuleEnabled();
   const deleteRule = useDeleteRule();
-  const moveRules = useMoveRules();
+  const saveOrder = useSaveRuleOrder();
   const recording = useRecording();
   const recordingRuleIds = useMemo(
     () =>
@@ -32,32 +39,58 @@ export const RulesPage = () => {
   const [deleting, setDeleting] = useState<{ id: number; label: string }>();
   const channelNames = useChannelNames();
   const listRef = useRef<HTMLUListElement>(null);
-  // 並べ替えを送ってから一覧を取り直すまでは、動かしたあとの並びで出す
-  const [moving, setMoving] = useState<{ from: number; to: number }>();
-  // ドロップしたが動かせなかった理由
+  // 並べ替えの下書き（ルール ID を並べたい順に）。保存するまで server には送らない
+  const [draftIds, setDraftIds] = useState<number[]>();
+  // 動かせなかった理由
   const [moveNotice, setMoveNotice] = useState<string>();
 
+  const ruleIds = useMemo(() => rules.data?.rules.map((rule) => rule.id) ?? [], [rules.data]);
+  // 一覧を取り直してルールが増えたり消えたりしても、下書きの並びは残す
+  const draft = mergeRuleOrder(ruleIds, draftIds);
+  const order = draft ?? ruleIds;
+
   const move = (from: number, to: number) => {
-    const ids = rules.data?.rules.map((rule) => rule.id) ?? [];
-    const m = ruleMove(ids, from, to, recordingRuleIds);
+    const m = ruleMove(order, from, to, recordingRuleIds);
     if (m.kind === 'blocked') {
       setMoveNotice(m.reason);
       return;
     }
     setMoveNotice(undefined);
-    setMoving({ from, to });
-    moveRules.mutate(m.ids, { onSettled: () => setMoving(undefined) });
+    setDraftIds(moveItem(order, from, to));
   };
   const { drag, start } = useRowDrag(move);
+
+  const discard = () => {
+    setDraftIds(undefined);
+    setMoveNotice(undefined);
+    saveOrder.reset();
+  };
+  const save = () => {
+    if (draft) saveOrder.mutate(draft, { onSuccess: () => setDraftIds(undefined) });
+  };
+  const saveBlock = draft && ruleOrderSaveBlock(ruleIds, draft, recordingRuleIds);
+
+  // 保存していない並べ替えがあるときは、ページを離れる前に確かめる
+  const unsaved = draft !== undefined;
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      unsaved && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
 
   if (rules.error) return <p className="page error">{rules.error.message}</p>;
   if (rules.isPending) return <p className="page muted">読み込み中…</p>;
 
-  const error = setEnabled.error ?? deleteRule.error ?? moveRules.error;
-  const order = drag ? { from: drag.from, to: drag.at } : moving;
-  const shown = order ? moveItem(rules.data.rules, order.from, order.to) : rules.data.rules;
-  const ruleIds = shown.map((rule) => rule.id);
-  const sortable = ruleIds.length > 1 && !moveRules.isPending;
+  const error = setEnabled.error ?? deleteRule.error ?? saveOrder.error;
+  const byId = new Map(rules.data.rules.map((rule) => [rule.id, rule]));
+  const shownIds = drag ? moveItem(order, drag.from, drag.at) : order;
+  const shown = shownIds.flatMap((id) => byId.get(id) ?? []);
+  const sortable = shown.length > 1 && !saveOrder.isPending;
 
   return (
     <section className="page">
@@ -71,10 +104,45 @@ export const RulesPage = () => {
       {rules.data.rules.length > 1 && (
         <p className="muted">
           チューナーが足りないときは、番号の小さい（上の）ルールの予約ほど優先して録画します。
-          左端を掴んでドラッグするか、矢印で並べ替えられます。
+          左端を掴んでドラッグするか、矢印で並べ替えて、「保存」で反映します。
           {rules.data.rules.some((rule) => recordingRuleIds?.has(rule.id)) &&
             ' 「録画中」のルールは、録画が終わるまで動かせません。'}
         </p>
+      )}
+      {blocker.state === 'blocked' && (
+        <ConfirmDialog
+          title="並べ替えを保存していません"
+          confirmLabel="破棄して移動"
+          danger
+          onConfirm={() => blocker.proceed()}
+          onCancel={() => blocker.reset()}
+        >
+          <p className="program-dialog-meta">
+            このページを離れると、保存していない並べ替えは破棄されます。
+          </p>
+        </ConfirmDialog>
+      )}
+      {shown.length > 1 && (
+        <div className="rule-order-bar" data-unsaved={unsaved || undefined}>
+          <p className="min-w-0 flex-1 text-sm">
+            {saveOrder.isPending
+              ? '保存しています…'
+              : unsaved
+                ? (saveBlock ?? '並べ替えを保存していません。')
+                : '並べ替えると、ここから保存できます。'}
+          </p>
+          <button type="button" disabled={!unsaved || saveOrder.isPending} onClick={discard}>
+            破棄
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={!unsaved || saveBlock !== undefined || saveOrder.isPending}
+            onClick={save}
+          >
+            保存
+          </button>
+        </div>
       )}
       {moveNotice && <p className="error">{moveNotice}</p>}
       {error && <p className="error">{error.message}</p>}
@@ -110,7 +178,7 @@ export const RulesPage = () => {
                 data-disabled={!rule.reserveOption.enable || undefined}
               >
                 <div className="flex min-w-0 flex-1 basis-64 items-center gap-2">
-                  {ruleIds.length > 1 && (
+                  {shown.length > 1 && (
                     <DragHandle
                       reason={recordingRuleIds?.has(rule.id) ? RECORDING_RULE_REASON : undefined}
                       disabled={!sortable}
@@ -118,23 +186,27 @@ export const RulesPage = () => {
                     />
                   )}
                   <span
-                    className="min-w-[1.5em] shrink-0 text-center font-semibold tabular-nums"
-                    title="優先順位"
+                    className={cn(
+                      'min-w-[1.5em] shrink-0 text-center font-semibold tabular-nums',
+                      // 保存していない並べ替えで位置が変わったルール
+                      ruleIds[index] !== rule.id && 'text-primary underline',
+                    )}
+                    title={ruleIds[index] !== rule.id ? '優先順位（保存していません）' : '優先順位'}
                     data-drag-position
                   >
                     {index + 1}
                   </span>
-                  {ruleIds.length > 1 && (
+                  {shown.length > 1 && (
                     <div className="flex shrink-0 flex-col gap-1">
                       <MoveButton
                         direction="up"
-                        move={ruleMove(ruleIds, index, index - 1, recordingRuleIds)}
+                        move={ruleMove(order, index, index - 1, recordingRuleIds)}
                         disabled={!sortable}
                         onMove={() => move(index, index - 1)}
                       />
                       <MoveButton
                         direction="down"
-                        move={ruleMove(ruleIds, index, index + 1, recordingRuleIds)}
+                        move={ruleMove(order, index, index + 1, recordingRuleIds)}
                         disabled={!sortable}
                         onMove={() => move(index, index + 1)}
                       />

@@ -186,7 +186,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/rule-folders", srv.requireAdmin(http.HandlerFunc(srv.ruleFolders)))
 	mux.Handle("PUT /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.putRuleFolder)))
 	mux.Handle("DELETE /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.deleteRuleFolder)))
-	mux.Handle("POST /api/kagami/rules/move", srv.requireAdmin(http.HandlerFunc(srv.moveRules)))
+	mux.Handle("PUT /api/kagami/rules/order", srv.requireAdmin(http.HandlerFunc(srv.putRuleOrder)))
 
 	mux.Handle("GET /api/kagami/clips", srv.requireUser(http.HandlerFunc(srv.listClips)))
 	mux.Handle("POST /api/kagami/clips", srv.requireUser(http.HandlerFunc(srv.createClip)))

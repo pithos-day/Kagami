@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,7 +88,7 @@ func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
 // 書き換えないよう、1 度だけ書く
 var fastReskip sync.Once
 
-func TestMoveRules(t *testing.T) {
+func TestPutRuleOrder(t *testing.T) {
 	fastReskip.Do(func() { swapRetryInterval = 10 * time.Millisecond })
 	fake := &fakeRuleEPG{
 		rules:    map[int64]string{1: "A", 2: "B", 3: "C", 4: "D"},
@@ -114,19 +115,19 @@ func TestMoveRules(t *testing.T) {
 	f, _ := s.CreateFolder("ドラマ")
 	_ = s.SetRecordedFolder(8, f.ID)
 
-	if code, _ := e.do(member, "POST", "/api/kagami/rules/move", `{"ids":[1,2]}`); code != http.StatusForbidden {
+	if code, _ := e.do(member, "PUT", "/api/kagami/rules/order", `{"ids":[2,1]}`); code != http.StatusForbidden {
 		t.Fatalf("一般ユーザーは並べ替えられない: %d", code)
 	}
-	for _, body := range []string{`{"ids":[1,1]}`, `{"ids":[1]}`, `{"ids":[1,0]}`} {
-		if code, _ := e.do(admin, "POST", "/api/kagami/rules/move", body); code != http.StatusBadRequest {
+	for _, body := range []string{`{"ids":[1,1]}`, `{"ids":[1,0]}`} {
+		if code, _ := e.do(admin, "PUT", "/api/kagami/rules/order", body); code != http.StatusBadRequest {
 			t.Fatalf("正しくない指定 %s: %d", body, code)
 		}
 	}
-	if code, _ := e.do(admin, "POST", "/api/kagami/rules/move", `{"ids":[2,3]}`); code != http.StatusConflict {
+	if code, _ := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[3,2]}`); code != http.StatusConflict {
 		t.Fatalf("録画中のルールは並べ替えられない: %d", code)
 	}
-	if code, _ := e.do(admin, "POST", "/api/kagami/rules/move", `{"ids":[1,5]}`); code != http.StatusNotFound {
-		t.Fatalf("ないルール: %d", code)
+	if code, _ := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[5,1]}`); code != http.StatusConflict {
+		t.Fatalf("ほかで消されたルール: %d", code)
 	}
 	fake.mu.Lock()
 	if fake.rules[1] != "A" {
@@ -134,7 +135,7 @@ func TestMoveRules(t *testing.T) {
 	}
 	fake.mu.Unlock()
 
-	if code, body := e.do(admin, "POST", "/api/kagami/rules/move", `{"ids":[1,2]}`); code != http.StatusNoContent {
+	if code, body := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[2,1]}`); code != http.StatusNoContent {
 		t.Fatalf("並べ替える: %d %s", code, body)
 	}
 	fake.mu.Lock()
@@ -160,7 +161,7 @@ func TestMoveRules(t *testing.T) {
 	}
 
 	// 予約が作り直される前に続けて動かしても、除外を持ち越す
-	if code, body := e.do(admin, "POST", "/api/kagami/rules/move", `{"ids":[2,4]}`); code != http.StatusNoContent {
+	if code, body := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[4,2]}`); code != http.StatusNoContent {
 		t.Fatalf("続けて並べ替える: %d %s", code, body)
 	}
 
@@ -181,8 +182,8 @@ func TestMoveRules(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	// 3 つ以上なら回す。いちばん下（ID 4 の A）をいちばん上（ID 1）へ動かすと、間のルールは 1 つずつ下がる
-	if code, body := e.do(admin, "POST", "/api/kagami/rules/move", `{"ids":[4,2,1]}`); code != http.StatusNoContent {
+	// いちばん下（ID 4 の A）をいちばん上（ID 1）へ動かすと、間のルールは 1 つずつ下がる
+	if code, body := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[4,1,2]}`); code != http.StatusNoContent {
 		t.Fatalf("離れた位置へ動かす: %d %s", code, body)
 	}
 	fake.mu.Lock()
@@ -205,5 +206,26 @@ func TestMoveRules(t *testing.T) {
 			t.Fatal("回したときも除外を持ち越す")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+
+	// 録画中のルールも、位置が変わらなければ一緒に送ってよい
+	if code, body := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[2,1,3,4]}`); code != http.StatusNoContent {
+		t.Fatalf("録画中のルールの位置を変えない並べ替え: %d %s", code, body)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.rules[1] != "B" || fake.rules[2] != "A" || fake.rules[3] != "C" || fake.rules[4] != "D" {
+		t.Fatalf("位置の変わるルールだけ書き換える: %v", fake.rules)
+	}
+}
+
+func TestOrderMoves(t *testing.T) {
+	got := orderMoves([]int64{7, 3, 5, 9})
+	want := []ruleMoveTo{{From: 7, To: 3}, {From: 3, To: 5}, {From: 5, To: 7}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("位置の変わるものだけ、小さい ID から順に入れる: %v", got)
+	}
+	if got := orderMoves([]int64{3, 5, 9}); len(got) != 0 {
+		t.Fatalf("並びが同じなら何もしない: %v", got)
 	}
 }

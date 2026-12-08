@@ -922,6 +922,27 @@
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
   }
 
+  /* ルールの並べ替えの保存と破棄。一覧をスクロールしても上に残す */
+  .rule-order-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted-foreground);
+  }
+
+  .rule-order-bar[data-unsaved] {
+    border-color: var(--primary);
+    color: var(--foreground);
+  }
+
   /* 掴む部分。タッチではここだけスクロールにせず、ドラッグにする */
   .drag-handle {
     cursor: grab;

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -22,29 +23,50 @@ var (
 	swapRetryLimit    = 60 * time.Second
 )
 
-// maxRuleMove は 1 回で動かせるルールの数（EPGStation のルールを 1 つずつ書き換えるので、限りを付ける）
-const maxRuleMove = 200
+// maxRuleOrder は 1 回で並べ替えられるルールの数（EPGStation のルールを 1 つずつ書き換えるので、限りを付ける）
+const maxRuleOrder = 1000
 
-// moveRules はルールを一覧の別の位置へ動かす。ids は動かすルールから行き先のルールまで、一覧の順に並べたもので、
-// ids[0] の中身を ids の最後へ移し、間のルールの中身を 1 つずつ ids[0] の側へずらす（隣どうしなら入れ替え）。
-// 録画中のルールは中身を変えると録画が止まるので断る。
+// ruleMoveTo は中身を移すルール。From の中身を To へ入れる
+type ruleMoveTo struct{ From, To int64 }
+
+// orderMoves は ids（並べたい順のルール ID）にするための移し方。一覧は ID の順なので、
+// ids を小さい順に並べた ID が上からの位置になり、k 番目の位置（ID）には ids[k] の中身を入れる。
+// 位置の変わらないルールは含めない
+func orderMoves(ids []int64) []ruleMoveTo {
+	slots := slices.Sorted(slices.Values(ids))
+	var moves []ruleMoveTo
+	for k, id := range ids {
+		if id != slots[k] {
+			moves = append(moves, ruleMoveTo{From: id, To: slots[k]})
+		}
+	}
+	return moves
+}
+
+// putRuleOrder はルールを ids の順に並べ替える（ids は一覧に出しているルールを、並べたい順にしたもの）。
+// 中身の変わるルールだけを書き換える。
+// 録画中のルールは中身を変えると録画が止まるので、その位置が変わる並びは断る。
 // ルールの予約で除外していた番組は、中身が移った先の ID の予約でも除外し直す
-func (srv *Server) moveRules(w http.ResponseWriter, r *http.Request) {
+func (srv *Server) putRuleOrder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []int64 `json:"ids"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	ids := body.IDs
 	seen := map[int64]bool{}
-	valid := len(ids) >= 2 && len(ids) <= maxRuleMove
-	for _, id := range ids {
+	valid := len(body.IDs) <= maxRuleOrder
+	for _, id := range body.IDs {
 		valid = valid && id > 0 && !seen[id]
 		seen[id] = true
 	}
 	if !valid {
-		writeError(w, http.StatusBadRequest, "動かすルールと行き先のルールを指定してください")
+		writeError(w, http.StatusBadRequest, "並べたい順のルールを指定してください")
+		return
+	}
+	moves := orderMoves(body.IDs)
+	if len(moves) == 0 {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	srv.ruleSwapMu.Lock()
@@ -56,25 +78,25 @@ func (srv *Server) moveRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	for _, id := range ids {
-		if recording[id] {
-			writeError(w, http.StatusConflict, "録画中のルールは、録画が終わるまで並べ替えられません（ほかのルールの間を通して動かすこともできません）")
+	for _, m := range moves {
+		if recording[m.From] {
+			writeError(w, http.StatusConflict, "録画中のルールは、録画が終わるまで位置を変えられません")
 			return
 		}
 	}
 
-	rules := make([]map[string]json.RawMessage, len(ids))
-	for i, id := range ids {
-		if rules[i], err = srv.ruleOption(ctx, id); err != nil {
+	rules := map[int64]map[string]json.RawMessage{}
+	for _, m := range moves {
+		if rules[m.From], err = srv.ruleOption(ctx, m.From); err != nil {
 			break
 		}
 	}
 	if err == nil {
-		err = srv.rotateRuleOptions(ctx, ids, rules)
+		err = srv.moveRuleOptions(ctx, moves, rules)
 	}
 	if err != nil {
 		if isNotFound(err) {
-			writeError(w, http.StatusNotFound, "ルールが見つかりません")
+			writeError(w, http.StatusConflict, "ほかで消されたルールがあります。一覧を読み込み直してから並べ替えてください")
 			return
 		}
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -83,21 +105,15 @@ func (srv *Server) moveRules(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// rotatedTo は ids[i] の中身を移す先。ids[0] は最後へ、ほかは 1 つ前へ
-func rotatedTo(ids []int64, i int) int64 {
-	if i == 0 {
-		return ids[len(ids)-1]
-	}
-	return ids[i-1]
-}
-
-// rotateRuleOptions は中身を移し、Kagami に覚えているルールごとの指定も一緒に移して、除外を付け直し始める。
-// 途中で書き換えられなくなったら、書き換えたルールを元に戻す
-func (srv *Server) rotateRuleOptions(ctx context.Context, ids []int64, rules []map[string]json.RawMessage) error {
-	skipped := make([]map[int64]bool, len(ids))
-	for i, id := range ids {
+// moveRuleOptions は中身を移し、Kagami に覚えているルールごとの指定も一緒に移して、除外を付け直し始める。
+// rules は From ごとの中身。途中で書き換えられなくなったら、書き換えたルールを元に戻す
+func (srv *Server) moveRuleOptions(ctx context.Context, moves []ruleMoveTo, rules map[int64]map[string]json.RawMessage) error {
+	ids := make([]int64, len(moves))
+	skipped := make([]map[int64]bool, len(moves))
+	for i, m := range moves {
+		ids[i] = m.From
 		var err error
-		if skipped[i], err = srv.skippedPrograms(ctx, id); err != nil {
+		if skipped[i], err = srv.skippedPrograms(ctx, m.From); err != nil {
 			return err
 		}
 	}
@@ -106,29 +122,28 @@ func (srv *Server) rotateRuleOptions(ctx context.Context, ids []int64, rules []m
 		return err
 	}
 
-	// ids[i] には ids[i+1] の中身（最後には ids[0] の中身）を入れる
-	for i, id := range ids {
-		next := rules[(i+1)%len(ids)]
-		if err := srv.putRule(ctx, id, next); err != nil {
-			for j := range i {
-				if restoreErr := srv.putRule(context.WithoutCancel(ctx), ids[j], rules[j]); restoreErr != nil {
-					return fmt.Errorf("%w（ルール %d を元に戻せません: %v）", err, ids[j], restoreErr)
+	for i, m := range moves {
+		if err := srv.putRule(ctx, m.To, rules[m.From]); err != nil {
+			// 書き換えた位置（To）に、もとの中身（To の ID のルール）を戻す
+			for _, done := range moves[:i] {
+				if restoreErr := srv.putRule(context.WithoutCancel(ctx), done.To, rules[done.To]); restoreErr != nil {
+					return fmt.Errorf("%w（ルール %d を元に戻せません: %v）", err, done.To, restoreErr)
 				}
 			}
 			return err
 		}
 	}
-	moves := make(map[int64]int64, len(ids))
-	for i, id := range ids {
-		moves[id] = rotatedTo(ids, i)
+	to := make(map[int64]int64, len(moves))
+	for _, m := range moves {
+		to[m.From] = m.To
 	}
-	if err := srv.store.MoveRules(moves, past); err != nil {
+	if err := srv.store.MoveRules(to, past); err != nil {
 		srv.cfg.Logger.Warn("ルールの作成者とフォルダの指定を移せません", "ids", ids, "err", err)
 	}
 
 	// EPGStation はルールを変えたあと、少し遅れて予約を作り直す
-	for i := range ids {
-		srv.startReskip(context.WithoutCancel(ctx), rotatedTo(ids, i), skipped[i])
+	for i, m := range moves {
+		srv.startReskip(context.WithoutCancel(ctx), m.To, skipped[i])
 	}
 	return nil
 }
