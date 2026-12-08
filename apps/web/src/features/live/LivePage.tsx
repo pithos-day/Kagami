@@ -129,11 +129,9 @@ export const LivePage = () => {
     clipQuality !== undefined &&
     !activeChase;
   // CM の区間（試験的な機能）。いま見ている画質・音声の巻き戻し用のセグメントを解析する
-  const cm = useLiveCm({
-    live:
-      channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
-    comments: feed?.comments,
-  });
+  const cm = useLiveCm(
+    channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
+  );
   const clipProgramName = (at: number) =>
     programAt([...(recent.data ?? []), ...(program ? [program] : [])], at)?.name ??
     program?.name ??

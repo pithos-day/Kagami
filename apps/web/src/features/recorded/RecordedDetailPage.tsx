@@ -31,7 +31,6 @@ import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
-import { recordingStartAt } from './recordingStart.ts';
 import type { TrashedState } from './TrashedNotice.tsx';
 
 export const RecordedDetailPage = () => {
@@ -70,10 +69,6 @@ export const RecordedDetailPage = () => {
     recordedId,
     videoFileId: playingFile?.id,
     duration: playingDuration,
-    fileStart:
-      recorded.data &&
-      recordingStartAt(recorded.data.startAt, recorded.data.endAt, playingDuration),
-    comments: savedComments.available ? savedComments.comments : undefined,
   });
 
   if (recorded.error) return <p className="page error">{recorded.error.message}</p>;

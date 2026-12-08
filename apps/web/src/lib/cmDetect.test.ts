@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type CmComment,
   chainBoundaries,
   cmBoundaries,
-  commentDips,
   detectCm,
+  extendSpans,
   mergeSpans,
+  type Span,
 } from './cmDetect.ts';
 
-/** t 秒を真ん中にした 1 秒の無音 */
-const silence = (t: number) => [t - 0.5, t + 0.5] as const;
+/** t 秒を真ん中にした d 秒の無音 */
+const silence = (t: number, d = 1) => [t - d / 2, t + d / 2] as const;
 
 describe('cmBoundaries', () => {
   it('短すぎる・長すぎる無音は切れ目にしない', () => {
@@ -19,30 +19,21 @@ describe('cmBoundaries', () => {
         [10, 11],
         [20, 25],
       ] as const,
-      cuts: [],
     };
-    expect(cmBoundaries(signals, false)).toEqual([10.5]);
+    expect(cmBoundaries(signals)).toEqual([10.5]);
   });
 
-  it('requireCut なら、近くで映像が切り替わった無音だけを使う', () => {
-    const signals = { silences: [silence(100), silence(115)], cuts: [100.3, 120] };
-    expect(cmBoundaries(signals, true)).toEqual([100]);
-  });
-
-  it('近くにシーンチェンジが 1 つもない（映像を読めなかった）ところは問わない', () => {
-    const signals = { silences: [silence(100), silence(500)], cuts: [101.4] };
-    expect(cmBoundaries(signals, true)).toEqual([500]);
+  it('minDuration より短い無音は使わない', () => {
+    const signals = { silences: [silence(10, 0.5), silence(20, 1)] };
+    expect(cmBoundaries(signals, 0.8)).toEqual([20]);
   });
 });
 
 describe('chainBoundaries', () => {
-  it('15 秒の倍数の間隔で 3 つ以上続く切れ目を CM にする', () => {
-    // 実際の録画（孤独のグルメ）の切れ目。間に CM の中の短い無音（224.5）が入る
-    const boundaries = [
-      36.2, 51.2, 66.2, 81.2, 96.2, 111.2, 126.2, 141.2, 171.2, 186.2, 201.2, 216, 224.5, 231.2,
-      351.7,
-    ];
-    expect(chainBoundaries(boundaries)).toEqual([{ from: 36.2, to: 231.2 }]);
+  it('15 秒の倍数の間隔で 3 つ以上続く切れ目を CM にする。間隔の合わない切れ目は飛ばす', () => {
+    expect(chainBoundaries([36.2, 51.2, 66.2, 81.2, 140, 141.2, 171.2, 231.2, 351.7])).toEqual([
+      { from: 36.2, to: 231.2 },
+    ]);
   });
 
   it('2 つだけの切れ目や、間隔の合わない切れ目は CM にしない', () => {
@@ -53,6 +44,39 @@ describe('chainBoundaries', () => {
     expect(chainBoundaries([0, 15, 30, 120, 135, 150])).toEqual([
       { from: 0, to: 30 },
       { from: 120, to: 150 },
+    ]);
+  });
+});
+
+describe('extendSpans', () => {
+  const span = { from: 0, to: 3000 };
+
+  it('前後 130 秒以内の長い無音まで、たどれるだけ広げる', () => {
+    // 900 秒からの CM の前に、番宣の入りの 780・785・790 秒と 800 秒の無音
+    expect(extendSpans([{ from: 900, to: 1000 }], [500, 780, 785, 790, 800, 1100], span)).toEqual([
+      { from: 780, to: 1100 },
+    ]);
+  });
+
+  it('130 秒より離れた長い無音までは広げない', () => {
+    expect(extendSpans([{ from: 900, to: 1000 }], [760, 1140], span)).toEqual([
+      { from: 900, to: 1000 },
+    ]);
+  });
+
+  it('端から 30 秒以内なら端まで広げる', () => {
+    expect(
+      extendSpans(
+        [
+          { from: 6, to: 200 },
+          { from: 2800, to: 2980 },
+        ],
+        [],
+        span,
+      ),
+    ).toEqual([
+      { from: 0, to: 200 },
+      { from: 2800, to: 3000 },
     ]);
   });
 });
@@ -72,81 +96,76 @@ describe('mergeSpans', () => {
   });
 });
 
-/** from〜to 秒に、1 秒あたり perSecond 個のコメント */
-const steady = (from: number, to: number, perSecond: number): CmComment[] => {
-  const out: CmComment[] = [];
-  for (let t = from; t < to; t += 1 / perSecond) out.push({ at: t, text: 'w' });
-  return out;
-};
-
-describe('commentDips', () => {
-  it('コメントが少なければ見分けない', () => {
-    expect(commentDips(steady(0, 50, 1), { from: 0, to: 600 })).toEqual({
-      unavailable: 'noComments',
-    });
-  });
-
-  it('勢いが周りより落ちた区間を、コメントの遅れの分だけ前にずらして CM にする', () => {
-    const comments = [...steady(0, 600, 1), ...steady(660, 1200, 1)];
-    const result = commentDips(comments, { from: 0, to: 1200 });
-    if (!('ranges' in result)) throw new Error('見分けられない');
-    expect(result.ranges).toHaveLength(1);
-    const [dip] = result.ranges;
-    // 600〜660 秒にコメントがない。勢いは 30 秒の幅でならすので、端は少し内側になる
-    expect(dip.from).toBeGreaterThanOrEqual(600 - 8);
-    expect(dip.from).toBeLessThanOrEqual(615);
-    expect(dip.to).toBeGreaterThanOrEqual(640);
-    expect(dip.to).toBeLessThanOrEqual(660);
-  });
-
-  it('長さの cm や CMYK は「CM」と数えない', () => {
-    const comments = [
-      ...steady(0, 600, 1),
-      { at: 200, text: '身長170cm' },
-      { at: 250, text: '170CM' },
-      { at: 300, text: 'CMYK' },
-    ];
-    expect(commentDips(comments, { from: 0, to: 600 })).toEqual({ ranges: [] });
-  });
-
-  it('「CM」と書くコメントの前を CM にする', () => {
-    const comments = [...steady(0, 600, 1), { at: 300, text: 'CMなげえ' }];
-    expect(commentDips(comments, { from: 0, to: 600 })).toEqual({
-      ranges: [{ from: 285, to: 300 }],
-    });
-  });
-});
-
 describe('detectCm', () => {
-  const signals = {
-    silences: [100, 115, 130, 145, 400, 415, 430].map(silence),
-    cuts: [100, 115, 130, 145, 400, 415, 430],
-  };
+  // 実際の録画（孤独のグルメ、40 分）の 0.3 秒以上の無音（-50dB 以下）。
+  // 実際の CM は 0:00〜3:51、13:04〜17:28、29:06〜33:41
+  const silences: (readonly [number, number])[] = [
+    [5.69, 6.61],
+    [10.61, 11.69],
+    [15.65, 16.69],
+    [20.66, 21.7],
+    [35.64, 36.69],
+    [50.62, 51.69],
+    [65.69, 66.67],
+    [80.67, 81.69],
+    [95.66, 96.81],
+    [110.67, 111.77],
+    [125.66, 126.71],
+    [140.69, 141.7],
+    [170.67, 171.68],
+    [185.67, 186.73],
+    [200.7, 201.67],
+    [215.39, 216.69],
+    [230.69, 231.66],
+    [351.91, 352.39],
+    [783.46, 784.69],
+    [788.62, 789.69],
+    [793.63, 794.7],
+    [798.19, 798.6],
+    [804.64, 805.75],
+    [843.53, 843.92],
+    [853.24, 853.87],
+    [913.73, 914.68],
+    [928.62, 929.7],
+    [943.53, 944.7],
+    [958.58, 959.75],
+    [973.69, 974.68],
+    [988.65, 989.72],
+    [1003.69, 1004.68],
+    [1018.67, 1019.72],
+    [1033.66, 1034.68],
+    [1048.68, 1049.62],
+    [1745.58, 1746.68],
+    [1750.36, 1751.69],
+    [1870.65, 1871.68],
+    [1885.57, 1886.7],
+    [1900.67, 1901.73],
+    [1915.57, 1916.69],
+    [1930.59, 1931.67],
+    [1945.65, 1946.7],
+    [1960.67, 1961.7],
+    [1975.7, 1976.69],
+    [1990.64, 1991.71],
+    [2005.69, 2006.68],
+    [2020.67, 2021.62],
+  ];
+  const span = { from: 0, to: 2406 };
+  const rounded = (spans: Span[]) =>
+    spans.map((s) => ({ from: Math.round(s.from), to: Math.round(s.to) }));
 
-  it('silence と silenceCut は無音から決める', () => {
-    const span = { from: 0, to: 600 };
-    expect(detectCm('silence', { signals, span })).toEqual({
-      ranges: [
-        { from: 100, to: 145 },
-        { from: 400, to: 430 },
-      ],
-    });
-    expect(detectCm('silenceCut', { signals, span })).toEqual(
-      detectCm('silence', { signals, span }),
-    );
+  it('silence（A）は 15 秒おきの切れ目だけなので、CM の入りの番宣と録画の先頭を取りこぼす', () => {
+    expect(rounded(detectCm('silence', { silences }, span))).toEqual([
+      { from: 6, to: 231 },
+      { from: 914, to: 1049 },
+      { from: 1871, to: 2021 },
+    ]);
   });
 
-  it('combined はコメントの勢いも落ちている CM だけを残す', () => {
-    // 100〜145 秒（コメントの遅れで 108〜153 秒）だけコメントがない
-    const comments = [...steady(0, 108, 1), ...steady(153, 600, 1)];
-    expect(detectCm('combined', { signals, comments, span: { from: 0, to: 600 } })).toEqual({
-      ranges: [{ from: 100, to: 145 }],
-    });
-  });
-
-  it('combined はコメントがなければ見分けない', () => {
-    expect(detectCm('combined', { signals, span: { from: 0, to: 600 } })).toEqual({
-      unavailable: 'noComments',
-    });
+  it('extended（B）は実際の CM の範囲と 1 秒以内で合う', () => {
+    expect(rounded(detectCm('extended', { silences }, span))).toEqual([
+      { from: 0, to: 231 },
+      { from: 784, to: 1049 },
+      { from: 1746, to: 2021 },
+    ]);
   });
 });
