@@ -194,13 +194,13 @@ const ToggleItem = ({
       aria-hidden
       className={cn(
         'relative h-5 w-9 shrink-0 rounded-full transition-colors',
-        value ? 'bg-white/90' : 'bg-white/25',
+        value ? 'bg-primary' : 'bg-white/25',
       )}
     >
       <span
         className={cn(
           'absolute top-0.5 size-4 rounded-full transition-all',
-          value ? 'left-4.5 bg-neutral-800' : 'left-0.5 bg-white/80',
+          value ? 'left-4.5 bg-white' : 'left-0.5 bg-white/80',
         )}
       />
     </span>
