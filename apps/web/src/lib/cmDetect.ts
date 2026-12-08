@@ -284,16 +284,22 @@ const combined = (
     }
     const first = inside[0].from;
     const last = inside[inside.length - 1].to;
+    const snappedStart = snap(from, boundaries);
+    const snappedEnd = snap(to, boundaries);
     const start =
-      snap(from, boundaries) ?? (atStart && first - span.from <= COMBINED_EDGE ? span.from : first);
-    const end = snap(to, boundaries) ?? (atEnd && span.to - last <= COMBINED_EDGE ? span.to : last);
+      snappedStart ?? (atStart && first - span.from <= COMBINED_EDGE ? span.from : first);
+    const end = snappedEnd ?? (atEnd && span.to - last <= COMBINED_EDGE ? span.to : last);
     if (to - from > LOGO_CM_MAX) {
       // 長いロゴなしの区間の端は当てにしないので、15 秒おきの無音のすぐそばの切れ目にだけ合わせる
       out.push(...inside);
       if (first - start <= SNAP) out[out.length - inside.length].from = Math.min(start, first);
       if (end - last <= SNAP) out[out.length - 1].to = Math.max(end, last);
     } else {
-      out.push({ from: Math.min(start, first), to: Math.max(end, last) });
+      // ロゴの消えた・出たところの切れ目があればそこを端にする（15 秒おきの無音がその少し外から続いていても広げない）
+      out.push({
+        from: snappedStart ?? Math.min(start, first),
+        to: snappedEnd ?? Math.max(end, last),
+      });
     }
   }
   return mergeSpans(out, COMBINED_JOIN_GAP);

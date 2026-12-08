@@ -182,14 +182,14 @@ describe('detectCm', () => {
     ]);
   });
 
-  it('combined（D）は C のうち A と重なるところだけなので、先頭の 6 秒を除いて実際の CM の範囲と 1 秒以内で合う', () => {
+  it('combined（D）は C のうち A と重なるところだけなので、先頭の 11 秒（録画の始まりで一瞬ロゴが映る）を除いて実際の CM の範囲と 1 秒以内で合う', () => {
     const expected = [
-      { from: 6, to: 231 },
+      { from: 11, to: 231 },
       { from: 784, to: 1049 },
       { from: 1746, to: 2021 },
     ];
     expect(rounded(detectCm('combined', { silences, logo: kodoku.logo }, span))).toEqual(expected);
-    // E は先頭の 6 秒（前の枠の CM の残り）も CM にし、実際の CM と同じく 0 秒から
+    // E は先頭の切れ目（6 秒）までの前の枠の CM の残りを足して D とつなぎ、実際の CM と同じく 0 秒から
     expect(rounded(detectCm('combinedEdges', { silences, logo: kodoku.logo }, span))).toEqual([
       { from: 0, to: 231 },
       ...expected.slice(1),
