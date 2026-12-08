@@ -1,0 +1,217 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+// 録画から集めた CM（試験的な機能）。transcoder が録画を見分け方 E で解析し、CM 1 本ずつの音の指紋と 360p の映像を残す。
+// ここでは試験的な機能を有効にしている間、集めていない録画を 1 本ずつ transcoder に渡す。
+// 集めた CM の一覧・映像・判定は管理者だけが使える（transcoder の /cm/library/ へ転送する）
+
+const (
+	// 集めていない録画を探す間隔。1 回に 1 本ずつ集める
+	cmLibraryInterval = time.Minute
+	// 録画 1 本から集めるのにかける時間の上限（解析と、CM 1 本ずつの切り出し）
+	cmLibraryHarvestTimeout = 30 * time.Minute
+	// 一覧を返す大きさの上限（CM 1 本で数百バイト）
+	cmLibraryMaxBytes = 32 << 20
+	// 録画の一覧を 1 回に取る数
+	cmLibraryPage = 100
+)
+
+// KeepCMLibrary は、試験的な機能を有効にしている間、録画から CM を集める
+func KeepCMLibrary(ctx context.Context, cfg Config, s *store.Store) {
+	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
+	runEvery(ctx, cfg.Logger, cmLibraryInterval, func(warn func(string, error)) {
+		if s.Experimental() {
+			warn("録画から CM を集められません", srv.stepCMLibrary(ctx))
+		}
+	})
+}
+
+// cmHarvestRequest は transcoder に渡す、録画 1 本から CM を集める依頼
+type cmHarvestRequest struct {
+	RecordedID  int64  `json:"recordedId"`
+	VideoFileID int64  `json:"videoFileId"`
+	ChannelID   int64  `json:"channelId"`
+	ProgramName string `json:"programName"`
+	StartAt     int64  `json:"startAt"`
+}
+
+// stepCMLibrary は集めていない録画を 1 本探して、transcoder に渡す（新しい録画から）
+func (srv *Server) stepCMLibrary(ctx context.Context) error {
+	var harvested struct {
+		Records map[string]json.RawMessage `json:"records"`
+	}
+	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvested"), &harvested); err != nil {
+		return err
+	}
+	next, err := srv.nextCMHarvest(ctx, func(id int64) bool {
+		_, ok := harvested.Records[strconv.FormatInt(id, 10)]
+		return ok
+	})
+	if err != nil || next == nil {
+		return err
+	}
+	body, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, cmLibraryHarvestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvest").String(), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	// 集めるのに時間がかかるので、ふだんの上限を使わない
+	res, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	// 録画中（409）なら、終わってから集める
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusConflict {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		return fmt.Errorf("録画 %d: %d %s", next.RecordedID, res.StatusCode, bytes.TrimSpace(b))
+	}
+	return nil
+}
+
+// nextCMHarvest は集めていない録画のうち、いちばん新しいもの。なければ nil。
+// エンコードした mp4 のある、録画中でもゴミ箱でもない録画だけ（TS は途中から正しく読めないので使わない）
+func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64) bool) (*cmHarvestRequest, error) {
+	for offset := 0; ; offset += cmLibraryPage {
+		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
+		u.RawQuery = url.Values{"isHalfWidth": {"true"}, "limit": {strconv.Itoa(cmLibraryPage)}, "offset": {strconv.Itoa(offset)}}.Encode()
+		var page struct {
+			Records []struct {
+				ID          int64  `json:"id"`
+				ChannelID   int64  `json:"channelId"`
+				Name        string `json:"name"`
+				StartAt     int64  `json:"startAt"`
+				IsRecording bool   `json:"isRecording"`
+				VideoFiles  []struct {
+					ID   int64  `json:"id"`
+					Type string `json:"type"`
+				} `json:"videoFiles"`
+			} `json:"records"`
+			Total int `json:"total"`
+		}
+		if err := srv.getJSON(ctx, u, &page); err != nil {
+			return nil, err
+		}
+		for _, r := range page.Records {
+			if r.IsRecording || done(r.ID) || srv.store.IsTrashed(r.ID) {
+				continue
+			}
+			for _, f := range r.VideoFiles {
+				if f.Type == "encoded" {
+					return &cmHarvestRequest{RecordedID: r.ID, VideoFileID: f.ID, ChannelID: r.ChannelID, ProgramName: r.Name, StartAt: r.StartAt}, nil
+				}
+			}
+		}
+		if len(page.Records) < cmLibraryPage || offset+cmLibraryPage >= page.Total {
+			return nil, nil
+		}
+	}
+}
+
+// requireCMLibrary は試験的な機能を有効にしていなければ 404 を返す
+func (srv *Server) requireCMLibrary(next http.HandlerFunc) http.Handler {
+	return srv.requireAdmin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !srv.store.Experimental() {
+			writeError(w, http.StatusNotFound, "試験的な機能は有効になっていません")
+			return
+		}
+		next(w, r)
+	}))
+}
+
+// cmLibraryEntries は集めた CM の一覧（管理者だけ）
+func (srv *Server) cmLibraryEntries(w http.ResponseWriter, r *http.Request) {
+	srv.forwardCMLibrary(w, r, http.MethodGet, "/cm/library/entries", nil)
+}
+
+// putCMLibraryVerdict は集めた CM を CM か CM でないか判定する（管理者だけ）
+func (srv *Server) putCMLibraryVerdict(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Verdict string `json:"verdict"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	b, _ := json.Marshal(body)
+	srv.forwardCMLibrary(w, r, http.MethodPut, "/cm/library/entries/"+url.PathEscape(r.PathValue("id"))+"/verdict", b)
+}
+
+// serveCMLibraryFile は集めた CM の映像か縮小画像（管理者だけ）。Range はそのまま渡す
+func (srv *Server) serveCMLibraryFile(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
+			srv.cfg.TranscoderURL.JoinPath("/cm/library/entries", r.PathValue("id"), name).String(), nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for _, h := range []string{"Range", "If-Range", "If-Modified-Since"} {
+			if v := r.Header.Get(h); v != "" {
+				req.Header.Set(h, v)
+			}
+		}
+		res, err := (&http.Client{}).Do(req)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "transcoder に接続できません")
+			return
+		}
+		defer res.Body.Close()
+		if res.StatusCode == http.StatusNotFound {
+			writeError(w, http.StatusNotFound, "CM の映像がありません")
+			return
+		}
+		for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"} {
+			if v := res.Header.Get(h); v != "" {
+				w.Header().Set(h, v)
+			}
+		}
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.WriteHeader(res.StatusCode)
+		_, _ = io.Copy(w, res.Body)
+	}
+}
+
+// forwardCMLibrary は transcoder の /cm/library/ を呼び、返事をそのまま返す
+func (srv *Server) forwardCMLibrary(w http.ResponseWriter, r *http.Request, method, path string, body []byte) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, srv.cfg.TranscoderURL.JoinPath(path).String(), reader)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := srv.client.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
+		return
+	}
+	defer res.Body.Close()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(res.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(res.Body, cmLibraryMaxBytes))
+}

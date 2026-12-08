@@ -146,6 +146,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepTrash(ctx, cfg, s)
 	go server.KeepHistory(ctx, cfg, s)
 	go server.KeepPrograms(ctx, cfg)
+	go server.KeepCMLibrary(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()
