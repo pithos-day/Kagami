@@ -101,11 +101,11 @@ func (srv *Server) thumbnailScene(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	file, cmState, wait := srv.sceneFile(r.Context(), id, rec)
 	switch {
-	case wait:
-		writeJSON(w, http.StatusOK, map[string]any{"state": "waitingCm"})
-		return
 	case file == 0:
 		writeJSON(w, http.StatusOK, map[string]any{"state": "failed", "error": "録画のファイルがありません"})
+		return
+	case wait:
+		writeJSON(w, http.StatusOK, map[string]any{"state": "waitingCm"})
 		return
 	}
 	// CM を検出し終えたら選び直す（CM の場面を外す）

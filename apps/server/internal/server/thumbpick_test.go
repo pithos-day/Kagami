@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
 func TestRecordingStartAt(t *testing.T) {
@@ -294,5 +296,70 @@ func TestScenePositionsAvoidCM(t *testing.T) {
 	}
 	if got := scenePositions(span, [][2]float64{{0, 1800}}); !slices.Equal(got, base) {
 		t.Errorf("全部が CM なら外さない: %v", got)
+	}
+}
+
+// TestSceneFileWait は、CM を検出する予定の録画だけ、検出し終えるまで待つことを確かめる
+func TestSceneFileWait(t *testing.T) {
+	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `[{"id":1,"halfWidthName":"HBC"},{"id":2,"halfWidthName":"NHK総合1・札幌"}]`)
+	}))
+	t.Cleanup(epg.Close)
+	// 21 は検出し終えた mp4、22・23 は検出していない mp4。録画 23 は解析をあきらめた
+	tr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cm/recorded/21/ranges":
+			io.WriteString(w, `{"state":"ready"}`)
+		case "/cm/recorded/22/ranges", "/cm/recorded/23/ranges":
+			io.WriteString(w, `{"state":"pending"}`)
+		case "/cm/library/harvested":
+			io.WriteString(w, `{"records":{"23":{"skipped":"CM の手がかりを解析できません"}}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(tr.Close)
+	epgURL, _ := url.Parse(epg.URL)
+	trURL, _ := url.Parse(tr.URL)
+	s := newTestStore(t)
+	srv := &Server{cfg: Config{EPGStationURL: epgURL, TranscoderURL: trURL, Archive: true, ArchiveDir: t.TempDir(),
+		Logger: slog.New(slog.DiscardHandler)}, store: s, client: http.DefaultClient}
+	if err := s.SetArchive(3, store.Archive{State: store.ArchiveFailed, Permanent: true}); err != nil {
+		t.Fatal(err)
+	}
+	ts := func(id int64) []cmVideoFile { return []cmVideoFile{{ID: id, Type: "ts"}} }
+	mp4 := func(id int64) []cmVideoFile {
+		return []cmVideoFile{{ID: id - 10, Type: "ts"}, {ID: id, Type: "encoded"}}
+	}
+	for _, c := range []struct {
+		name     string
+		id       int64
+		rec      sceneRecorded
+		wantFile int64
+		wantWait bool
+	}{
+		{"mp4 をこれから作る", 1, sceneRecorded{ChannelID: 1, VideoFiles: ts(10)}, 10, true},
+		{"録画中", 2, sceneRecorded{ChannelID: 1, IsRecording: true, VideoFiles: ts(10)}, 10, true},
+		{"mp4 にできなかった", 3, sceneRecorded{ChannelID: 1, VideoFiles: ts(10)}, 10, false},
+		{"NHK", 4, sceneRecorded{ChannelID: 2, VideoFiles: ts(10)}, 10, false},
+		{"検出し終えた", 5, sceneRecorded{ChannelID: 1, VideoFiles: mp4(21)}, 21, false},
+		{"検出を待つ", 6, sceneRecorded{ChannelID: 1, VideoFiles: mp4(22)}, 22, true},
+		{"解析をあきらめた", 23, sceneRecorded{ChannelID: 1, VideoFiles: mp4(23)}, 23, false},
+		{"ファイルがない", 7, sceneRecorded{ChannelID: 1}, 0, true},
+	} {
+		file, _, wait := srv.sceneFile(t.Context(), c.id, c.rec)
+		if file != c.wantFile || wait != c.wantWait {
+			t.Errorf("%s: ファイル %d、待つ %v（%d、%v のはず）", c.name, file, wait, c.wantFile, c.wantWait)
+		}
+	}
+
+	// CM を集めない設定なら待たない
+	settings := store.DefaultCMSettings
+	settings.HarvestParallel = 0
+	if err := s.SetCMSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, wait := srv.sceneFile(t.Context(), 6, sceneRecorded{ChannelID: 1, VideoFiles: mp4(22)}); wait {
+		t.Error("CM を集めない設定でも待った")
 	}
 }
