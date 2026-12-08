@@ -276,6 +276,21 @@ const watermarkReturnsAt = (watermark: readonly number[], span: Span, from: numb
   watermarkMedian(watermark, span, from, to) <= WATERMARK_OFF &&
   watermarkMedian(watermark, span, to, to + WATERMARK_AFTER) >= WATERMARK_ON;
 
+/**
+ * 録画の終わりまでロゴが消えている区間が、録画の終わりで切れた CM か。録画の終わりは切れ目の無音にならないので、
+ * 15 秒おきの無音が MIN_BOUNDARIES 個に届かないことがある。始まりの切れ目から 15 秒の倍数の位置にもう 1 つ切れ目があり、
+ * 局のウォーターマークも（あれば）消えていれば CM とみなす
+ */
+const tailCm = (
+  start: number,
+  boundaries: readonly number[],
+  watermark: readonly number[],
+  span: Span,
+) =>
+  span.to - start >= PAIR_CM_MIN &&
+  boundaries.some((b) => b > start && b < span.to && isCmGap(b - start)) &&
+  (watermark.length === 0 || watermarkMedian(watermark, span, start, span.to) <= WATERMARK_OFF);
+
 const combined = (
   logo: readonly number[],
   watermark: readonly number[],
@@ -308,7 +323,12 @@ const combined = (
     if (inside.length === 0) {
       const start = snap(from, boundaries);
       const end = snap(to, boundaries);
-      if (start === undefined || end === undefined) continue;
+      if (start === undefined) continue;
+      if (end === undefined) {
+        if (atEnd && tailCm(start, boundaries, watermark, span))
+          out.push({ from: start, to: span.to });
+        continue;
+      }
       const length = end - start;
       const multiple = Math.round(length / CM_UNIT);
       if (

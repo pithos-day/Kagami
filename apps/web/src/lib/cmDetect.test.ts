@@ -294,6 +294,19 @@ describe('combined（D・E）', () => {
     ]);
   });
 
+  it('録画の終わりまでロゴが消えていれば、切れ目が 2 つでも 15 秒の倍数だけ離れていれば CM にする', () => {
+    // 1740 秒からロゴがなく、切れ目は 1740 秒と 1770 秒（録画の終わりの 1800 秒は切れ目にならない）
+    const logo = logoOf([1740, 1], [60, 0]);
+    const silences = [silence(1740), silence(1770)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([{ from: 1740, to: 1800 }]);
+    // 局のウォーターマークが出ていれば（番組の続き）CM にしない
+    const watermark = logoOf([1800, 0.9]);
+    expect(detectCm('combined', { silences, logo, watermark }, span)).toEqual([]);
+    // 2 つめの切れ目が 15 秒の倍数の位置になければ CM にしない
+    const odd = [silence(1740), silence(1763)];
+    expect(detectCm('combined', { silences: odd, logo }, span)).toEqual([]);
+  });
+
   it('15 秒より短い間でとぎれた CM はつなげる', () => {
     const logo = logoOf([600, 1], [60, 0], [10, 1], [60, 0], [1070, 1]);
     const silences = [...cmSilences(600, 660), ...cmSilences(670, 730)];
