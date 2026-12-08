@@ -183,16 +183,16 @@ func TestRecordedGet(t *testing.T) {
 		return Signals{Silences: [][2]float64{{1, 2}}, Cuts: []float64{}}, nil
 	}
 	logger := slog.New(slog.DiscardHandler)
-	if state, _, _ := NewRecorded(fakeRecordedSource{finished: false}, run, NewGate(), logger).Get(context.Background(), 1); state != Recording {
+	if state, _, _ := NewRecorded(fakeRecordedSource{finished: false}, run, NewGate(), logger).Get(context.Background(), 1, 0); state != Recording {
 		t.Fatalf("録画中は解析しない: %s", state)
 	}
 	r := NewRecorded(fakeRecordedSource{finished: true}, run, NewGate(), logger)
-	if state, _, _ := r.Get(context.Background(), 1); state != Pending {
+	if state, _, _ := r.Get(context.Background(), 1, 0); state != Pending {
 		t.Fatalf("最初は解析中: %s", state)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		state, s, _ := r.Get(context.Background(), 1)
+		state, s, _ := r.Get(context.Background(), 1, 0)
 		if state == Ready {
 			if !reflect.DeepEqual(s.Silences, [][2]float64{{1, 2}}) {
 				t.Fatalf("無音 %v", s.Silences)

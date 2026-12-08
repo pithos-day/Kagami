@@ -11,6 +11,8 @@ export type RecordedCmSignals =
       cuts: number[];
       /** 1 秒ごとの、局ロゴと合う度合い（i 番目が i 秒）。ロゴが見つからなければ空。前の transcoder は返さない */
       logo?: number[];
+      /** 1 秒ごとの、局のウォーターマークと合う度合い。局の型がなければ空。前の transcoder は返さない */
+      watermark?: number[];
     };
 
 /** ライブで見た区間の CM の手がかり。時刻は放送時刻（Unix ミリ秒）。covered は解析を終えた区間 */

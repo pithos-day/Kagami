@@ -24,6 +24,8 @@ export type CmSignals = {
   silences: readonly (readonly [number, number])[];
   /** 1 秒ごとの、局ロゴと合う度合い（i 番目が対象の区間の先頭から i 秒）。ロゴが見つからなければ空 */
   logo?: readonly number[];
+  /** 1 秒ごとの、局のウォーターマークと合う度合い（0〜1。i 番目が i 秒）。局の型がなければ空 */
+  watermark?: readonly number[];
 };
 
 /** 見分け方。画面はこの順に A, B, C... と並べる */
@@ -358,6 +360,51 @@ const headCm = (signals: CmSignals, span: Span): Span[] => {
   return [{ from: span.from, to: silence }];
 };
 
+/** ウォーターマークが CM の中でほぼ出ていないとみなす度合いと、戻ったとみなす度合い */
+const WATERMARK_OFF = 0.1;
+const WATERMARK_ON = 0.4;
+/**
+ * ウォーターマークが戻ったところで CM を詰めるのは、CM の終わりからこれ以内（秒）。
+ * 始まりは詰めない（CM に入ってもしばらくウォーターマークが残る局がある）
+ */
+const WATERMARK_REACH = 30;
+/** ウォーターマークが戻る直前に、これだけ（秒）出ていなければ、CM から切り替わったとみなす */
+const WATERMARK_BEFORE = 10;
+
+/**
+ * CM の終わりの近くで局のウォーターマークが戻っていれば、そこまで CM を詰める（提供やオープニングでは番組ロゴが
+ * 消えたままでも、局のウォーターマークは出ている）。戻る直前にほぼ 0 のときだけ使う
+ * （テロップで隠れる番組では、0 と 1 の間で揺れて当てにならない）
+ */
+const trimByWatermark = (ranges: readonly Span[], watermark: readonly number[], span: Span) => {
+  if (watermark.length === 0) return [...ranges];
+  const at = (t: number) => watermark[Math.floor(t - span.from)] ?? 0;
+  const median = (from: number, to: number) => {
+    const v: number[] = [];
+    for (let t = from; t < to; t++) v.push(at(t));
+    return v.length > 0
+      ? percentile(
+          v.sort((a, b) => a - b),
+          50,
+        )
+      : 0;
+  };
+  return ranges.map((r) => {
+    // 終わりの端から内側へ、ウォーターマークが出ている間をたどる
+    let cut = r.to;
+    for (let t = Math.ceil(r.to) - 1; t > r.to - WATERMARK_REACH && at(t) >= WATERMARK_ON; t--)
+      cut = t;
+    // 戻る直前は出ていない（CM からはっきり切り替わった）ときだけ詰める
+    if (
+      cut >= r.to ||
+      cut - r.from < WATERMARK_REACH ||
+      median(cut - WATERMARK_BEFORE, cut) > WATERMARK_OFF
+    )
+      return r;
+    return { from: r.from, to: cut };
+  });
+};
+
 /**
  * 見分け方 logic で CM の区間を決める。span は対象の区間（録画はファイルの全体、ライブは解析した区間）。
  * lateStart は、録画が番組の途中から始まっている（先頭は前の枠ではない）
@@ -383,11 +430,19 @@ export const detectCm = (
     case 'logo':
       return logoOnly(logoAbsentRuns(signals.logo ?? []), boundaries, span);
     case 'combined':
-      return combined(signals.logo ?? [], chains, boundaries, span);
+      return trimByWatermark(
+        combined(signals.logo ?? [], chains, boundaries, span),
+        signals.watermark ?? [],
+        span,
+      );
     case 'combinedEdges':
       return mergeSpans(
         [
-          ...combined(signals.logo ?? [], chains, boundaries, span),
+          ...trimByWatermark(
+            combined(signals.logo ?? [], chains, boundaries, span),
+            signals.watermark ?? [],
+            span,
+          ),
           ...(lateStart ? [] : headCm(signals, span)),
         ],
         COMBINED_JOIN_GAP,

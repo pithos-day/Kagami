@@ -114,3 +114,36 @@ func TestAnalyzerLogo(t *testing.T) {
 		}
 	}
 }
+
+func TestWatermark(t *testing.T) {
+	// 札幌テレビ（network_id 32691）は登録している。NHK は CM がないので登録していない
+	if w := Watermark(3269104120); w == nil || w.Name != "STV" || len(w.Points) == 0 {
+		t.Errorf("STV の型がありません: %+v", w)
+	}
+	if w := Watermark(3259210240); w != nil {
+		t.Errorf("登録していない局で %s の型を返した", w.Name)
+	}
+	if w := Watermark(0); w != nil {
+		t.Error("チャンネルがわからないのに型を返した")
+	}
+}
+
+func TestWatermarkScores(t *testing.T) {
+	// 右上の隅に四角の枠を描いたコマから型を作り、枠のあるコマとないコマを比べる
+	withLogo := logoFrames([]bool{true, false, true})
+	tmpl := &WatermarkTemplate{Name: "test"}
+	img := withLogo[0][1]
+	for y := 2; y < LogoCornerH-2; y++ {
+		for x := 2; x < LogoCornerW-2; x++ {
+			p := y*LogoCornerW + x
+			if fx, fy := gx(img, p), gy(img, p); fx*fx+fy*fy > 80*80 {
+				tmpl.Points = append(tmpl.Points, [4]float32{float32(x), float32(y), fx, fy})
+			}
+		}
+	}
+	scores := WatermarkScores(withLogo, tmpl)
+	// 背景は毎コマ変わるノイズなので、枠がなくても向きがたまたま合う画素が 4 分の 1 ほどある
+	if scores[0] < 0.9 || scores[2] < 0.9 || scores[1] > 0.35 {
+		t.Errorf("枠のあるコマは 1 に近く、ないコマは低いはず: %v", scores)
+	}
+}

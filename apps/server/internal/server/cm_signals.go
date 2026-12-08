@@ -36,6 +36,7 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 	}
 	// 録画のファイルでなければ断る（ほかの録画のファイルを解析させない）
 	var rec struct {
+		ChannelID  int64 `json:"channelId"`
 		VideoFiles []struct {
 			ID int64 `json:"id"`
 		} `json:"videoFiles"`
@@ -58,7 +59,10 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "録画のファイルの指定が正しくありません")
 		return
 	}
-	srv.forwardCMSignals(w, r, srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10)))
+	// 局のウォーターマークの型を選ぶため、録画のチャンネルも渡す
+	u = srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10))
+	u.RawQuery = url.Values{"channelId": {strconv.FormatInt(rec.ChannelID, 10)}}.Encode()
+	srv.forwardCMSignals(w, r, u)
 }
 
 // liveCMSignals はライブで見た区間の手がかり。クエリ（quality・audio・from・to）は transcoder が確かめる

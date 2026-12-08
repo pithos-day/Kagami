@@ -62,8 +62,9 @@ func NewRecorded(src RecordedSource, run Runner, gate *Gate, logger *slog.Logger
 	return &Recorded{src: src, run: run, gate: gate, logger: logger, now: time.Now, entries: map[int64]*recordedEntry{}}
 }
 
-// Get は videoFileID の手がかり。まだなければ解析を始めて Pending を返す
-func (r *Recorded) Get(ctx context.Context, videoFileID int64) (State, Signals, string) {
+// Get は videoFileID の手がかり。まだなければ解析を始めて Pending を返す。
+// channelID は録画のチャンネル（局のウォーターマークの型を選ぶ。0 なら見ない）
+func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64) (State, Signals, string) {
 	r.mu.Lock()
 	e, ok := r.entries[videoFileID]
 	if ok && !(e.state == Failed && r.now().Sub(e.at) > recordedRetryAfter) {
@@ -86,18 +87,18 @@ func (r *Recorded) Get(ctx context.Context, videoFileID int64) (State, Signals, 
 	}
 	r.entries[videoFileID] = &recordedEntry{state: Pending, at: r.now()}
 	r.pruneLocked()
-	go r.analyze(videoFileID)
+	go r.analyze(videoFileID, channelID)
 	return Pending, Signals{}, ""
 }
 
-func (r *Recorded) analyze(videoFileID int64) {
+func (r *Recorded) analyze(videoFileID, channelID int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordedTimeout)
 	defer cancel()
 	started := r.now()
 	var signals Signals
 	err := r.gate.Do(ctx, func() error {
 		var err error
-		signals, err = r.run(ctx, r.src.Input(videoFileID), Options{KeyframesOnly: true, Logo: true})
+		signals, err = r.run(ctx, r.src.Input(videoFileID), Options{KeyframesOnly: true, Logo: true, Watermark: Watermark(channelID)})
 		return err
 	})
 	r.mu.Lock()
@@ -108,7 +109,7 @@ func (r *Recorded) analyze(videoFileID int64) {
 		e = &recordedEntry{state: Failed, err: err.Error(), at: r.now()}
 	} else {
 		r.logger.Info("CM の手がかりを解析しました", "videoFileId", videoFileID,
-			"silences", len(signals.Silences), "cuts", len(signals.Cuts), "logo", len(signals.Logo) > 0, "took", r.now().Sub(started).Round(time.Millisecond))
+			"silences", len(signals.Silences), "cuts", len(signals.Cuts), "logo", len(signals.Logo) > 0, "watermark", len(signals.Watermark) > 0, "took", r.now().Sub(started).Round(time.Millisecond))
 	}
 	// 解析している間に忘れたものは覚えない
 	if _, ok := r.entries[videoFileID]; ok {

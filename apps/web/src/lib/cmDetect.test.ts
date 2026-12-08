@@ -279,6 +279,21 @@ describe('combined（D・E）', () => {
     expect(detectCm('combined', { silences, logo: clear }, span)).toEqual([{ from: 615, to: 690 }]);
   });
 
+  it('CM の終わりの近くで局のウォーターマークが戻っていれば、そこで CM を終える（提供など）', () => {
+    // 番組ロゴは 600〜700 秒にない。15 秒おきの無音は 600〜690 秒。局のウォーターマークは 675 秒に戻る
+    const logo = logoOf([600, 1], [100, 0], [1100, 1]);
+    const silences = cmSilences(600, 690);
+    const watermark = logoOf([600, 0.9], [75, 0.02], [1125, 0.9]);
+    expect(detectCm('combined', { silences, logo, watermark }, span)).toEqual([
+      { from: 600, to: 675 },
+    ]);
+    // 戻る前にも出たり消えたりしていれば（テロップで隠れる番組）、当てにしない
+    const noisy = logoOf([600, 0.9], [65, 0.02], [10, 0.3], [1125, 0.9]);
+    expect(detectCm('combined', { silences, logo, watermark: noisy }, span)).toEqual([
+      { from: 600, to: 690 },
+    ]);
+  });
+
   it('15 秒より短い間でとぎれた CM はつなげる', () => {
     const logo = logoOf([600, 1], [60, 0], [10, 1], [60, 0], [1070, 1]);
     const silences = [...cmSilences(600, 660), ...cmSilences(670, 730)];

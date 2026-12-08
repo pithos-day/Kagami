@@ -18,7 +18,7 @@ const cmLiveMaxSpan = 3*time.Hour + 30*time.Minute
 
 // CMRecorded は録画ファイルの手がかり（cmsignal.Recorded）
 type CMRecorded interface {
-	Get(ctx context.Context, videoFileID int64) (cmsignal.State, cmsignal.Signals, string)
+	Get(ctx context.Context, videoFileID, channelID int64) (cmsignal.State, cmsignal.Signals, string)
 }
 
 // CMLive はライブの手がかり（cmsignal.Live）
@@ -38,11 +38,14 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 			writeError(w, http.StatusBadRequest, "videoFileId が正しくありません")
 			return
 		}
-		state, signals, msg := rec.Get(r.Context(), id)
+		// channelId は局のウォーターマークの型を選ぶのに使う（なければ見ない）
+		channelID, _ := strconv.ParseInt(r.URL.Query().Get("channelId"), 10, 64)
+		state, signals, msg := rec.Get(r.Context(), id, max(channelID, 0))
 		w.Header().Set("Cache-Control", "no-store")
 		switch state {
 		case cmsignal.Ready:
-			writeJSON(w, http.StatusOK, map[string]any{"state": state, "silences": signals.Silences, "cuts": signals.Cuts, "logo": logoOrEmpty(signals.Logo)})
+			writeJSON(w, http.StatusOK, map[string]any{"state": state, "silences": signals.Silences, "cuts": signals.Cuts,
+				"logo": orEmpty(signals.Logo), "watermark": orEmpty(signals.Watermark)})
 		case cmsignal.Failed:
 			writeJSON(w, http.StatusOK, map[string]any{"state": state, "error": msg})
 		default:
@@ -70,8 +73,8 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 	return mux
 }
 
-// logoOrEmpty は、ロゴが見つからなかったときも null ではなく空の配列で返すため
-func logoOrEmpty(v []float32) []float32 {
+// orEmpty は、ロゴや型が見つからなかったときも null ではなく空の配列で返すため
+func orEmpty(v []float32) []float32 {
 	if v == nil {
 		return []float32{}
 	}

@@ -18,9 +18,14 @@ func TestCMSignals(t *testing.T) {
 			http.Error(w, `{"status":400}`, http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"id":5,"videoFiles":[{"id":9}]}`))
+		_, _ = w.Write([]byte(`{"id":5,"channelId":3269104120,"videoFiles":[{"id":9}]}`))
 	})
-	backend.HandleFunc("GET /cm/recorded/9", func(w http.ResponseWriter, _ *http.Request) {
+	backend.HandleFunc("GET /cm/recorded/9", func(w http.ResponseWriter, r *http.Request) {
+		// 局のウォーターマークの型を選ぶため、録画のチャンネルを渡す
+		if r.URL.Query().Get("channelId") != "3269104120" {
+			http.Error(w, `{"error":"channelId"}`, http.StatusBadRequest)
+			return
+		}
 		_, _ = w.Write([]byte(`{"state":"ready","silences":[[1,2]],"cuts":[]}`))
 	})
 	var liveQuery string
