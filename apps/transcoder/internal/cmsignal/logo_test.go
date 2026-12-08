@@ -2,10 +2,13 @@ package cmsignal
 
 import (
 	"context"
+	"log/slog"
 	"math/rand/v2"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 )
 
 // logoFrames は、右上にロゴ（四角の枠）があるコマと、ないコマ（CM）を作る。背景は毎コマ変わるノイズ。
@@ -115,16 +118,41 @@ func TestAnalyzerLogo(t *testing.T) {
 	}
 }
 
-func TestWatermark(t *testing.T) {
-	// 札幌テレビ（network_id 32691）は登録している。NHK は CM がないので登録していない
-	if w := Watermark(3269104120); w == nil || w.Name != "STV" || len(w.Points) == 0 {
+// repoWatermarks はリポジトリの手で作った型（apps/transcoder/watermarks）
+func repoWatermarks(t *testing.T) map[int64]*WatermarkTemplate {
+	t.Helper()
+	m, err := LoadWatermarks(os.DirFS("../../watermarks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestLoadWatermarks(t *testing.T) {
+	// 札幌テレビ（network_id 32691）は手で作った型がある。NHK は CM がないので型がない
+	s, err := NewWatermarkStore("", repoWatermarks(t), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := s.Template(3269104120); w == nil || w.Name != "STV" || len(w.Points) == 0 {
 		t.Errorf("STV の型がありません: %+v", w)
 	}
-	if w := Watermark(3259210240); w != nil {
-		t.Errorf("登録していない局で %s の型を返した", w.Name)
+	if w := s.Template(3259210240); w != nil {
+		t.Errorf("型のない局で %s の型を返した", w.Name)
 	}
-	if w := Watermark(0); w != nil {
+	if w := s.Template(0); w != nil {
 		t.Error("チャンネルがわからないのに型を返した")
+	}
+	bad := map[string]string{
+		"name.json": `{"name":"x","points":[[10,10,1,1]]}`,
+		"1.json":    `{"name":"x","points":[]}`,
+		"2.json":    `{"name":"x","points":[[0,10,1,1]]}`,
+		"3.json":    `{`,
+	}
+	for name, body := range bad {
+		if _, err := LoadWatermarks(fstest.MapFS{name: {Data: []byte(body)}}); err == nil {
+			t.Errorf("%s %s を読めてしまう", name, body)
+		}
 	}
 }
 

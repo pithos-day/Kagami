@@ -31,6 +31,13 @@ import (
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if len(os.Args) > 1 && os.Args[1] == "watermark" {
+		if err := runWatermark(os.Args[2:], logger); err != nil {
+			logger.Error("ウォーターマークの型を作れません", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(logger); err != nil {
 		logger.Error("終了します", "err", err)
 		os.Exit(1)
@@ -171,7 +178,11 @@ func run(logger *slog.Logger) error {
 	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
 	cmLive := cmsignal.NewLive(ts, cmRun, cmGate, logger)
 	go cmLive.Run(ctx)
-	watermarks, err := cmsignal.NewWatermarkStore(cfg.WatermarkDir, logger)
+	manual, err := manualWatermarks()
+	if err != nil {
+		return err
+	}
+	watermarks, err := cmsignal.NewWatermarkStore(cfg.WatermarkDir, manual, logger)
 	if err != nil {
 		return err
 	}

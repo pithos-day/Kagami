@@ -17,7 +17,7 @@ import (
 	"unicode"
 )
 
-// 録画から局のウォーターマークの型を覚える（watermarks.json に登録していない局のため）。
+// 録画から局のウォーターマークの型を覚える（手で作った型のない局のため）。
 //
 // 録画を解析するたびに、右上の隅のコマ（LearnFrames）を局ごとに残し、違う番組の録画が learnTitles 本そろったら
 // LearnWatermark で型を作る。型ができたら残したコマは消し、それからは作り直さない（局のウォーターマークは変わらない）。
@@ -36,9 +36,10 @@ const (
 	learnMinFrames = 600
 )
 
-// WatermarkStore は局ごとの型（登録したもの・覚えたもの）と、型を作るために残したコマ
+// WatermarkStore は局ごとの型（手で作ったもの・覚えたもの）と、型を作るために残したコマ
 type WatermarkStore struct {
 	dir    string
+	manual map[int64]*WatermarkTemplate
 	logger *slog.Logger
 
 	mu      sync.Mutex
@@ -51,9 +52,10 @@ type sample struct {
 	Frames [][]uint8
 }
 
-// NewWatermarkStore は dir に覚えた型と残したコマを置く。dir が空なら覚えない（登録した型だけを使う）
-func NewWatermarkStore(dir string, logger *slog.Logger) (*WatermarkStore, error) {
-	s := &WatermarkStore{dir: dir, logger: logger, learned: map[int64]*WatermarkTemplate{}}
+// NewWatermarkStore は dir に覚えた型と残したコマを置く。manual は手で作った型（LoadWatermarks）で、覚えた型より先に使う。
+// dir が空なら覚えない（手で作った型だけを使う）
+func NewWatermarkStore(dir string, manual map[int64]*WatermarkTemplate, logger *slog.Logger) (*WatermarkStore, error) {
+	s := &WatermarkStore{dir: dir, manual: manual, logger: logger, learned: map[int64]*WatermarkTemplate{}}
 	if dir == "" {
 		return s, nil
 	}
@@ -90,12 +92,12 @@ func networkOf(channelID int64) int64 { return channelID / 100000 }
 // BS（4）と CS（6・7）は network_id が衛星ごとに 1 つで、局を見分けられないので覚えない
 func terrestrial(network int64) bool { return network >= 0x7880 && network <= 0x7FE8 }
 
-// Template は channelID の局の型。登録した型を先に使い、なければ覚えた型。どちらもなければ nil（s が nil なら登録した型だけ）
+// Template は channelID の局の型。手で作った型を先に使い、なければ覚えた型。どちらもなければ nil
 func (s *WatermarkStore) Template(channelID int64) *WatermarkTemplate {
-	if channelID <= 0 {
+	if s == nil || channelID <= 0 {
 		return nil
 	}
-	if t := Watermark(channelID); t != nil || s == nil {
+	if t := s.manual[networkOf(channelID)]; t != nil {
 		return t
 	}
 	s.mu.Lock()

@@ -170,7 +170,7 @@ func TestTitleKey(t *testing.T) {
 	}
 }
 
-// 登録していない局（network_id 32690）のチャンネルと、登録した局（32691）のチャンネル
+// 手で作った型のない局（network_id 32690）のチャンネルと、ある局（32691）のチャンネル
 const (
 	unregisteredChannel = 3269001024
 	registeredChannel   = 3269104120
@@ -179,13 +179,13 @@ const (
 func TestWatermarkStore(t *testing.T) {
 	dir := t.TempDir()
 	logger := slog.New(slog.DiscardHandler)
-	s, err := NewWatermarkStore(dir, logger)
+	s, err := NewWatermarkStore(dir, repoWatermarks(t), logger)
 	if err != nil {
 		t.Fatal(err)
 	}
 	recs := stationRecordings(withCM)
 	if s.Wants(registeredChannel) || s.Template(registeredChannel) == nil {
-		t.Fatal("登録した局は覚えず、登録した型を使う")
+		t.Fatal("手で作った型のある局は覚えず、その型を使う")
 	}
 	// BS（network_id 4）は衛星の局がみな同じ network_id なので覚えない
 	if s.Wants(400101) {
@@ -217,7 +217,7 @@ func TestWatermarkStore(t *testing.T) {
 		t.Fatal("型ができたら残したコマは消す")
 	}
 	// 作り直したら、覚えた型を読む
-	s2, err := NewWatermarkStore(dir, logger)
+	s2, err := NewWatermarkStore(dir, nil, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestWatermarkStore(t *testing.T) {
 }
 
 func TestRecordedLearnsWatermark(t *testing.T) {
-	store, err := NewWatermarkStore(t.TempDir(), slog.New(slog.DiscardHandler))
+	store, err := NewWatermarkStore(t.TempDir(), nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
