@@ -18,6 +18,7 @@ import {
 } from '../../lib/cmLibrary.ts';
 import { formatClockDuration } from '../../lib/format.ts';
 import { formatDate, formatTime } from '../../lib/time.ts';
+import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
 import { RecordedTabs } from '../recorded/RecordedTabs.tsx';
 import { useCanSeeCmLibrary } from './cmLibraryAccess.ts';
 
@@ -156,14 +157,14 @@ const CmReview = ({ entry, onClose }: { entry: CmLibraryEntry; onClose: () => vo
   return (
     <div className="mb-6 grid gap-4 rounded-lg bg-muted p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {entry.hasVideo ? (
-        // biome-ignore lint/a11y/useMediaCaption: 放送の CM で、字幕のファイルはない
-        <video
-          key={entry.id}
-          src={cmVideoUrl(entry.id)}
-          controls
-          autoPlay
-          className="aspect-video w-full rounded-md bg-black"
-        />
+        // 録画やクリップと同じプレイヤーで流す（覚えている音量で鳴らす）
+        <div className="min-w-0 overflow-hidden rounded-md">
+          <VideoFilePlayer
+            key={entry.id}
+            src={cmVideoUrl(entry.id)}
+            info={{ title: entry.programs.join('・') || entry.origin.programName }}
+          />
+        </div>
       ) : (
         <p className="muted">{t('cmLibrary.noVideo')}</p>
       )}
