@@ -94,6 +94,7 @@ func TestCMLibraryHarvest(t *testing.T) {
 		if err := srv.stepCMLibrary(context.Background(), state, now); err != nil {
 			t.Fatal(err)
 		}
+		state.wg.Wait()
 	}
 	want := []cmHarvestRequest{
 		{RecordedID: 7, VideoFileID: 70, ChannelID: 1, ProgramName: "集めた", StartAt: 7, Threads: 1},
@@ -150,16 +151,16 @@ func TestCMLibraryAdminOnly(t *testing.T) {
 	if code, _ := e.do(member, "PUT", "/api/kagami/cm-library/0123456789abcdef/verdict", `{"verdict":"cm"}`); code != 403 {
 		t.Errorf("管理者でなければ判定できない: %d", code)
 	}
-	if code, _ := e.do(member, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":true,"minPrograms":1,"harvestPerHour":6,"harvestThreads":1}`); code != 403 {
+	if code, _ := e.do(member, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":true,"minPrograms":1,"harvestParallel":1,"harvestThreads":1}`); code != 403 {
 		t.Errorf("管理者でなければ CM の設定を変えられない: %d", code)
 	}
-	if code, body := e.do(admin, "GET", "/api/kagami/cm-settings", ""); code != 200 || body != `{"useUnjudged":true,"minPrograms":1,"harvestPerHour":6,"harvestThreads":1}`+"\n" {
+	if code, body := e.do(admin, "GET", "/api/kagami/cm-settings", ""); code != 200 || body != `{"useUnjudged":true,"minPrograms":1,"harvestParallel":1,"harvestThreads":1}`+"\n" {
 		t.Errorf("CM の設定の既定: %d %s", code, body)
 	}
-	if code, _ := e.do(admin, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":true,"minPrograms":1,"harvestPerHour":6,"harvestThreads":99}`); code != 400 {
+	if code, _ := e.do(admin, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":true,"minPrograms":1,"harvestParallel":1,"harvestThreads":99}`); code != 400 {
 		t.Errorf("範囲の外のスレッドの数を断る: %d", code)
 	}
-	if code, body := e.do(admin, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":false,"minPrograms":2,"harvestPerHour":0,"harvestThreads":2}`); code != 200 || !strings.Contains(body, `"harvestPerHour":0`) {
+	if code, body := e.do(admin, "PUT", "/api/kagami/cm-settings", `{"useUnjudged":false,"minPrograms":2,"harvestParallel":0,"harvestThreads":2}`); code != 200 || !strings.Contains(body, `"harvestParallel":0`) {
 		t.Errorf("CM の設定を変える: %d %s", code, body)
 	}
 	if code, body := e.do(admin, "GET", "/api/kagami/cm-library", ""); code != 200 || !strings.Contains(body, "0123456789abcdef") {
@@ -215,6 +216,7 @@ func TestCMLibraryBackoff(t *testing.T) {
 	now := time.Now()
 	for _, at := range []time.Time{now, now.Add(time.Minute), now.Add(2 * time.Minute), now.Add(cmLibraryBackoff + time.Minute)} {
 		_ = srv.stepCMLibrary(context.Background(), state, at)
+		state.wg.Wait()
 	}
 	// 2 → 1 → （どちらも待つ）→ 2
 	if want := []int64{2, 1, 2}; !slices.Equal(got, want) {
@@ -222,9 +224,11 @@ func TestCMLibraryBackoff(t *testing.T) {
 	}
 }
 
-// TestCMLibraryPerHour は、1 時間に集め始める本数を CM の設定の上限までにし、0 なら集めないことを確かめる
-func TestCMLibraryPerHour(t *testing.T) {
+// TestCMLibraryParallel は、同時に集める本数を CM の設定の上限までにし、0 なら集めないことを確かめる
+func TestCMLibraryParallel(t *testing.T) {
+	var mu sync.Mutex
 	var got []int64
+	release := make(chan struct{})
 	backend := http.NewServeMux()
 	backend.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"total":3,"records":[
@@ -238,17 +242,25 @@ func TestCMLibraryPerHour(t *testing.T) {
 	})
 	harvested := map[string]bool{}
 	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		records := map[string]any{}
 		for id := range harvested {
 			records[id] = map[string]int{}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"records": records})
 	})
+	// 集めるのは release を受け取るまで終わらない
 	backend.HandleFunc("POST /cm/library/harvest", func(w http.ResponseWriter, r *http.Request) {
 		var req cmHarvestRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
 		got = append(got, req.RecordedID)
+		mu.Unlock()
+		<-release
+		mu.Lock()
 		harvested[strconv.FormatInt(req.RecordedID, 10)] = true
+		mu.Unlock()
 		_, _ = w.Write([]byte(`{}`))
 	})
 	fake := httptest.NewServer(backend)
@@ -257,26 +269,50 @@ func TestCMLibraryPerHour(t *testing.T) {
 	s := newTestStore(t)
 	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, store: s, client: fake.Client()}
 	settings := store.DefaultCMSettings
-	settings.HarvestPerHour = 0
+	settings.HarvestParallel = 0
 	if err := s.SetCMSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	state := newCMHarvestState()
-	now := time.Now()
-	_ = srv.stepCMLibrary(context.Background(), state, now)
-	if len(got) != 0 {
-		t.Fatalf("0 なら集めない: %v", got)
+	ctx := context.Background()
+	step := func() {
+		t.Helper()
+		if err := srv.stepCMLibrary(ctx, state, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func() int {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		return len(state.running)
+	}
+	step()
+	if running() != 0 {
+		t.Fatal("0 なら集めない")
 	}
 
-	settings.HarvestPerHour = 2
+	settings.HarvestParallel = 2
 	if err := s.SetCMSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	// 2 本集めたら、最初に集め始めてから 1 時間たつまで待つ
-	for _, at := range []time.Time{now, now.Add(time.Minute), now.Add(2 * time.Minute), now.Add(59 * time.Minute), now.Add(time.Hour)} {
-		_ = srv.stepCMLibrary(context.Background(), state, at)
+	// 2 本まで同時に集め、どちらかが終わるまで次を渡さない
+	step()
+	step()
+	if n := running(); n != 2 {
+		t.Fatalf("同時に集めている: %d 本、2 本のはず", n)
 	}
-	if want := []int64{3, 2, 1}; !slices.Equal(got, want) {
+	release <- struct{}{}
+	<-state.finished
+	step()
+	if n := running(); n != 2 {
+		t.Fatalf("1 本終えたあとに集めている: %d 本、2 本のはず", n)
+	}
+	close(release)
+	state.wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(got)
+	if want := []int64{1, 2, 3}; !slices.Equal(got, want) {
 		t.Errorf("渡した録画: %v、%v のはず", got, want)
 	}
 }

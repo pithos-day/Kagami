@@ -329,11 +329,12 @@ export const ja = {
     '録画から CM を集めるときの負荷の上限と、集めた CM の使い方です。録画の CM は見分け方 E で見つけます。',
   'appSettings.cm.harvest': '録画から CM を集める',
   'appSettings.cm.harvest.description':
-    'エンコードした録画を新しい順に 1 本ずつ解析し、CM を 1 本ずつ映像と指紋で残します。NHK の録画は集めません。',
-  'appSettings.cm.harvestPerHour': '1 時間に集める録画の数',
-  'appSettings.cm.harvestPerHour.hint': '0 にすると集めません。録画 1 本で数分かかります',
-  'appSettings.cm.harvestThreads': '使うスレッドの数',
-  'appSettings.cm.harvestThreads.hint': '1 でおよそ CPU 1 コア分。増やすと速く、重くなります',
+    'エンコードした録画を新しい順に解析して CM を見つけ、CM を 1 本ずつ映像と指紋で残します。見つけた CM は録画の画面やサムネイルでも使います。NHK の録画は集めません。',
+  'appSettings.cm.harvestParallel': '同時に集める録画の数',
+  'appSettings.cm.harvestParallel.hint': '0 にすると集めません。録画 1 本で数分かかります',
+  'appSettings.cm.harvestThreads': '1 本あたりのスレッドの数',
+  'appSettings.cm.harvestThreads.hint':
+    '1 でおよそ CPU 1 コア分。使う CPU は「同時に集める録画の数 × スレッドの数」コアほどです',
   'appSettings.cm.match': '指紋で CM を見つけるとき',
   'appSettings.cm.match.description':
     'ライブで CM を指紋から見つける機能（準備中）で使う CM の条件です。今はまだどこにも効きません。「CM じゃない」と判定した CM は使わず、「CM」と判定した CM はいつも使います。',

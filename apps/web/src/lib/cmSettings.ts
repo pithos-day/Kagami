@@ -3,7 +3,7 @@ import type { CmSettings } from '../api/kagami/cmSettings.ts';
 /** 決められる範囲。server の store.MaxCM… と同じ */
 export const CM_SETTINGS_RANGE = {
   minPrograms: { min: 1, max: 20 },
-  harvestPerHour: { min: 0, max: 60 },
+  harvestParallel: { min: 0, max: 4 },
   harvestThreads: { min: 1, max: 8 },
 } as const;
 
@@ -24,14 +24,14 @@ export const buildCmSettings = (
   texts: Record<CmSettingsNumberField, string>,
 ): { settings: CmSettings } | { invalid: CmSettingsNumberField[] } => {
   const minPrograms = parseCmSetting('minPrograms', texts.minPrograms);
-  const harvestPerHour = parseCmSetting('harvestPerHour', texts.harvestPerHour);
+  const harvestParallel = parseCmSetting('harvestParallel', texts.harvestParallel);
   const harvestThreads = parseCmSetting('harvestThreads', texts.harvestThreads);
-  if (minPrograms === undefined || harvestPerHour === undefined || harvestThreads === undefined) {
+  if (minPrograms === undefined || harvestParallel === undefined || harvestThreads === undefined) {
     const invalid: CmSettingsNumberField[] = [];
     if (minPrograms === undefined) invalid.push('minPrograms');
-    if (harvestPerHour === undefined) invalid.push('harvestPerHour');
+    if (harvestParallel === undefined) invalid.push('harvestParallel');
     if (harvestThreads === undefined) invalid.push('harvestThreads');
     return { invalid };
   }
-  return { settings: { useUnjudged, minPrograms, harvestPerHour, harvestThreads } };
+  return { settings: { useUnjudged, minPrograms, harvestParallel, harvestThreads } };
 };

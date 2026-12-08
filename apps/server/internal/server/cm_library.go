@@ -11,18 +11,19 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
 // 録画から集めた CM。transcoder が録画を見分け方 E で解析し、CM 1 本ずつの音の指紋と 360p の映像を残す。
-// ここでは集めていない録画を 1 本ずつ transcoder に渡す。CPU を使いすぎないよう、1 時間に渡す本数と
-// ffmpeg のスレッドの数に上限を付ける（CM の設定）。
+// ここでは集めていない録画を transcoder に渡す。CPU を使いすぎないよう、同時に集める本数と
+// ffmpeg のスレッドの数に上限を付ける（CM の設定。使う CPU はおよそ本数 × スレッドの数のコア）。
 // 集めた CM の一覧・映像・判定は管理者だけが使える（transcoder の /cm/library/ へ転送する）
 
 const (
-	// 集めていない録画を探す間隔。1 回に 1 本ずつ集める
+	// 集めていない録画を探す間隔（集め終えたときは待たずに探す）
 	cmLibraryInterval = time.Minute
 	// 録画 1 本から集めるのにかける時間の上限（解析と、CM 1 本ずつの切り出し）
 	cmLibraryHarvestTimeout = 30 * time.Minute
@@ -37,27 +38,45 @@ const (
 // cmLibraryIDPattern は集めた CM の ID（transcoder の cmlibrary と同じ形）
 var cmLibraryIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// KeepCMLibrary は録画から CM を集める（CM の設定の上限の中で）
+// KeepCMLibrary は録画から CM を集める（CM の設定の上限の中で）。1 本集め終えたら、待たずに次を探す
 func KeepCMLibrary(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
 	state := newCMHarvestState()
-	runEvery(ctx, cfg.Logger, cmLibraryInterval, func(warn func(string, error)) {
-		warn("録画から CM を集められません", srv.stepCMLibrary(ctx, state, time.Now()))
-	})
+	t := time.NewTicker(cmLibraryInterval)
+	defer t.Stop()
+	for {
+		if err := srv.stepCMLibrary(ctx, state, time.Now()); err != nil && ctx.Err() == nil {
+			cfg.Logger.Warn("録画から CM を集められません", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			state.wg.Wait()
+			return
+		case <-t.C:
+		case <-state.finished:
+		}
+	}
 }
 
-// cmHarvestState は CM を集めた記録（再起動したら忘れる）
+// cmHarvestState は CM を集めている・集めた記録（再起動したら忘れる）
 type cmHarvestState struct {
+	mu sync.Mutex
+	// running は集めている録画
+	running map[int64]bool
 	// backoff は集められなかった録画と、次に集め直す時刻
 	backoff map[int64]time.Time
-	// started は直近 1 時間に集め始めた時刻（1 時間あたりの上限に使う）
-	started []time.Time
-	// detected は CM を検出し終えたと分かっている録画ファイル（聞き直さない）
+	// detected は CM を検出し終えたと分かっている録画ファイル（聞き直さない。stepCMLibrary だけが使う）
 	detected map[int64]bool
+	// finished は 1 本集め終えたことを知らせる（次を待たずに探す）
+	finished chan struct{}
+	wg       sync.WaitGroup
 }
 
 func newCMHarvestState() *cmHarvestState {
-	return &cmHarvestState{backoff: map[int64]time.Time{}, detected: map[int64]bool{}}
+	return &cmHarvestState{
+		running: map[int64]bool{}, backoff: map[int64]time.Time{}, detected: map[int64]bool{},
+		finished: make(chan struct{}, 1),
+	}
 }
 
 // detectedCM は録画ファイルの CM を検出し終えているか。まだ（pending）のときだけ false。
@@ -73,12 +92,6 @@ func (srv *Server) detectedCM(ctx context.Context, state *cmHarvestState, videoF
 	return true
 }
 
-// allow は now に 1 本集め始めてよいか。perHour は 1 時間あたりの上限（0 なら集めない）
-func (s *cmHarvestState) allow(now time.Time, perHour int) bool {
-	s.started = slices.DeleteFunc(s.started, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
-	return len(s.started) < perHour
-}
-
 // cmHarvestRequest は transcoder に渡す、録画 1 本から CM を集める依頼
 type cmHarvestRequest struct {
 	RecordedID  int64  `json:"recordedId"`
@@ -90,34 +103,70 @@ type cmHarvestRequest struct {
 	Threads int `json:"threads"`
 }
 
-// stepCMLibrary は集めていない録画を 1 本探して、transcoder に渡す（新しい録画から）。
-// 1 時間に集め始めた本数が CM の設定の上限に届いていれば、何もしない。
+// stepCMLibrary は集めていない録画を探して、CM の設定の同時に集める本数に届くまで transcoder に渡す（新しい録画から）。
+// 渡した録画は裏で集め、集め終えるのを待たない（state.wg で待てる）。
 // 集められなかった録画は backoff に入れ、しばらくはほかの録画を先に集める（1 本で止まらないように）
 func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now time.Time) error {
 	settings := srv.store.CMSettings()
-	if !state.allow(now, settings.HarvestPerHour) {
+	free := func() bool {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		return len(state.running) < settings.HarvestParallel
+	}
+	if !free() {
 		return nil
 	}
-	backoff := state.backoff
 	var harvested struct {
 		Records map[string]json.RawMessage `json:"records"`
 	}
 	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvested"), &harvested); err != nil {
 		return err
 	}
-	// 集め終えた録画でも、CM の検出の結果がなければ（前の版で集めたもの）もう一度頼む（transcoder は解析だけする）
-	next, err := srv.nextCMHarvest(ctx, func(id, videoFileID int64) bool {
-		if now.Before(backoff[id]) {
-			return true
+	for free() {
+		// 集め終えた録画でも、CM の検出の結果がなければ（前の版で集めたもの）もう一度頼む（transcoder は解析だけする）
+		next, err := srv.nextCMHarvest(ctx, func(id, videoFileID int64) bool {
+			state.mu.Lock()
+			skip := state.running[id] || now.Before(state.backoff[id])
+			state.mu.Unlock()
+			if skip {
+				return true
+			}
+			_, ok := harvested.Records[strconv.FormatInt(id, 10)]
+			return ok && srv.detectedCM(ctx, state, videoFileID)
+		})
+		if err != nil || next == nil {
+			return err
 		}
-		_, ok := harvested.Records[strconv.FormatInt(id, 10)]
-		return ok && srv.detectedCM(ctx, state, videoFileID)
-	})
-	if err != nil || next == nil {
-		return err
+		next.Threads = settings.HarvestThreads
+		state.mu.Lock()
+		state.running[next.RecordedID] = true
+		state.mu.Unlock()
+		state.wg.Add(1)
+		go func() {
+			defer state.wg.Done()
+			err := srv.harvestCM(ctx, *next)
+			state.mu.Lock()
+			delete(state.running, next.RecordedID)
+			if err != nil {
+				state.backoff[next.RecordedID] = now.Add(cmLibraryBackoff)
+			} else {
+				delete(state.backoff, next.RecordedID)
+			}
+			state.mu.Unlock()
+			if err != nil && ctx.Err() == nil {
+				srv.cfg.Logger.Warn("録画から CM を集められません", "recordedId", next.RecordedID, "err", err)
+			}
+			select {
+			case state.finished <- struct{}{}:
+			default:
+			}
+		}()
 	}
-	next.Threads = settings.HarvestThreads
-	state.started = append(state.started, now)
+	return nil
+}
+
+// harvestCM は transcoder に録画 1 本から CM を集めさせ、集め終えるまで待つ
+func (srv *Server) harvestCM(ctx context.Context, next cmHarvestRequest) error {
 	body, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -132,18 +181,15 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 	// 集めるのに時間がかかるので、ふだんの上限を使わない
 	res, err := (&http.Client{}).Do(req)
 	if err != nil {
-		backoff[next.RecordedID] = now.Add(cmLibraryBackoff)
 		return err
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusOK {
-		delete(backoff, next.RecordedID)
 		return nil
 	}
 	// 録画中（409）や失敗は、しばらくしてから集め直す（transcoder も何度か失敗したらあきらめる）
-	backoff[next.RecordedID] = now.Add(cmLibraryBackoff)
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-	return fmt.Errorf("録画 %d: %d %s", next.RecordedID, res.StatusCode, bytes.TrimSpace(b))
+	return fmt.Errorf("%d %s", res.StatusCode, bytes.TrimSpace(b))
 }
 
 // cmVideoFile は EPGStation の録画のファイル

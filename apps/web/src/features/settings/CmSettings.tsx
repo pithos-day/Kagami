@@ -19,14 +19,14 @@ type Texts = Record<CmSettingsNumberField, string>;
 
 const toTexts = (s: Settings): Texts => ({
   minPrograms: String(s.minPrograms),
-  harvestPerHour: String(s.harvestPerHour),
+  harvestParallel: String(s.harvestParallel),
   harvestThreads: String(s.harvestThreads),
 });
 
 const same = (a: Settings, b: Settings) =>
   a.useUnjudged === b.useUnjudged &&
   a.minPrograms === b.minPrograms &&
-  a.harvestPerHour === b.harvestPerHour &&
+  a.harvestParallel === b.harvestParallel &&
   a.harvestThreads === b.harvestThreads;
 
 /** 数を入れる 1 項目。範囲の外なら理由を出す */
@@ -128,7 +128,7 @@ export const CmSettings = () => {
             {t('appSettings.cm.harvest.description')}
           </p>
           <div className="flex flex-wrap gap-5">
-            {field('harvestPerHour')}
+            {field('harvestParallel')}
             {field('harvestThreads')}
           </div>
         </section>

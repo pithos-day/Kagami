@@ -63,7 +63,7 @@ func TestRefreshProgramsKeepsLast(t *testing.T) {
 			return nil, errors.New("つながらない")
 		}
 		return want, nil
-	}, "", nil, NewGate(), slog.New(slog.DiscardHandler))
+	}, "", nil, NewGate(1), slog.New(slog.DiscardHandler))
 	l.now = func() time.Time { return now }
 	l.channels["k"] = 300003
 	l.refreshPrograms(context.Background(), "k")
@@ -142,7 +142,7 @@ func runLiveLogo(t *testing.T, programs func(base time.Time) ProgramSource, setu
 	if programs != nil {
 		source = programs(base)
 	}
-	l := NewLive(fakeWindow{segs}, run, source, t.TempDir(), store, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(fakeWindow{segs}, run, source, t.TempDir(), store, NewGate(1), slog.New(slog.DiscardHandler))
 	if setup != nil {
 		setup(l)
 	}

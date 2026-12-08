@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
@@ -30,6 +31,8 @@ const (
 	sameMinFraction = 0.05
 	// 録画から集めるのに失敗しても、この回数まではやり直す（EPGStation につながらないときなど）
 	harvestAttempts = 3
+	// MaxParallel は同時に集める録画の数の上限（server の CM の設定の上限と同じ）
+	MaxParallel = 4
 )
 
 // Request は録画 1 本から CM を集める依頼
@@ -60,19 +63,26 @@ type Media interface {
 	Clip(ctx context.Context, videoFileID int64, from, seconds float64, dir string, threads int) error
 }
 
-// Harvester は録画から CM を集める。1 本ずつ動く
+// Harvester は録画から CM を集める。同時に MaxParallel 本まで（何本にするかは server が決める）
 type Harvester struct {
 	lib      *Library
 	analyzer Analyzer
 	media    Media
 	sem      chan struct{}
+	mu       sync.Mutex
+	// running は集めている録画（同じ録画を 2 本同時に集めない）
+	running map[int64]bool
 	// failures は録画ごとの失敗した回数（再起動したら数え直す）
 	failures map[int64]int
 }
 
 func NewHarvester(lib *Library, analyzer Analyzer, media Media) *Harvester {
-	return &Harvester{lib: lib, analyzer: analyzer, media: media, sem: make(chan struct{}, 1), failures: map[int64]int{}}
+	return &Harvester{lib: lib, analyzer: analyzer, media: media, sem: make(chan struct{}, MaxParallel),
+		running: map[int64]bool{}, failures: map[int64]int{}}
 }
+
+// ErrBusy はその録画をもう集めているとき
+var ErrBusy = errors.New("この録画はもう集めています")
 
 // ErrRecording は録画中で、まだ集めないとき
 var ErrRecording = cmsignal.ErrRecording
@@ -88,6 +98,18 @@ func (h *Harvester) Harvest(ctx context.Context, req Request) (Harvested, error)
 		return Harvested{}, ctx.Err()
 	}
 	defer func() { <-h.sem }()
+	h.mu.Lock()
+	if h.running[req.RecordedID] {
+		h.mu.Unlock()
+		return Harvested{}, ErrBusy
+	}
+	h.running[req.RecordedID] = true
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.running, req.RecordedID)
+		h.mu.Unlock()
+	}()
 	l := h.lib
 	l.mu.Lock()
 	done, ok := l.harvested[req.RecordedID]
@@ -107,13 +129,18 @@ func (h *Harvester) Harvest(ctx context.Context, req Request) (Harvested, error)
 		if errors.Is(err, ErrRecording) || ctx.Err() != nil {
 			return Harvested{}, err
 		}
+		h.mu.Lock()
 		h.failures[req.RecordedID]++
-		if h.failures[req.RecordedID] < harvestAttempts {
+		retry := h.failures[req.RecordedID] < harvestAttempts
+		h.mu.Unlock()
+		if retry {
 			return Harvested{}, err
 		}
 		result = Harvested{Skipped: err.Error()}
 	}
+	h.mu.Lock()
 	delete(h.failures, req.RecordedID)
+	h.mu.Unlock()
 	result.At = l.now().UnixMilli()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -187,28 +214,8 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 
 	l.mu.Lock()
 	if it := l.sameLocked(print, length); it != nil {
-		e := it.entry
-		if slices.Contains(e.Sightings, sighting) {
-			// 途中で止まった録画を集め直した
-			l.mu.Unlock()
-			return false, nil
-		}
-		e.Sightings = append(slices.Clone(e.Sightings), sighting)
-		e.Airings = len(e.Sightings)
-		if program != "" && !slices.Contains(e.Programs, program) {
-			e.Programs = append(slices.Clone(e.Programs), program)
-		}
-		if network > 0 && !slices.Contains(e.Networks, network) {
-			e.Networks = append(slices.Clone(e.Networks), network)
-		}
-		e.FirstAiredAt = min(e.FirstAiredAt, airedAt)
-		e.LastAiredAt = max(e.LastAiredAt, airedAt)
-		err := l.saveEntryLocked(e)
-		if err == nil {
-			it.entry = e
-		}
-		l.mu.Unlock()
-		return false, err
+		defer l.mu.Unlock()
+		return false, l.addSightingLocked(it, sighting, program, network, airedAt)
 	}
 	l.mu.Unlock()
 
@@ -247,12 +254,40 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// 映像を作っているあいだに、同時に集めているほかの録画が同じ CM を足していれば、そちらにまとめる
+	if it := l.sameLocked(print, length); it != nil {
+		_ = os.RemoveAll(dir)
+		return false, l.addSightingLocked(it, sighting, program, network, airedAt)
+	}
 	if err := l.saveEntryLocked(e); err != nil {
 		_ = os.RemoveAll(dir)
 		return false, err
 	}
 	l.addLocked(e, print)
 	return true, nil
+}
+
+// addSightingLocked は集めた CM の it に、流れたこと（sighting）を足す。もう足してあれば何もしない（途中で止まった録画を集め直した）
+func (l *Library) addSightingLocked(it *item, sighting, program string, network, airedAt int64) error {
+	e := it.entry
+	if slices.Contains(e.Sightings, sighting) {
+		return nil
+	}
+	e.Sightings = append(slices.Clone(e.Sightings), sighting)
+	e.Airings = len(e.Sightings)
+	if program != "" && !slices.Contains(e.Programs, program) {
+		e.Programs = append(slices.Clone(e.Programs), program)
+	}
+	if network > 0 && !slices.Contains(e.Networks, network) {
+		e.Networks = append(slices.Clone(e.Networks), network)
+	}
+	e.FirstAiredAt = min(e.FirstAiredAt, airedAt)
+	e.LastAiredAt = max(e.LastAiredAt, airedAt)
+	if err := l.saveEntryLocked(e); err != nil {
+		return err
+	}
+	it.entry = e
+	return nil
 }
 
 // sameLocked は print と同じ CM（始まりがそろい、長さが同じ）。なければ nil

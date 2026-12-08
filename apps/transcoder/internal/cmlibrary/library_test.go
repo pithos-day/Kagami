@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
@@ -326,5 +327,61 @@ func TestOpenRemovesBroken(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, id)); !os.IsNotExist(err) {
 			t.Errorf("%s を消していない: %v", id, err)
 		}
+	}
+}
+
+// raceMedia は、最初の 2 回の Clip を 2 本そろうまで待たせる（同時に集める録画が同じ CM を映像にしている途中を作る）
+type raceMedia struct {
+	fakeMedia
+	mu      sync.Mutex
+	clips   int
+	barrier sync.WaitGroup
+}
+
+func (m *raceMedia) Clip(ctx context.Context, id int64, from, seconds float64, dir string, threads int) error {
+	m.mu.Lock()
+	m.clips++
+	wait := m.clips <= 2
+	m.mu.Unlock()
+	if wait {
+		m.barrier.Done()
+		m.barrier.Wait()
+	}
+	return m.fakeMedia.Clip(ctx, id, from, seconds, dir, threads)
+}
+
+// TestHarvestParallel は、2 本の録画を同時に集めて、どちらにも初めて流れた同じ CM を 1 本にまとめることを確かめる
+func TestHarvestParallel(t *testing.T) {
+	// どちらも CM B で始まる（録画 1 は B・A、録画 2 は B・D）
+	recs := map[int64]recording{
+		10: makeRecording(part{1, 300, false}, part{102, 15, true}, part{101, 15, true}, part{2, 255, false}),
+		20: makeRecording(part{3, 200, false}, part{102, 15, true}, part{104, 15, true}, part{4, 155, false}),
+	}
+	lib, err := Open(t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	media := &raceMedia{fakeMedia: fakeMedia(recs)}
+	media.barrier.Add(2)
+	h := NewHarvester(lib, fakeAnalyzer(recs), media)
+	var wg sync.WaitGroup
+	for _, id := range []int64{1, 2} {
+		wg.Go(func() {
+			if _, err := h.Harvest(context.Background(), Request{RecordedID: id, VideoFileID: id * 10, ProgramName: strconv.FormatInt(id, 10)}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	entries := lib.Entries()
+	if len(entries) != 3 {
+		t.Fatalf("CM が %d 本、3 本のはず", len(entries))
+	}
+	airings := 0
+	for _, e := range entries {
+		airings += e.Airings
+	}
+	if airings != 4 {
+		t.Errorf("流れた回数の合計: %d、4 のはず", airings)
 	}
 }

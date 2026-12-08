@@ -175,8 +175,8 @@ func run(logger *slog.Logger) error {
 		storyboards = sb
 	}
 	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
-	// CM を見分ける手がかり（試験的な機能）。画面で開いたときだけ解析する。解析の ffmpeg は録画とライブで 1 つずつ
-	cmGate := cmsignal.NewGate()
+	// CM を見分ける手がかり。解析の ffmpeg は、ライブ（試験的な機能）は 1 つずつ。
+	// 録画は CM を集めるときだけ解析し、同時に動かす数は server の CM の設定で決める（ここでは上限だけ）
 	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
 	manual, err := manualWatermarks()
 	if err != nil {
@@ -191,9 +191,9 @@ func run(logger *slog.Logger) error {
 	cmPrograms := func(ctx context.Context, channelID int64, from time.Time) ([][2]int64, error) {
 		return epgstation.Programs(ctx, cfg.EPGStationURL, channelID, from, 1)
 	}
-	cmLive := cmsignal.NewLive(ts, cmRun, cmPrograms, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmGate, logger)
+	cmLive := cmsignal.NewLive(ts, cmRun, cmPrograms, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmsignal.NewGate(1), logger)
 	go cmLive.Run(ctx)
-	cmRecorded := cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger)
+	cmRecorded := cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmsignal.NewGate(cmlibrary.MaxParallel), logger)
 	// 解析した結果は録画ごとに残し、再起動しても解析し直さない
 	if err := cmRecorded.UseCache(cfg.CMSignalsDir); err != nil {
 		return err

@@ -243,7 +243,7 @@ func TestRecordedLearnsWatermark(t *testing.T) {
 		}
 		return Signals{Silences: [][2]float64{}, Cuts: []float64{}, Frames: learnMinFrames, Samples: SampleFrames(rightCorners(recs[id]), opts.Samples)}, nil
 	}
-	r := NewRecorded(fakeRecordedSource{finished: true}, run, store, NewGate(), slog.New(slog.DiscardHandler))
+	r := NewRecorded(fakeRecordedSource{finished: true}, run, store, NewGate(1), slog.New(slog.DiscardHandler))
 	waitReady := func(id int64, title string) Signals {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)

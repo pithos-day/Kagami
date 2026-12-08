@@ -125,7 +125,7 @@ func TestLiveGet(t *testing.T) {
 		// まとまりの先頭から 3 秒目に 1 秒の無音、5 秒目にシーンチェンジ
 		return Signals{Silences: [][2]float64{{3, 4}}, Cuts: []float64{5}}, nil
 	}
-	l := NewLive(fakeWindow{segs}, run, nil, "", nil, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(fakeWindow{segs}, run, nil, "", nil, NewGate(1), slog.New(slog.DiscardHandler))
 	from, to := base, base.Add(64*time.Second)
 
 	first := l.Get("k", 0, from, to)
@@ -184,10 +184,10 @@ func TestRecordedGet(t *testing.T) {
 		return Signals{Silences: [][2]float64{{1, 2}}, Cuts: []float64{}}, nil
 	}
 	logger := slog.New(slog.DiscardHandler)
-	if state, _, _ := NewRecorded(fakeRecordedSource{finished: false}, run, nil, NewGate(), logger).Get(context.Background(), 1, 0, ""); state != Recording {
+	if state, _, _ := NewRecorded(fakeRecordedSource{finished: false}, run, nil, NewGate(1), logger).Get(context.Background(), 1, 0, ""); state != Recording {
 		t.Fatalf("録画中は解析しない: %s", state)
 	}
-	r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+	r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(1), logger)
 	if state, _, _ := r.Get(context.Background(), 1, 0, ""); state != Pending {
 		t.Fatalf("最初は解析中: %s", state)
 	}
@@ -246,7 +246,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 		runs.Add(1)
 		return Signals{Silences: [][2]float64{}, Cuts: []float64{}}, nil
 	}
-	l := NewLive(win, run, nil, "", nil, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(win, run, nil, "", nil, NewGate(1), slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go l.Run(ctx)
@@ -349,7 +349,7 @@ func TestRecordedCache(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	dir := t.TempDir()
 	open := func() *Recorded {
-		r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+		r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(1), logger)
 		if err := r.UseCache(dir); err != nil {
 			t.Fatal(err)
 		}
@@ -390,7 +390,7 @@ func TestRecordedPeek(t *testing.T) {
 	}
 	logger := slog.New(slog.DiscardHandler)
 	dir := t.TempDir()
-	r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+	r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(1), logger)
 	if err := r.UseCache(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestRecordedPeek(t *testing.T) {
 	if _, err := r.Wait(context.Background(), 1, 3269404144, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	restarted := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+	restarted := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(1), logger)
 	if err := restarted.UseCache(dir); err != nil {
 		t.Fatal(err)
 	}

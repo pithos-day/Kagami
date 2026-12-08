@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -12,21 +13,45 @@ type CMSettings struct {
 	UseUnjudged bool `json:"useUnjudged"`
 	// MinPrograms は判定していない CM を使うのに要る、流れた番組の数
 	MinPrograms int `json:"minPrograms"`
-	// HarvestPerHour は録画から CM を集める本数の 1 時間あたりの上限。0 なら集めない
-	HarvestPerHour int `json:"harvestPerHour"`
+	// HarvestParallel は録画から CM を同時に集める本数の上限。0 なら集めない
+	HarvestParallel int `json:"harvestParallel"`
 	// HarvestThreads は CM を集めるときの解析とエンコードに使う ffmpeg のスレッドの上限（1 でおよそ 1 コア）
 	HarvestThreads int `json:"harvestThreads"`
 }
 
 // CM の設定で決められる範囲。画面の lib/cmSettings.ts と同じ
 const (
-	MaxCMMinPrograms    = 20
-	MaxCMHarvestPerHour = 60
-	MaxCMHarvestThreads = 8
+	MaxCMMinPrograms     = 20
+	MaxCMHarvestParallel = 4
+	MaxCMHarvestThreads  = 8
 )
 
-// DefaultCMSettings は CM の設定の既定。集めるのは 1 時間に 6 本まで、1 スレッド（1 コアほど）
-var DefaultCMSettings = CMSettings{UseUnjudged: true, MinPrograms: 1, HarvestPerHour: 6, HarvestThreads: 1}
+// DefaultCMSettings は CM の設定の既定。集めるのは同時に 1 本、1 スレッド（1 コアほど）
+var DefaultCMSettings = CMSettings{UseUnjudged: true, MinPrograms: 1, HarvestParallel: 1, HarvestThreads: 1}
+
+// UnmarshalJSON は、同時に集める本数のない設定（1 時間あたりの本数で決めていた前の版）を読む。
+// 前の版で 0（集めない）にしていれば 0、ほかは既定の 1 にする
+func (c *CMSettings) UnmarshalJSON(b []byte) error {
+	type plain CMSettings
+	var v struct {
+		plain
+		HarvestParallel *int `json:"harvestParallel"`
+		HarvestPerHour  *int `json:"harvestPerHour"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*c = CMSettings(v.plain)
+	switch {
+	case v.HarvestParallel != nil:
+		c.HarvestParallel = *v.HarvestParallel
+	case v.HarvestPerHour != nil && *v.HarvestPerHour == 0:
+		c.HarvestParallel = 0
+	default:
+		c.HarvestParallel = DefaultCMSettings.HarvestParallel
+	}
+	return nil
+}
 
 var ErrInvalidCMSettings = errors.New("CM の設定が正しくありません")
 
@@ -34,8 +59,8 @@ func (c CMSettings) validate() error {
 	switch {
 	case c.MinPrograms < 1 || c.MinPrograms > MaxCMMinPrograms:
 		return fmt.Errorf("%w: 流れた番組の数は 1〜%d にしてください", ErrInvalidCMSettings, MaxCMMinPrograms)
-	case c.HarvestPerHour < 0 || c.HarvestPerHour > MaxCMHarvestPerHour:
-		return fmt.Errorf("%w: 1 時間に集める本数は 0〜%d にしてください", ErrInvalidCMSettings, MaxCMHarvestPerHour)
+	case c.HarvestParallel < 0 || c.HarvestParallel > MaxCMHarvestParallel:
+		return fmt.Errorf("%w: 同時に集める本数は 0〜%d にしてください", ErrInvalidCMSettings, MaxCMHarvestParallel)
 	case c.HarvestThreads < 1 || c.HarvestThreads > MaxCMHarvestThreads:
 		return fmt.Errorf("%w: スレッドの数は 1〜%d にしてください", ErrInvalidCMSettings, MaxCMHarvestThreads)
 	}

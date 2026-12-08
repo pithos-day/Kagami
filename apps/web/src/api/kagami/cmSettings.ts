@@ -8,7 +8,7 @@ export type CmSettings = {
   /** 判定していない CM を使うのに要る、流れた番組の数 */
   minPrograms: number;
   /** 録画から CM を集める本数の 1 時間あたりの上限（0 なら集めない） */
-  harvestPerHour: number;
+  harvestParallel: number;
   /** CM を集めるときの ffmpeg のスレッドの上限（1 でおよそ 1 コア） */
   harvestThreads: number;
 };

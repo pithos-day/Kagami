@@ -229,10 +229,10 @@ func (r *Recorded) pruneLocked() {
 	}
 }
 
-// Gate は解析の ffmpeg を 1 つずつ動かす（録画とライブで共有し、視聴の変換を邪魔しないようにする）
+// Gate は解析の ffmpeg を同時に n 個まで動かす（視聴の変換を邪魔しないようにする）
 type Gate struct{ ch chan struct{} }
 
-func NewGate() *Gate { return &Gate{ch: make(chan struct{}, 1)} }
+func NewGate(n int) *Gate { return &Gate{ch: make(chan struct{}, n)} }
 
 // Do は順番を待ってから f を動かす。待っている間に ctx が終わったら ctx のエラーを返す
 func (g *Gate) Do(ctx context.Context, f func() error) error {
