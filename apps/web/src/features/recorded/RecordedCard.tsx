@@ -8,7 +8,6 @@ import { formatBytes } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLabel } from '../channels/ChannelLabel.tsx';
 import { RecordedThumbnail } from './RecordedThumbnail.tsx';
-import type { ThumbnailPattern } from './thumbnailPattern.ts';
 
 type Item = Omit<Parameters<typeof RecordedThumbnail>[0]['item'], 'videoFiles'> & {
   name: string;
@@ -19,10 +18,9 @@ type Item = Omit<Parameters<typeof RecordedThumbnail>[0]['item'], 'videoFiles'> 
 };
 
 /**
- * 録画の一覧の 1 件。サムネイル・チャンネルと時刻・番組名・予約した人・お気に入りとコメントの数。
- * pattern はサムネイルの選び方（試験的な機能。録画一覧のページだけが渡す）
+ * 録画の一覧の 1 件。サムネイル・チャンネルと時刻・番組名・予約した人・お気に入りとコメントの数
  */
-export const RecordedCard = ({ item, pattern }: { item: Item; pattern?: ThumbnailPattern }) => {
+export const RecordedCard = ({ item }: { item: Item }) => {
   const meta = useRecordedMeta();
   const owner = meta.data?.owners[item.id];
   const favorites = meta.data?.favorites[item.id] ?? 0;
@@ -32,7 +30,7 @@ export const RecordedCard = ({ item, pattern }: { item: Item; pattern?: Thumbnai
   const size = item.videoFiles?.reduce((sum, file) => sum + file.size, 0) ?? 0;
   return (
     <Link to={`/recorded/${item.id}`} className="recorded-card">
-      <RecordedThumbnail item={item} pattern={pattern} />
+      <RecordedThumbnail item={item} />
       <div className="list-meta">
         {item.channelId !== undefined && <ChannelLabel channelId={item.channelId} />}
         <p>{formatRange(item.startAt, item.endAt)}</p>

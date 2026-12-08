@@ -198,6 +198,20 @@ type cmVideoFile struct {
 	Type string `json:"type"`
 }
 
+// cmTargetFile は録画の CM を検出するファイル。録画の画面・サムネイルと同じく、Kagami がエンコードした mp4 を先に、
+// なければ最初の mp4。なければ 0（TS は途中から正しく読めないので使わない）
+func cmTargetFile(s *store.Store, recordedID int64, files []cmVideoFile) int64 {
+	if a, ok := s.Archive(recordedID); ok && a.EncodedVideoFileID > 0 && slices.ContainsFunc(files, func(f cmVideoFile) bool {
+		return f.ID == a.EncodedVideoFileID && f.Type == "encoded"
+	}) {
+		return a.EncodedVideoFileID
+	}
+	if i := slices.IndexFunc(files, func(f cmVideoFile) bool { return f.Type == "encoded" }); i >= 0 {
+		return files[i].ID
+	}
+	return 0
+}
+
 // nextCMHarvest は集めていない録画のうち、いちばん新しいもの。なければ nil。
 // エンコードした mp4 のある、録画中でもゴミ箱でもない録画だけ（TS は途中から正しく読めないので使わない）。
 // CM の流れないチャンネル（NHK）の録画は集めない
@@ -227,18 +241,7 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID, vide
 			if r.IsRecording || noCM[r.ChannelID] || srv.store.IsTrashed(r.ID) {
 				continue
 			}
-			// 録画の画面と同じファイルを選ぶ（Kagami がエンコードした mp4 を先に）。解析の結果を画面の CM の区間にも使う
-			var file int64
-			if a, ok := srv.store.Archive(r.ID); ok && a.EncodedVideoFileID > 0 && slices.ContainsFunc(r.VideoFiles, func(f cmVideoFile) bool {
-				return f.ID == a.EncodedVideoFileID && f.Type == "encoded"
-			}) {
-				file = a.EncodedVideoFileID
-			}
-			for _, f := range r.VideoFiles {
-				if file == 0 && f.Type == "encoded" {
-					file = f.ID
-				}
-			}
+			file := cmTargetFile(srv.store, r.ID, r.VideoFiles)
 			if file > 0 && !done(r.ID, file) {
 				return &cmHarvestRequest{RecordedID: r.ID, VideoFileID: file, ChannelID: r.ChannelID, ProgramName: r.Name, StartAt: r.StartAt}, nil
 			}

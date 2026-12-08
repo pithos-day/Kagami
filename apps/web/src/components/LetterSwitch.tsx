@@ -7,7 +7,7 @@ const active = 'bg-background text-foreground shadow-sm';
 const inactive = 'bg-transparent text-muted-foreground';
 
 /** 何番目かの文字（A, B, C...） */
-export const letterOf = (index: number) => String.fromCharCode(65 + index);
+const letterOf = (index: number) => String.fromCharCode(65 + index);
 
 /**
  * 試験的な機能で、やり方を A, B, C... で切り替えるボタン。

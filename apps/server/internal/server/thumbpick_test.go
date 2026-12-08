@@ -8,13 +8,12 @@ import (
 	"image/jpeg"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -46,88 +45,6 @@ func TestSpanOf(t *testing.T) {
 	if got := spanOf(start, start, start, 100); got != (programSpan{0, 100}) {
 		t.Errorf("区間がないときはファイルの全体: %+v", got)
 	}
-}
-
-// burst は at 秒から width 秒の間に n 件のコメントを置く
-func burst(at, width float64, n int) []float64 {
-	out := make([]float64, n)
-	for i := range n {
-		out[i] = at + width*float64(i)/float64(n)
-	}
-	return out
-}
-
-func TestCommentPeaks(t *testing.T) {
-	span := programSpan{0, 1800}
-	// まばらなコメントに、600 秒と 1200 秒からの盛り上がり（1200 秒のほうが多い）
-	var comments []float64
-	for s := 0.0; s < 1800; s += 30 {
-		comments = append(comments, s)
-	}
-	comments = append(comments, burst(600, 15, 40)...)
-	comments = append(comments, burst(1200, 15, 80)...)
-	// 開始直後の「キター」は見ない
-	comments = append(comments, burst(5, 10, 200)...)
-
-	peaks := commentPeaks(comments, span, span, 3)
-	if len(peaks) < 2 || math.Abs(peaks[0]-(1200-peakLeadSeconds)) > peakBinSeconds || math.Abs(peaks[1]-(600-peakLeadSeconds)) > peakBinSeconds {
-		t.Fatalf("多い順に、盛り上がりの少し前: %v", peaks)
-	}
-	// 前半だけで探す
-	half := commentPeaks(comments, span, programSpan{0, 900}, 2)
-	if len(half) == 0 || math.Abs(half[0]-(600-peakLeadSeconds)) > peakBinSeconds {
-		t.Fatalf("前半の盛り上がり: %v", half)
-	}
-	for _, p := range half {
-		if p > 900 {
-			t.Errorf("前半の外を選んだ: %v", half)
-		}
-	}
-	// 少なすぎるコメントでは選ばない
-	if got := commentPeaks(burst(600, 10, peakMinComments-1), span, span, 1); got != nil {
-		t.Errorf("コメントが少なければ選ばない: %v", got)
-	}
-}
-
-func TestPlanPicks(t *testing.T) {
-	span := programSpan{0, 1800}
-	plans := planPicks(span, nil, nil)
-	if len(plans) != len(pickOrder) {
-		t.Fatalf("選び方の数: %d", len(plans))
-	}
-	for _, p := range plans {
-		needsComments := p.Key == pickPeak || p.Key == pickPeakQuality || p.Key == pickSpoilerSafe
-		if needsComments != (p.Unavailable == "noComments") {
-			t.Errorf("%s: コメントがないときに選べるか: %q", p.Key, p.Unavailable)
-		}
-		for _, pos := range p.Positions {
-			if pos < span.Start || pos > span.End {
-				t.Errorf("%s: 番組の外 %v", p.Key, pos)
-			}
-		}
-	}
-	fixed := plans[pickIndex(plans, pickFixedRanges)]
-	for _, pos := range fixed.Positions {
-		r := pos / span.length()
-		if !(r >= 0.23 && r <= 0.26) && !(r >= 0.60 && r <= 0.70) {
-			t.Errorf("決まった区間の外: %v", pos)
-		}
-	}
-	spoiler := planPicks(span, append(burst(500, 15, 50), burst(1500, 15, 100)...), nil)[pickIndex(plans, pickSpoilerSafe)]
-	for _, pos := range spoiler.Positions {
-		if pos > span.at(0.5)+peakSpreadSeconds {
-			t.Errorf("ネタバレを避ける選び方が後半を選んだ: %v", spoiler.Positions)
-		}
-	}
-}
-
-func pickIndex(plans []pickPlan, key string) int {
-	for i, p := range plans {
-		if p.Key == key {
-			return i
-		}
-	}
-	return -1
 }
 
 // textured は細かい模様のある画像。band なら上下に黒帯を付ける
@@ -177,14 +94,26 @@ func jpegBytes(t *testing.T, img image.Image) []byte {
 	return b.Bytes()
 }
 
-func TestThumbnailCandidatesAPI(t *testing.T) {
+// TestThumbnailSceneAPI は、サムネイルの場面を CM を検出するファイル（mp4）から選び、CM を検出し終えるまで待つことを確かめる。
+// CM を検出しない録画（mp4 のない録画、NHK）は待たずに選ぶ
+func TestThumbnailSceneAPI(t *testing.T) {
 	start := time.Date(2026, 12, 4, 21, 0, 0, 0, time.UTC).UnixMilli()
 	end := start + 1_800_000
+	recorded := func(id, channel int64, files string) string {
+		return `{"id":` + strconv.FormatInt(id, 10) + `,"channelId":` + strconv.FormatInt(channel, 10) + `,"startAt":` + strconv.FormatInt(start, 10) +
+			`,"endAt":` + strconv.FormatInt(end, 10) + `,"videoFiles":` + files + `}`
+	}
 	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/recorded/5":
-			io.WriteString(w, `{"id":5,"startAt":`+strconv.FormatInt(start, 10)+`,"endAt":`+strconv.FormatInt(end, 10)+`,"videoFiles":[{"id":9,"type":"ts"}]}`)
-		case "/api/videos/9/duration":
+		case "/api/recorded/5": // TS だけ
+			io.WriteString(w, recorded(5, 1, `[{"id":9,"type":"ts"}]`))
+		case "/api/recorded/6": // mp4 がある
+			io.WriteString(w, recorded(6, 1, `[{"id":10,"type":"ts"},{"id":11,"type":"encoded"}]`))
+		case "/api/recorded/7": // NHK の TS だけ
+			io.WriteString(w, recorded(7, 2, `[{"id":12,"type":"ts"}]`))
+		case "/api/channels":
+			io.WriteString(w, `[{"id":1,"halfWidthName":"HBC"},{"id":2,"halfWidthName":"NHK総合1・札幌"}]`)
+		case "/api/videos/9/duration", "/api/videos/11/duration", "/api/videos/12/duration":
 			io.WriteString(w, `{"duration":1800}`)
 		default:
 			http.NotFound(w, r)
@@ -194,14 +123,20 @@ func TestThumbnailCandidatesAPI(t *testing.T) {
 	scene, dark := jpegBytes(t, textured(false)), jpegBytes(t, solid(color.Black))
 	var mu sync.Mutex
 	var peeked []string
+	cmState := "pending"
 	tr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/play/preview/recorded/9/storyboard":
-			mu.Lock()
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/storyboard"):
 			peeked = append(peeked, r.URL.RawQuery)
-			mu.Unlock()
 			io.WriteString(w, `{"state":"unavailable"}`)
-		case "/api/play/preview/recorded/9":
+		case r.URL.Path == "/cm/recorded/11/ranges":
+			// 番組の 60〜65% あたりが CM
+			io.WriteString(w, `{"state":"`+cmState+`","ranges":[[1050,1200]]}`)
+		case r.URL.Path == "/cm/library/harvested":
+			io.WriteString(w, `{"records":{}}`)
+		case strings.HasPrefix(r.URL.Path, "/api/play/preview/recorded/"):
 			// 番組の 60% より前は暗いコマ
 			pos, _ := strconv.ParseFloat(r.URL.Query().Get("position"), 64)
 			w.Header().Set("Content-Type", "image/jpeg")
@@ -219,84 +154,69 @@ func TestThumbnailCandidatesAPI(t *testing.T) {
 	epgURL, _ := url.Parse(epg.URL)
 	trURL, _ := url.Parse(tr.URL)
 	s := newTestStore(t)
-	commentsDir := t.TempDir()
-	// 1200 秒からの盛り上がり
-	saved := savedComments{JikkyoID: "jk1"}
-	for i := range 60 {
-		saved.Comments = append(saved.Comments, savedComment{At: start + 1_200_000 + int64(i)*200, Text: "w"})
-	}
-	if err := writeJSONFile(filepath.Join(commentsDir, "5.json"), saved); err != nil {
-		t.Fatal(err)
-	}
 	e := &env{t: t, store: s}
-	e.srv = serveTest(t, Config{EPGStationURL: epgURL, TranscoderURL: trURL, CommentsDir: commentsDir, Logger: slog.New(slog.DiscardHandler)}, s)
-	t.Cleanup(e.srv.Close)
+	e.srv = serveTest(t, Config{EPGStationURL: epgURL, TranscoderURL: trURL, Logger: slog.New(slog.DiscardHandler)}, s)
 	admin := e.client()
+	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/thumbnail-scene", ""); code != http.StatusUnauthorized {
+		t.Fatalf("ログインしていなければ 401: %d %s", code, body)
+	}
 	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
 		t.Fatalf("初期設定: %d %s", code, body)
 	}
 
-	path := "/api/kagami/recorded/5/thumbnail-candidates?videoFileId=9"
-	if code, _ := e.do(admin, "GET", path, ""); code != http.StatusNotFound {
-		t.Fatalf("試験的な機能が無効なら 404: %d", code)
+	type sceneBody struct {
+		State       string     `json:"state"`
+		Source      string     `json:"source"`
+		VideoFileID int64      `json:"videoFileId"`
+		Scene       thumbScene `json:"scene"`
 	}
-	if err := s.SetExperimental(true); err != nil {
-		t.Fatal(err)
-	}
-	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/thumbnail-candidates", ""); code != http.StatusBadRequest {
-		t.Fatalf("videoFileId がなければ 400: %d", code)
-	}
-
-	var body struct {
-		State      string            `json:"state"`
-		Source     string            `json:"source"`
-		Candidates []thumbPickResult `json:"candidates"`
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for body.State != "ready" {
-		if time.Now().After(deadline) {
-			t.Fatalf("できない: %+v", body)
-		}
-		code, raw := e.do(admin, "GET", path, "")
-		if code != 200 {
-			t.Fatalf("候補: %d %s", code, raw)
-		}
-		if err := json.Unmarshal([]byte(raw), &body); err != nil {
-			t.Fatal(err)
-		}
-		if body.State == "failed" {
-			t.Fatalf("失敗した: %s", raw)
-		}
-		if body.State != "ready" {
+	get := func(id int) sceneBody {
+		t.Helper()
+		var body sceneBody
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			code, raw := e.do(admin, "GET", "/api/kagami/recorded/"+strconv.Itoa(id)+"/thumbnail-scene", "")
+			if code != 200 {
+				t.Fatalf("場面: %d %s", code, raw)
+			}
+			body = sceneBody{}
+			if err := json.Unmarshal([]byte(raw), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.State != "pending" || time.Now().After(deadline) {
+				return body
+			}
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
+
+	// mp4 がなく、エンコードもしない（試験の設定）録画は、TS から待たずに選ぶ。暗いコマを避けて 60% より後
+	got := get(5)
+	if got.State != "ready" || got.VideoFileID != 9 || got.Scene.Position == nil || *got.Scene.Position < 1080 || got.Scene.Score == nil || got.Scene.Scored == 0 {
+		t.Errorf("TS だけの録画: %+v", got)
+	}
 	mu.Lock()
-	defer mu.Unlock()
-	if body.Source != "preview" || len(peeked) == 0 || peeked[0] != "peek=1" {
-		t.Errorf("スプライト画像は作り始めさせず、1 枚ずつ読む: %s %v", body.Source, peeked)
+	if got.Source != "preview" || len(peeked) == 0 || peeked[0] != "peek=1" {
+		t.Errorf("スプライト画像は作り始めさせず、1 枚ずつ読む: %s %v", got.Source, peeked)
 	}
-	byKey := map[string]thumbPickResult{}
-	for _, c := range body.Candidates {
-		byKey[c.Key] = c
+	mu.Unlock()
+
+	// mp4 の CM を検出し終えるまで待つ
+	if got := get(6); got.State != "waitingCm" {
+		t.Errorf("CM を検出し終えていない: %+v", got)
 	}
-	if len(byKey) != len(pickOrder) {
-		t.Fatalf("選び方ごとに 1 つ: %+v", body.Candidates)
+	// 検出し終えたら、mp4 から CM の場面（1050〜1200 秒）を外して選ぶ
+	mu.Lock()
+	cmState = "ready"
+	mu.Unlock()
+	got = get(6)
+	if got.State != "ready" || got.VideoFileID != 11 || got.Scene.Position == nil || *got.Scene.Position < 1200 {
+		t.Errorf("CM を外して mp4 から選ぶ: %+v", got)
 	}
-	peak := byKey[pickPeak]
-	if peak.Position == nil || math.Abs(*peak.Position-(1200-peakLeadSeconds)) > peakBinSeconds || peak.WallTime != start+int64(*peak.Position*1000) {
-		t.Errorf("勢いのピーク: %+v", peak)
-	}
-	// 前半にはコメントがないので、ネタバレを避ける選び方は選べない
-	if byKey[pickSpoilerSafe].Unavailable != "noComments" {
-		t.Errorf("前半にコメントがない: %+v", byKey[pickSpoilerSafe])
-	}
-	// 暗いコマを避けて、60% より後を選ぶ
-	for _, key := range []string{pickFixedRanges, pickWholeQuality} {
-		c := byKey[key]
-		if c.Position == nil || *c.Position < 1080 || c.Score == nil || c.Scored == 0 {
-			t.Errorf("%s: 暗いコマを避ける: %+v", key, c)
-		}
+
+	// NHK は CM を検出しないので待たない
+	if got := get(7); got.State != "ready" || got.VideoFileID != 12 {
+		t.Errorf("NHK: %+v", got)
 	}
 }
 
@@ -342,8 +262,8 @@ func TestFrameSourceStoryboard(t *testing.T) {
 	if err != nil || img.Bounds().Dx() != 32 || img.Bounds().Dy() != 18 {
 		t.Fatalf("1 マスを切り出す: %v %v", img, err)
 	}
-	pos, score, scored, ok := pickFrame(t.Context(), frames, pickPlan{Positions: []float64{5, 52, 120}, Scored: true})
-	if !ok || pos != 50 || score == nil || scored != 3 {
+	pos, score, scored, ok := pickFrame(t.Context(), frames, []float64{5, 52, 120})
+	if !ok || pos != 50 || score == 0 || scored != 3 {
 		t.Errorf("模様のあるマスを選ぶ: %v %v %d %v", pos, score, scored, ok)
 	}
 	mu.Lock()
@@ -362,23 +282,17 @@ func TestFrameSourceStoryboard(t *testing.T) {
 	}
 }
 
-// TestPlanPicksAvoidCM は、E（fixedRanges）と F（wholeQuality）が CM の区間（前後少し）のコマを外し、
-// 全部が CM なら外さないことを確かめる
-func TestPlanPicksAvoidCM(t *testing.T) {
+// TestScenePositionsAvoidCM は、CM の区間（前後少し）のコマを外し、全部が CM なら外さないことを確かめる
+func TestScenePositionsAvoidCM(t *testing.T) {
 	span := programSpan{0, 1800}
-	base := planPicks(span, nil, nil)
-	// 23〜26%（414〜468 秒）と、F の 468 秒が CM
-	cm := [][2]float64{{400, 466}}
-	plans := planPicks(span, nil, cm)
+	base := scenePositions(span, nil)
+	// 23〜26%（414〜468 秒）が CM
+	got := scenePositions(span, [][2]float64{{400, 466}})
 	inCM := func(p float64) bool { return p >= 400-cmMarginSeconds && p <= 466+cmMarginSeconds }
-	for _, key := range []string{pickFixedRanges, pickWholeQuality} {
-		before, after := base[pickIndex(base, key)].Positions, plans[pickIndex(plans, key)].Positions
-		if slices.ContainsFunc(after, inCM) || len(after) >= len(before) {
-			t.Errorf("%s: CM を外していない %v → %v", key, before, after)
-		}
+	if slices.ContainsFunc(got, inCM) || len(got) != len(base)-2 {
+		t.Errorf("CM を外していない %v → %v", base, got)
 	}
-	all := [][2]float64{{0, 1800}}
-	if got := planPicks(span, nil, all)[pickIndex(base, pickWholeQuality)].Positions; !slices.Equal(got, base[pickIndex(base, pickWholeQuality)].Positions) {
+	if got := scenePositions(span, [][2]float64{{0, 1800}}); !slices.Equal(got, base) {
 		t.Errorf("全部が CM なら外さない: %v", got)
 	}
 }

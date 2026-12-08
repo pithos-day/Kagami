@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,18 +11,21 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
-// 録画のサムネイルの候補（試験的な機能）。録画の一覧で選び方を切り替えて見比べるためのもので、
-// 選び方（thumbpick.go）ごとに場面を選んで返す。コマの画像は transcoder の再生バーの画像
+// 録画のサムネイルにする場面。番組の 23〜26% と 60〜70% の 5 か所（OP や CM と重なりにくい区間）から、
+// CM の場面を外して、画質の一番よいコマを選ぶ（thumbpick.go）。コマの画像は transcoder の再生バーの画像
 // （スプライト画像を作り終えていればそこから、なければ 1 枚ずつ）を使う。
+// 場面は CM を検出する録画ファイル（Kagami がエンコードした mp4）から選び、CM を検出し終えるまでは選ばない
+// （画面は EPGStation のサムネイルを出して待つ）。CM を検出しない録画（NHK、mp4 のない録画など）は、待たずに選ぶ。
 // 一覧の録画ごとに何枚も読むので、作り始めたら pending を返し、画面はできるまで聞き直す。
-// 結果はしばらくメモリに覚えておき、聞き直しでは EPGStation にも聞かない
+// 結果はしばらくメモリに覚えておき、聞き直しでは選び直さない
 
 const (
 	// 選んだ結果を覚えておく時間。録画中はファイルが伸びるので短くする
@@ -46,71 +50,78 @@ type thumbPickCache struct {
 }
 
 type thumbPickJob struct {
-	done    bool
-	err     string
-	at      time.Time
-	ttl     time.Duration
-	source  string
-	results []thumbPickResult
+	done   bool
+	err    string
+	at     time.Time
+	ttl    time.Duration
+	source string
+	scene  thumbScene
 }
 
-// thumbPickResult は 1 つの選び方で選んだ場面
-type thumbPickResult struct {
-	Key string `json:"key"`
+// thumbScene は選んだ場面
+type thumbScene struct {
 	// Position はファイルの先頭からの秒数、WallTime はその放送時刻（ミリ秒）
 	Position *float64 `json:"position,omitempty"`
 	WallTime int64    `json:"wallTime,omitempty"`
-	// Score は選んだコマの点数、Scored は採点したコマの数（画質を見る選び方だけ）
+	// Score は選んだコマの点数、Scored は採点したコマの数
 	Score  *float64 `json:"score,omitempty"`
 	Scored int      `json:"scored,omitempty"`
-	// Unavailable は選べなかった理由（noComments: コメントがない・少ない、noFrames: コマを読めない）
-	Unavailable string `json:"unavailable,omitempty"`
 }
 
-type thumbPickRecorded struct {
-	StartAt     int64 `json:"startAt"`
-	EndAt       int64 `json:"endAt"`
-	IsRecording bool  `json:"isRecording"`
-	VideoFiles  []struct {
-		ID int64 `json:"id"`
-	} `json:"videoFiles"`
+// sceneRecorded は場面を選ぶのに使う、EPGStation の録画
+type sceneRecorded struct {
+	ChannelID   int64         `json:"channelId"`
+	StartAt     int64         `json:"startAt"`
+	EndAt       int64         `json:"endAt"`
+	IsRecording bool          `json:"isRecording"`
+	VideoFiles  []cmVideoFile `json:"videoFiles"`
 }
 
-// thumbnailCandidates は録画の videoFileId のファイルで選んだ場面。試験的な機能を有効にしていなければ 404
-func (srv *Server) thumbnailCandidates(w http.ResponseWriter, r *http.Request) {
-	if !srv.store.Experimental() {
-		writeError(w, http.StatusNotFound, "試験的な機能は有効になっていません")
-		return
-	}
+// thumbnailScene は録画のサムネイルにする場面。
+// state は pending（選んでいる）・waitingCm（CM を検出し終えるのを待っている）・failed・ready
+func (srv *Server) thumbnailScene(w http.ResponseWriter, r *http.Request) {
 	id, ok := recordedID(w, r)
 	if !ok {
-		return
-	}
-	videoFileID, err := strconv.ParseInt(r.URL.Query().Get("videoFileId"), 10, 64)
-	if err != nil || videoFileID <= 0 {
-		writeError(w, http.StatusBadRequest, "videoFileId を指定してください")
 		return
 	}
 	if srv.store.IsTrashed(id) {
 		writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
 		return
 	}
-	// コメントを保存したら選び直す。聞き直しのたびにコメントを読まないよう、ファイルの更新時刻と大きさで見分ける。
-	// CM を検出し終えたときも選び直す（CM の場面を外す）
-	key := fmt.Sprintf("%d:%d:%s:cm-%s", id, videoFileID, srv.savedCommentsStamp(id), srv.recordedCMState(r.Context(), videoFileID))
+	var rec sceneRecorded
+	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))
+	u.RawQuery = "isHalfWidth=true"
+	if err := srv.getJSON(r.Context(), u, &rec); isNotFound(err) {
+		writeError(w, http.StatusNotFound, "録画がありません")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	file, cmState, wait := srv.sceneFile(r.Context(), id, rec)
+	switch {
+	case wait:
+		writeJSON(w, http.StatusOK, map[string]any{"state": "waitingCm"})
+		return
+	case file == 0:
+		writeJSON(w, http.StatusOK, map[string]any{"state": "failed", "error": "録画のファイルがありません"})
+		return
+	}
+	// CM を検出し終えたら選び直す（CM の場面を外す）
+	key := fmt.Sprintf("%d:%d:cm-%s", id, file, cmState)
 	job := srv.thumbPicks.job(key, time.Now(), func(job *thumbPickJob) {
-		srv.runThumbPick(job, id, videoFileID)
+		srv.runThumbPick(job, file, rec, cmState == "ready")
 	})
 	srv.thumbPicks.mu.Lock()
 	defer srv.thumbPicks.mu.Unlock()
-	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case !job.done:
 		writeJSON(w, http.StatusOK, map[string]any{"state": "pending"})
 	case job.err != "":
 		writeJSON(w, http.StatusOK, map[string]any{"state": "failed", "error": job.err})
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"state": "ready", "source": job.source, "candidates": job.results})
+		writeJSON(w, http.StatusOK, map[string]any{"state": "ready", "source": job.source, "videoFileId": file, "scene": job.scene})
 	}
 }
 
@@ -144,77 +155,98 @@ func (c *thumbPickCache) job(key string, now time.Time, start func(*thumbPickJob
 	return j
 }
 
-func (srv *Server) runThumbPick(job *thumbPickJob, id, videoFileID int64) {
+// sceneFile は場面を選ぶ録画ファイルと、その CM の検出の状態（検出しない録画は none）。
+// wait なら CM を検出し終えるのを待つ（まだ選ばない）。
+// CM を検出するファイル（Kagami がエンコードした mp4）を使い、なければ TS（なければ最初のファイル）を使う
+func (srv *Server) sceneFile(ctx context.Context, id int64, rec sceneRecorded) (file int64, cmState string, wait bool) {
+	target := cmTargetFile(srv.store, id, rec.VideoFiles)
+	other := int64(0)
+	if i := slices.IndexFunc(rec.VideoFiles, func(f cmVideoFile) bool { return f.Type == "ts" }); i >= 0 {
+		other = rec.VideoFiles[i].ID
+	} else if len(rec.VideoFiles) > 0 {
+		other = rec.VideoFiles[0].ID
+	}
+	file = cmp.Or(target, other)
+	if noCM, err := srv.noCMChannels(ctx); err == nil && noCM[rec.ChannelID] {
+		return file, "none", false
+	}
+	// CM を集めるのを止めていれば、検出しない
+	harvesting := srv.store.CMSettings().HarvestParallel > 0
+	if target == 0 {
+		// mp4 ができるのを待つ（録画中・エンコードを待っている・やり直す録画）
+		return file, "none", harvesting && (rec.IsRecording || srv.archivePending(id))
+	}
+	cmState = srv.recordedCMState(ctx, target)
+	return file, cmState, harvesting && cmState == "pending" && !srv.cmHarvestGaveUp(ctx, id)
+}
+
+// archivePending は録画をこれから mp4 にエンコードするか（エンコード中・まだ始めていない・やり直す）
+func (srv *Server) archivePending(id int64) bool {
+	if !srv.cfg.Archive || srv.cfg.ArchiveDir == "" {
+		return false
+	}
+	a, ok := srv.store.Archive(id)
+	return !ok || a.State == store.ArchiveEncoding || retryable(a)
+}
+
+// cmHarvestGaveUp は、transcoder が録画から CM を集めるのをあきらめたか（解析できずに何度も失敗した）。
+// 分からなければ false
+func (srv *Server) cmHarvestGaveUp(ctx context.Context, id int64) bool {
+	var harvested struct {
+		Records map[string]struct {
+			Skipped string `json:"skipped"`
+		} `json:"records"`
+	}
+	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvested"), &harvested); err != nil {
+		return false
+	}
+	return harvested.Records[strconv.FormatInt(id, 10)].Skipped != ""
+}
+
+func (srv *Server) runThumbPick(job *thumbPickJob, videoFileID int64, rec sceneRecorded, avoidCM bool) {
 	srv.thumbPicks.running.Lock()
 	defer srv.thumbPicks.running.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), thumbPickTimeout)
 	defer cancel()
-	results, source, recording, err := srv.pickThumbnails(ctx, id, videoFileID, srv.savedCommentTimes(id))
+	scene, source, err := srv.pickThumbnail(ctx, videoFileID, rec, avoidCM)
 	srv.thumbPicks.mu.Lock()
 	defer srv.thumbPicks.mu.Unlock()
 	job.done, job.at = true, time.Now()
 	if err != nil {
-		srv.cfg.Logger.Warn("サムネイルの候補を選べません", "recordedId", id, "videoFileId", videoFileID, "err", err)
+		srv.cfg.Logger.Warn("サムネイルの場面を選べません", "videoFileId", videoFileID, "err", err)
 		job.err = err.Error()
 		return
 	}
-	job.results, job.source = results, source
-	if recording {
+	job.scene, job.source = scene, source
+	if rec.IsRecording {
 		job.ttl = thumbPickRecordingTTL
 	}
 }
 
-// pickThumbnails は選び方ごとに場面を選ぶ。source はコマを読んだところ（storyboard か preview）、recording は録画中か
-func (srv *Server) pickThumbnails(ctx context.Context, id, videoFileID int64, comments []int64) (results []thumbPickResult, source string, recording bool, err error) {
-	var rec thumbPickRecorded
-	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))
-	u.RawQuery = "isHalfWidth=true"
-	if err := srv.getJSON(ctx, u, &rec); isNotFound(err) {
-		return nil, "", false, errors.New("録画がありません")
-	} else if err != nil {
-		return nil, "", false, fmt.Errorf("EPGStation に接続できません: %w", err)
-	}
-	if !slices.ContainsFunc(rec.VideoFiles, func(f struct {
-		ID int64 `json:"id"`
-	}) bool {
-		return f.ID == videoFileID
-	}) {
-		return nil, "", false, errors.New("録画のファイルの指定が正しくありません")
-	}
+// pickThumbnail は場面を選ぶ。source はコマを読んだところ（storyboard か preview）。avoidCM なら CM の場面を外す
+func (srv *Server) pickThumbnail(ctx context.Context, videoFileID int64, rec sceneRecorded, avoidCM bool) (scene thumbScene, source string, err error) {
 	var d struct {
 		Duration float64 `json:"duration"`
 	}
 	if err := srv.getJSON(ctx, srv.cfg.EPGStationURL.JoinPath("/api/videos", strconv.FormatInt(videoFileID, 10), "duration"), &d); err != nil {
-		return nil, "", false, fmt.Errorf("録画の長さを取得できません: %w", err)
+		return scene, "", fmt.Errorf("録画の長さを取得できません: %w", err)
 	}
 	if d.Duration <= 0 {
-		return nil, "", false, errors.New("録画の長さが分かりません")
+		return scene, "", errors.New("録画の長さが分かりません")
 	}
 	fileStart := recordingStartAt(rec.StartAt, rec.EndAt, d.Duration)
 	span := spanOf(rec.StartAt, rec.EndAt, fileStart, d.Duration)
-	seconds := make([]float64, len(comments))
-	for i, at := range comments {
-		seconds[i] = float64(at-fileStart) / 1000
+	var cm [][2]float64
+	if avoidCM {
+		cm = srv.recordedCMRanges(ctx, videoFileID, d.Duration, fileStart != rec.StartAt)
 	}
-
-	cm := srv.recordedCMRanges(ctx, videoFileID, d.Duration, fileStart != rec.StartAt)
 	frames := srv.frameSource(ctx, videoFileID)
-	results = make([]thumbPickResult, 0, len(pickOrder))
-	for _, plan := range planPicks(span, seconds, cm) {
-		res := thumbPickResult{Key: plan.Key, Unavailable: plan.Unavailable}
-		if plan.Unavailable == "" {
-			pos, score, scored, ok := pickFrame(ctx, frames, plan)
-			if ok {
-				res.Position = &pos
-				res.WallTime = fileStart + int64(pos*1000)
-				res.Score, res.Scored = score, scored
-			} else {
-				res.Unavailable = "noFrames"
-			}
-		}
-		results = append(results, res)
+	pos, score, scored, ok := pickFrame(ctx, frames, scenePositions(span, cm))
+	if !ok {
+		return scene, "", errors.New("コマを読めません")
 	}
-	return results, frames.name, rec.IsRecording, nil
+	scene = thumbScene{Position: &pos, WallTime: fileStart + int64(pos*1000), Score: &score, Scored: scored}
+	return scene, frames.name, nil
 }
 
 // recordedCMState は録画ファイルの CM の検出の状態（ready / pending など。transcoder に届かなければ unknown）
@@ -242,13 +274,10 @@ func (srv *Server) recordedCMRanges(ctx context.Context, videoFileID int64, dura
 	return res.Ranges
 }
 
-// pickFrame は plan のコマから一番よいものを選ぶ。画質を見ない選び方は先頭の位置をそのまま使う
-func pickFrame(ctx context.Context, frames *frameSource, plan pickPlan) (float64, *float64, int, bool) {
-	if !plan.Scored {
-		return frames.snap(plan.Positions[0]), nil, 0, true
-	}
-	positions := make([]float64, 0, len(plan.Positions))
-	for _, p := range plan.Positions {
+// pickFrame は candidates のコマを採点して、一番よいものの位置と点数、採点できたコマの数を返す
+func pickFrame(ctx context.Context, frames *frameSource, candidates []float64) (float64, float64, int, bool) {
+	positions := make([]float64, 0, len(candidates))
+	for _, p := range candidates {
 		if p = frames.snap(p); !slices.Contains(positions, p) {
 			positions = append(positions, p)
 		}
@@ -275,38 +304,9 @@ func pickFrame(ctx context.Context, frames *frameSource, plan pickPlan) (float64
 		}
 	}
 	if best < 0 {
-		return 0, nil, 0, false
+		return 0, 0, 0, false
 	}
-	score := math.Round(scores[best]*10) / 10
-	return positions[best], &score, scored, true
-}
-
-// savedCommentsStamp は保存したコメントのファイルの更新時刻と大きさ。なければ none
-func (srv *Server) savedCommentsStamp(id int64) string {
-	if srv.cfg.CommentsDir == "" {
-		return "none"
-	}
-	info, err := os.Stat(srv.savedCommentsPath(id))
-	if err != nil {
-		return "none"
-	}
-	return fmt.Sprintf("%d-%d", info.ModTime().UnixNano(), info.Size())
-}
-
-// savedCommentTimes は録画の保存したコメントの投稿時刻（ミリ秒）。なければ空
-func (srv *Server) savedCommentTimes(id int64) []int64 {
-	if srv.cfg.CommentsDir == "" {
-		return nil
-	}
-	var saved savedComments
-	if err := readJSONFile(srv.savedCommentsPath(id), &saved); err != nil {
-		return nil
-	}
-	out := make([]int64, len(saved.Comments))
-	for i, c := range saved.Comments {
-		out[i] = c.At
-	}
-	return out
+	return positions[best], math.Round(scores[best]*10) / 10, scored, true
 }
 
 // --- コマの読み込み ---
