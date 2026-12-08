@@ -2,6 +2,7 @@ import type {
   ThumbnailCandidate,
   ThumbnailCandidates,
 } from '../../api/kagami/thumbnailCandidates.ts';
+import { letterOf } from '../../components/LetterSwitch.tsx';
 import { createStoredStore } from '../../lib/storedStore.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 
@@ -22,7 +23,7 @@ export type ThumbnailPattern = (typeof THUMBNAIL_PATTERNS)[number];
 
 /** 選び方の文字（A, B, C...） */
 export const patternLetter = (pattern: ThumbnailPattern) =>
-  String.fromCharCode(65 + THUMBNAIL_PATTERNS.indexOf(pattern));
+  letterOf(THUMBNAIL_PATTERNS.indexOf(pattern));
 
 const isPattern = (value: string | null): value is ThumbnailPattern =>
   (THUMBNAIL_PATTERNS as readonly (string | null)[]).includes(value);

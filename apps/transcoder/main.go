@@ -18,6 +18,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/clip"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
@@ -165,6 +166,12 @@ func run(logger *slog.Logger) error {
 		storyboards = sb
 	}
 	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
+	// CM を見分ける手がかり（試験的な機能）。画面で開いたときだけ解析する。解析の ffmpeg は録画とライブで 1 つずつ
+	cmGate := cmsignal.NewGate()
+	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
+	cmLive := cmsignal.NewLive(ts, cmRun, cmGate, logger)
+	go cmLive.Run(ctx)
+	mux.Handle("GET /cm/", api.NewCMHandler(cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, cmGate, logger), cmLive))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

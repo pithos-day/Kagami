@@ -17,6 +17,8 @@ import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
+import { CmLogicSwitch } from '../player/CmLogicSwitch.tsx';
+import { useLiveCm } from '../player/cmMarks.ts';
 import { PlayerControls, type Timeline } from '../player/PlayerControls.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
@@ -126,6 +128,12 @@ export const LivePage = () => {
     channelId !== undefined &&
     clipQuality !== undefined &&
     !activeChase;
+  // CM の区間（試験的な機能）。いま見ている画質・音声の巻き戻し用のセグメントを解析する
+  const cm = useLiveCm({
+    live:
+      channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
+    comments: feed?.comments,
+  });
   const clipProgramName = (at: number) =>
     programAt([...(recent.data ?? []), ...(program ? [program] : [])], at)?.name ??
     program?.name ??
@@ -199,6 +207,7 @@ export const LivePage = () => {
                       media={media}
                       timeline={timeline}
                       fullscreenTarget={playerRef}
+                      cm={cm?.ranges}
                       info={
                         program && {
                           title: program.name,
@@ -305,6 +314,8 @@ export const LivePage = () => {
 
       {/* スマホでは番組情報の下に、コメントリスト・放送中の一覧の順に並ぶ */}
       <aside className="min-w-0 max-sm:px-4">
+        {/* 右上は CM の見分け方の切り替え（試験的な機能を出しているときだけ） */}
+        <CmLogicSwitch marks={cm} />
         {feed && (
           <div className="mb-4">
             <CommentList

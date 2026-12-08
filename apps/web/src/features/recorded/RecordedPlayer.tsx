@@ -6,6 +6,7 @@ import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { t } from '../../i18n/index.ts';
 import { clipWindow, windowTooShort } from '../../lib/clipRange.ts';
+import type { Span } from '../../lib/cmDetect.ts';
 import { ClipCreatedNotice, leaveFullscreen, MuteWhile, useClipParam } from '../clips/clipHost.tsx';
 import { RecordedClipEditor } from '../clips/clipSources.tsx';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
@@ -109,12 +110,15 @@ export const RecordedPlayer = ({
   recorded,
   channelName,
   playback,
+  cm,
 }: {
   file: VideoFile;
   recorded: Recorded;
   channelName?: string;
   /** コメントリストから再生位置を読んだり動かしたりするためのもの */
   playback?: RefObject<PlaybackHandle | undefined>;
+  /** 再生バーに出す CM の区間（ファイルの先頭からの秒。試験的な機能） */
+  cm?: readonly Span[];
 }) => {
   const meta = useRecordedMeta();
   const duration = useVideoDuration(file.id);
@@ -179,6 +183,7 @@ export const RecordedPlayer = ({
         program={programSpan(recorded, duration.data)}
         playback={playback}
         fileStart={fileStart}
+        cm={cm}
         captionsUrl={
           archived && archive.captions ? `/api/kagami/recorded/${recorded.id}/captions` : undefined
         }
@@ -198,6 +203,7 @@ export const RecordedPlayer = ({
         program={programSpan(recorded, duration.data)}
         playback={playback}
         fileStart={fileStart}
+        cm={cm}
       />
     );
   return (
@@ -242,8 +248,10 @@ const EncodedPlayer = ({
   extras,
   playback,
   fileStart,
+  cm,
 }: {
   clip: ClipControl;
+  cm?: readonly Span[];
   fileId: number;
   program: ProgramSpan;
   extras: Extras;
@@ -270,6 +278,7 @@ const EncodedPlayer = ({
         onTimeUpdate(position);
       }}
       heatmap={comments.heatmap}
+      cm={cm}
       comments={comments.controls}
       clip={{ onStart: () => clip.onStart(positionRef.current) }}
       overlay={(media) => (
@@ -313,8 +322,10 @@ const TsPlayer = ({
   extras,
   playback,
   fileStart,
+  cm,
 }: {
   clip: ClipControl;
+  cm?: readonly Span[];
   videoFileId: number;
   program: ProgramSpan;
   extras: Extras;
@@ -384,6 +395,7 @@ const TsPlayer = ({
               captions={{ value: captions, onChange: setCaptions }}
               comments={comments.controls}
               heatmap={comments.heatmap}
+              cm={cm}
               clip={{ onStart: () => clip.onStart(currentPositionRef.current) }}
               audio={{
                 value: audio,

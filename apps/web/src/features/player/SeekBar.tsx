@@ -1,5 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/index.ts';
+import type { Span } from '../../lib/cmDetect.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
@@ -29,6 +30,8 @@ type Bar = {
   maxSeekable: number;
   /** 番組の切れ目（0〜1） */
   marks?: number[];
+  /** CM の区間（0〜1。試験的な機能） */
+  cm?: { from: number; to: number }[];
   /** 0〜1 の位置へ動く */
   seek: (ratio: number) => void;
   /** 0〜1 の位置の時刻の表示 */
@@ -39,10 +42,15 @@ type Bar = {
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
+/** CM の区間を 0〜1 にする（バーの外は切り詰め、外に出たものは捨てる） */
+const cmRatios = (cm: readonly Span[] | undefined, ratio: (at: number) => number) =>
+  cm?.map((r) => ({ from: ratio(r.from), to: ratio(r.to) })).filter((r) => r.to > r.from);
+
 const useBar = (
   video: HTMLVideoElement,
   hls: Media['hls'],
   timeline: Timeline,
+  cm: readonly Span[] | undefined,
 ): Bar | undefined => {
   useTick(video);
   const fragments = useFragments(hls);
@@ -72,6 +80,7 @@ const useBar = (
       position,
       ranges,
       maxSeekable: ratio(Date.now()),
+      cm: cmRatios(cm, ratio),
       // 伸ばした部分の番組の切れ目と、放送中の番組の開始
       marks: programBoundaries(programs, start, range.to)
         .filter((at) => programStart === undefined || at <= programStart)
@@ -104,6 +113,7 @@ const useBar = (
       // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、全体を再生できる範囲にする
       ranges: [{ from: 0, to: 1 }],
       maxSeekable: 1,
+      cm: cmRatios(cm, (sec) => clamp01(sec / duration)),
       seek: (r) => seekRecorded(video, timeline, r * duration),
       label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
       preview: (r) =>
@@ -121,6 +131,7 @@ const useBar = (
     // シークした先より左が再生済みの色にならない
     ranges: [{ from: 0, to: 1 }],
     maxSeekable: 1,
+    cm: cmRatios(cm, (sec) => clamp01(sec / duration)),
     seek: (r) => {
       video.currentTime = r * duration;
     },
@@ -137,15 +148,18 @@ export const SeekBar = ({
   hls,
   timeline,
   heatmap,
+  cm,
   onActivity,
 }: {
   video: HTMLVideoElement;
   hls: Media['hls'];
   timeline: Timeline;
   heatmap?: readonly number[];
+  /** CM の区間（試験的な機能）。単位は録画ならファイルの先頭からの秒数、ライブなら放送時刻（Unix ミリ秒） */
+  cm?: readonly Span[];
   onActivity: () => void;
 }) => {
-  const bar = useBar(video, hls, timeline);
+  const bar = useBar(video, hls, timeline, cm);
   const ref = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number>();
   const [drag, setDrag] = useState<number>();
@@ -231,6 +245,15 @@ export const SeekBar = ({
             />
           );
         })}
+        {/* CM の区間（試験的な機能）。再生済みの上にも見えるよう、後に重ねる */}
+        {bar.cm?.map((r) => (
+          <div
+            key={`cm:${r.from}`}
+            title={t('player.seekBar.cm')}
+            className="absolute inset-y-0 bg-yellow-400/90"
+            style={{ left: `${r.from * 100}%`, width: `${(r.to - r.from) * 100}%` }}
+          />
+        ))}
       </div>
       <div
         className="absolute size-3 -translate-x-1/2 rounded-full bg-primary transition-transform group-hover:scale-125"

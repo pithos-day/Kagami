@@ -93,3 +93,14 @@ func (f *ffmpegFrames) Close() error {
 	})
 	return f.err
 }
+
+// CMSource は EPGStation の録画ファイルから、CM を見分ける手がかりを読む（cmsignal.RecordedSource）
+type CMSource struct{ Runtime }
+
+func (s CMSource) Input(videoFileID int64) []string {
+	return []string{"-i", s.EPGStationURL + "/api/videos/" + strconv.FormatInt(videoFileID, 10)}
+}
+
+func (s CMSource) Finished(ctx context.Context, videoFileID int64) bool {
+	return s.recordingFinished(videoFileID)(ctx)
+}

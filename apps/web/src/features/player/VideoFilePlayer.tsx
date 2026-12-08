@@ -13,6 +13,7 @@ type Props = {
   overlay?: (media: Media) => ReactNode;
   comments?: ComponentProps<typeof PlayerControls>['comments'];
   heatmap?: ComponentProps<typeof PlayerControls>['heatmap'];
+  cm?: ComponentProps<typeof PlayerControls>['cm'];
   speed?: ComponentProps<typeof PlayerControls>['speed'];
   broadcastStart?: number;
   info?: ComponentProps<typeof PlayerControls>['info'];
@@ -41,6 +42,7 @@ export const VideoFilePlayer = ({
   overlay,
   comments,
   heatmap,
+  cm,
   speed,
   broadcastStart,
   info,
@@ -101,6 +103,7 @@ export const VideoFilePlayer = ({
           captions={captionsUrl ? { value: captions, onChange: setCaptions } : undefined}
           comments={comments}
           heatmap={heatmap}
+          cm={cm}
           speed={speed}
           broadcastStart={broadcastStart}
           info={info}

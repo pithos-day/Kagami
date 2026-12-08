@@ -7,6 +7,7 @@ import {
   useDeleteRecorded,
   useRecorded,
   useSetRecordedProtected,
+  useVideoDuration,
 } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl, videoDownloadUrl } from '../../api/epgstation/urls.ts';
 import { useFolders, useSetRecordedFolder } from '../../api/kagami/folders.ts';
@@ -24,10 +25,13 @@ import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
+import { CmLogicSwitch } from '../player/CmLogicSwitch.tsx';
+import { useRecordedCm } from '../player/cmMarks.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
+import { recordingStartAt } from './recordingStart.ts';
 import type { TrashedState } from './TrashedNotice.tsx';
 
 export const RecordedDetailPage = () => {
@@ -52,6 +56,26 @@ export const RecordedDetailPage = () => {
     [channels.data, recorded.data?.channelId],
   );
 
+  // 開いたらすぐ再生する。エンコード済みの mp4 があればそちらを選ぶ（TS は変換が要り、始まるまで時間がかかる）
+  const files = recorded.data?.videoFiles;
+  const playingFile =
+    files?.find((file) => file.id === playingFileId) ??
+    // Kagami がエンコードした mp4 は字幕と副音声も使えるので、ほかの mp4 より先に選ぶ
+    files?.find((file) => file.id === archive?.encodedVideoFileId) ??
+    files?.find((file) => file.type === 'encoded') ??
+    files?.find((file) => file.type === 'ts');
+  // CM の区間（試験的な機能）。再生しているファイルを解析し、そのファイルの秒数で出す
+  const playingDuration = useVideoDuration(playingFile?.id).data;
+  const cm = useRecordedCm({
+    recordedId,
+    videoFileId: playingFile?.id,
+    duration: playingDuration,
+    fileStart:
+      recorded.data &&
+      recordingStartAt(recorded.data.startAt, recorded.data.endAt, playingDuration),
+    comments: savedComments.available ? savedComments.comments : undefined,
+  });
+
   if (recorded.error) return <p className="page error">{recorded.error.message}</p>;
   if (recorded.isPending) return <p className="page muted">{t('common.loading')}</p>;
 
@@ -59,13 +83,6 @@ export const RecordedDetailPage = () => {
   const thumbnail = item.thumbnails?.[0];
   const error = setProtected.error ?? deleteRecorded.error;
   const drop = item.dropLog;
-  // 開いたらすぐ再生する。エンコード済みの mp4 があればそちらを選ぶ（TS は変換が要り、始まるまで時間がかかる）
-  const playingFile =
-    item.videoFiles?.find((file) => file.id === playingFileId) ??
-    // Kagami がエンコードした mp4 は字幕と副音声も使えるので、ほかの mp4 より先に選ぶ
-    item.videoFiles?.find((file) => file.id === archive?.encodedVideoFileId) ??
-    item.videoFiles?.find((file) => file.type === 'encoded') ??
-    item.videoFiles?.find((file) => file.type === 'ts');
   // 保存用のエンコードが終わった元の TS を消す日時（保護していれば消さない）
   const tsDeleteAt =
     archive?.state === 'done' &&
@@ -88,6 +105,7 @@ export const RecordedDetailPage = () => {
               recorded={item}
               channelName={channelName}
               playback={playbackRef}
+              cm={cm?.ranges}
             />
           ) : (
             thumbnail !== undefined && (
@@ -216,14 +234,18 @@ export const RecordedDetailPage = () => {
         </div>
       </div>
 
-      {playingFile && savedComments.available && (
+      {/* 右上は CM の見分け方の切り替え（試験的な機能を出しているときだけ） */}
+      {playingFile && (cm || savedComments.available) && (
         <div className="min-w-0 max-lg:order-3 lg:self-start">
-          <CommentList
-            feed={{ comments: savedComments.comments, loading: false }}
-            programStart={item.startAt}
-            handle={playbackRef}
-            height={playerHeight || undefined}
-          />
+          <CmLogicSwitch marks={cm} />
+          {savedComments.available && (
+            <CommentList
+              feed={{ comments: savedComments.comments, loading: false }}
+              programStart={item.startAt}
+              handle={playbackRef}
+              height={playerHeight || undefined}
+            />
+          )}
         </div>
       )}
       <aside className="min-w-0 max-lg:order-5 lg:col-start-2 lg:self-start">

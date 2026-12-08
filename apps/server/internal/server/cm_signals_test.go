@@ -1,0 +1,60 @@
+package server
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// TestCMSignals は、試験的な機能を有効にしたときだけ、録画のファイルの手がかりを transcoder から返すことを確かめる
+func TestCMSignals(t *testing.T) {
+	backend := http.NewServeMux()
+	backend.HandleFunc("GET /api/recorded/5", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":5,"videoFiles":[{"id":9}]}`))
+	})
+	backend.HandleFunc("GET /cm/recorded/9", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"state":"ready","silences":[[1,2]],"cuts":[]}`))
+	})
+	var liveQuery string
+	backend.HandleFunc("GET /cm/live/3", func(w http.ResponseWriter, r *http.Request) {
+		liveQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"silences":[],"cuts":[],"covered":[],"pending":true}`))
+	})
+	fake := httptest.NewServer(backend)
+	t.Cleanup(fake.Close)
+	u, _ := url.Parse(fake.URL)
+
+	s := newTestStore(t)
+	e := &env{t: t, store: s}
+	e.srv = httptest.NewServer(New(Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s))
+	t.Cleanup(e.srv.Close)
+	admin := e.client()
+	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
+		t.Fatalf("初期設定: %d %s", code, body)
+	}
+
+	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 404 {
+		t.Fatalf("試験的な機能がオフなら断る: %d", code)
+	}
+	if code, _ := e.do(admin, "GET", "/api/kagami/live/3/cm-signals?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
+		t.Fatalf("試験的な機能がオフなら断る（ライブ）: %d", code)
+	}
+	if err := s.SetExperimental(true); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 200 || !strings.Contains(body, `"silences":[[1,2]]`) {
+		t.Fatalf("手がかりを返す: %d %s", code, body)
+	}
+	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=10", ""); code != 400 {
+		t.Fatalf("ほかの録画のファイルは断る: %d", code)
+	}
+	if code, body := e.do(admin, "GET", "/api/kagami/live/3/cm-signals?quality=720p&audio=main&from=1&to=2&x=y", ""); code != 200 || !strings.Contains(body, `"pending":true`) {
+		t.Fatalf("ライブの手がかりを返す: %d %s", code, body)
+	}
+	if liveQuery != "audio=main&from=1&quality=720p&to=2" {
+		t.Fatalf("transcoder に渡すクエリ: %s", liveQuery)
+	}
+}

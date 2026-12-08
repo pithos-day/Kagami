@@ -21,6 +21,7 @@ import {
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
+import type { Span } from '../../lib/cmDetect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
@@ -128,6 +129,8 @@ type Props = {
   history?: HistoryTarget;
   /** 再生バーの上に出す勢いのグラフ（再生バーを等分した区間ごとの 0〜1） */
   heatmap?: readonly number[];
+  /** 再生バーに黄色で出す CM の区間（試験的な機能）。単位は SeekBar の cm と同じ */
+  cm?: readonly Span[];
   /** クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
   /** onStart は始められないときにその理由を返す（その場の再生位置で決まるもの） */
   clip?: { onStart: () => string | undefined; disabledReason?: string };
@@ -152,6 +155,7 @@ export const PlayerControls = ({
   info,
   history,
   heatmap,
+  cm,
   clip,
 }: Props) => {
   const { video, hls } = media;
@@ -470,7 +474,14 @@ export const PlayerControls = ({
             {notice}
           </p>
         )}
-        <SeekBar video={video} hls={hls} timeline={timeline} heatmap={heatmap} onActivity={show} />
+        <SeekBar
+          video={video}
+          hls={hls}
+          timeline={timeline}
+          heatmap={heatmap}
+          cm={cm}
+          onActivity={show}
+        />
         <div className="mt-1 flex items-center gap-1">
           <IconButton
             label={playback.paused ? t('player.play') : t('player.pause')}

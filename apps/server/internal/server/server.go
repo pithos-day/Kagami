@@ -152,6 +152,8 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/recorded/{id}/related", srv.requireUser(http.HandlerFunc(srv.relatedRecordings)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail-candidates", srv.requireUser(http.HandlerFunc(srv.thumbnailCandidates)))
+	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireUser(http.HandlerFunc(srv.recordedCMSignals)))
+	mux.Handle("GET /api/kagami/live/{channelId}/cm-signals", srv.requireUser(http.HandlerFunc(srv.liveCMSignals)))
 	mux.Handle("GET /api/kagami/recorded-meta", srv.requireUser(http.HandlerFunc(srv.recordedMeta)))
 	mux.Handle("PUT /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(true))))
 	mux.Handle("DELETE /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(false))))
