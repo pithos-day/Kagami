@@ -22,7 +22,7 @@ import (
 //   - 見始めてすぐや番組が始まってすぐは前のコマがないので、型が作れないか弱く、CM を取りこぼす。
 //     コマが増えるたびに作り直すので、時間がたてば良くなる
 //   - 番組をまたいでコマを使うと、番組が変わった直後に前の番組のロゴで型ができ、新しい番組を CM とみなす。
-//     番組表で区切ると起きない。番組表が取れなければ区切らない
+//     番組表で区切ると起きない。番組表が一度も取れなければ区切らない
 //   - 5 分より短い番組（ミニ番組など）は型を作るコマが足りず、見分けない
 
 const (
@@ -46,10 +46,11 @@ type ProgramSource func(ctx context.Context, channelID int64, from time.Time) ([
 // wholeProgram は番組表が取れないときの、区切らない番組
 var wholeProgram = [2]int64{math.MinInt64 / 2, math.MaxInt64 / 2}
 
+// programCache はチャンネルの番組表。ok は一度でも取れたか（取れなくなっても前の番組表を使う）、next は次に取り直す時刻
 type programCache struct {
-	at       time.Time
+	next     time.Time
 	programs [][2]int64
-	failed   bool
+	ok       bool
 }
 
 // programModel は区切りの中の 1 つの番組のロゴの型。built は型を作ったときに使えたコマの数
@@ -60,7 +61,9 @@ type programModel struct {
 
 // blockModel は 1 つの区切りの、番組ごとのロゴの型と、まとまりごとの度合い
 type blockModel struct {
-	models map[int64]*programModel
+	// programs は型を作り度合いを出したときの、区切りにかかる番組（変われば度合いを出し直す）
+	programs [][2]int64
+	models   map[int64]*programModel
 	// scores はまとまりごとの度合い（型のある番組の分だけ）、scored はそのときのまとまりのコマの数
 	scores map[int64][]LiveScores
 	scored map[int64]int
@@ -131,7 +134,7 @@ func (l *Live) programsLocked(key string) [][2]int64 {
 	if c == nil {
 		return nil
 	}
-	if c.failed || l.channels[key] <= 0 {
+	if !c.ok || l.channels[key] <= 0 {
 		return [][2]int64{wholeProgram}
 	}
 	return c.programs
@@ -184,12 +187,15 @@ func blockPrograms(programs [][2]int64, block int64) [][2]int64 {
 
 // needLogoLocked は、区切りの型を作り直すか、度合いを出していないまとまりがあるか
 func (l *Live) needLogoLocked(key string, block int64) bool {
-	c := l.programs[l.channels[key]]
-	if c == nil || l.now().Sub(c.at) >= liveProgramsRefresh || (c.failed && l.now().Sub(c.at) >= liveProgramsRetry) {
+	if c := l.programs[l.channels[key]]; c == nil || !l.now().Before(c.next) {
 		return true
 	}
 	bm := l.models[key][block]
-	for _, p := range blockPrograms(l.programsLocked(key), block) {
+	programs := blockPrograms(l.programsLocked(key), block)
+	if bm != nil && !slices.Equal(bm.programs, programs) {
+		return true
+	}
+	for _, p := range programs {
 		from, to := window(block, p)
 		n := l.framesInLocked(key, from, to)
 		var built int
@@ -216,25 +222,44 @@ func (l *Live) refreshPrograms(ctx context.Context, key string) {
 	l.mu.Lock()
 	ch := l.channels[key]
 	c := l.programs[ch]
-	stale := c == nil || l.now().Sub(c.at) >= liveProgramsRefresh || (c.failed && l.now().Sub(c.at) >= liveProgramsRetry)
 	l.mu.Unlock()
-	if !stale {
+	if c != nil && l.now().Before(c.next) {
 		return
 	}
-	next := &programCache{at: l.now(), failed: true}
+	// 取れなければ前の番組表を使い（一度も取れていなければ区切らない）、少しあとで取り直す
+	next := &programCache{next: l.now().Add(liveProgramsRetry)}
+	if c != nil {
+		next.programs, next.ok = c.programs, c.ok
+	}
 	if l.programSource != nil && ch > 0 {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		programs, err := l.programSource(ctx, ch, l.now().Add(-liveKeep))
 		cancel()
 		if err != nil {
-			l.logger.Debug("番組表を取れないので、局ロゴの型を番組で区切りません", "channelId", ch, "err", err)
+			l.logger.Warn("番組表を取れません。取れるまで局ロゴの型を前の番組表で（一度も取れていなければ番組で区切らずに）作ります", "channelId", ch, "err", err)
 		} else {
-			next = &programCache{at: l.now(), programs: programs}
+			keep := l.now().Add(-liveKeep).UnixMilli()
+			next = &programCache{next: l.now().Add(liveProgramsRefresh), programs: mergePrograms(next.programs, programs, keep), ok: true}
 		}
+	} else {
+		next.next = l.now().Add(liveProgramsRefresh)
 	}
 	l.mu.Lock()
 	l.programs[ch] = next
 	l.mu.Unlock()
+}
+
+// mergePrograms は取り直した番組表 fresh に、前の番組表 old のうち fresh と重ならず keep（ミリ秒）より後に終わる番組を足す。
+// EPGStation の番組表には終わった番組が入らないので、前の番組表で覚えておく
+func mergePrograms(old, fresh [][2]int64, keep int64) [][2]int64 {
+	out := slices.Clone(fresh)
+	for _, p := range old {
+		if p[1] > keep && !slices.ContainsFunc(fresh, func(f [2]int64) bool { return f[0] < p[1] && p[0] < f[1] }) {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b [2]int64) int { return int(min(max(a[0]-b[0], -1), 1)) })
+	return out
 }
 
 type chunkFrames struct {
@@ -250,6 +275,8 @@ func (l *Live) runLogo(ctx context.Context, job logoJob) {
 	l.mu.Lock()
 	programs := blockPrograms(l.programsLocked(job.key), job.block)
 	old := l.models[job.key][job.block]
+	// 番組が変わったら、今の番組の型だけ残して、区切りのまとまりの度合いを出し直す
+	changed := old != nil && !slices.Equal(old.programs, programs)
 	var chunks []chunkFrames
 	for first, r := range l.results[job.key] {
 		if r.frames > 0 && r.failedAt.IsZero() {
@@ -275,10 +302,12 @@ func (l *Live) runLogo(ctx context.Context, job logoJob) {
 	}
 	l.mu.Unlock()
 
-	bm := &blockModel{models: map[int64]*programModel{}, scores: map[int64][]LiveScores{}, scored: map[int64]int{}}
+	bm := &blockModel{programs: programs, models: map[int64]*programModel{}, scores: map[int64][]LiveScores{}, scored: map[int64]int{}}
 	if old != nil {
 		for k, v := range old.models {
-			bm.models[k] = v
+			if slices.ContainsFunc(programs, func(p [2]int64) bool { return p[0] == k }) {
+				bm.models[k] = v
+			}
 		}
 		for k, v := range old.scores {
 			bm.scores[k] = v
@@ -303,7 +332,7 @@ func (l *Live) runLogo(ctx context.Context, job logoJob) {
 	}
 	// 区切りのまとまりの度合い。型を作り直したら全部、そうでなければ増えたまとまりだけ
 	for _, c := range chunks {
-		if blockOf(c.frameFrom) != job.block || (len(rebuilds) == 0 && bm.scored[c.first] == c.frames) {
+		if blockOf(c.frameFrom) != job.block || (len(rebuilds) == 0 && !changed && bm.scored[c.first] == c.frames) {
 			continue
 		}
 		frames, idx, err := readFrames(l.frameFile(job.key, c.first), c.frames, func(int) bool { return true })
