@@ -60,6 +60,9 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "録画のファイルの指定が正しくありません")
 		return
 	}
+	if !srv.allowCMChannel(w, r, rec.ChannelID) {
+		return
+	}
 	// 局のウォーターマークの型を選ぶため、録画のチャンネルも渡す。
 	// 番組名は、型のない局で型を覚えるのに使う（同じ番組の録画を 1 本と数える）
 	u = srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10))
@@ -78,10 +81,27 @@ func (srv *Server) liveCMSignals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "チャンネルの指定が正しくありません")
 		return
 	}
+	if !srv.allowCMChannel(w, r, channelID) {
+		return
+	}
 	q := r.URL.Query()
 	u := srv.cfg.TranscoderURL.JoinPath("/cm/live", strconv.FormatInt(channelID, 10))
 	u.RawQuery = url.Values{"quality": {q.Get("quality")}, "audio": {q.Get("audio")}, "from": {q.Get("from")}, "to": {q.Get("to")}}.Encode()
 	srv.forwardCMSignals(w, r, u)
+}
+
+// allowCMChannel は CM の流れないチャンネル（NHK）なら 404 を返して false（解析させない）
+func (srv *Server) allowCMChannel(w http.ResponseWriter, r *http.Request, channelID int64) bool {
+	noCM, err := srv.noCMChannels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
+		return false
+	}
+	if noCM[channelID] {
+		writeError(w, http.StatusNotFound, "CM の流れないチャンネルです")
+		return false
+	}
+	return true
 }
 
 // forwardCMSignals は transcoder の返事をそのまま返す

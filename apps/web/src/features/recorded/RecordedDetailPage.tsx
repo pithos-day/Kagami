@@ -19,6 +19,7 @@ import {
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { t } from '../../i18n/index.ts';
+import { hasNoCm } from '../../lib/cmChannel.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
@@ -51,10 +52,11 @@ export const RecordedDetailPage = () => {
   const playbackRef = useRef<PlaybackHandle>(undefined);
   // コメントリストの高さをプレイヤーにそろえる
   const [playerBoxRef, playerHeight] = useElementHeight();
-  const channelName = useMemo(
-    () => channels.data?.find((channel) => channel.id === recorded.data?.channelId)?.name,
+  const channel = useMemo(
+    () => channels.data?.find((c) => c.id === recorded.data?.channelId),
     [channels.data, recorded.data?.channelId],
   );
+  const channelName = channel?.name;
 
   // 開いたらすぐ再生する。エンコード済みの mp4 があればそちらを選ぶ（TS は変換が要り、始まるまで時間がかかる）
   const files = recorded.data?.videoFiles;
@@ -64,7 +66,7 @@ export const RecordedDetailPage = () => {
     files?.find((file) => file.id === archive?.encodedVideoFileId) ??
     files?.find((file) => file.type === 'encoded') ??
     files?.find((file) => file.type === 'ts');
-  // CM の区間（試験的な機能）。再生しているファイルを解析し、そのファイルの秒数で出す
+  // CM の区間（試験的な機能）。再生しているファイルを解析し、そのファイルの秒数で出す。NHK では出さない
   const playingDuration = useVideoDuration(playingFile?.id).data;
   const cm = useRecordedCm({
     recordedId,
@@ -74,6 +76,7 @@ export const RecordedDetailPage = () => {
       recorded.data !== undefined &&
       recordingStartAt(recorded.data.startAt, recorded.data.endAt, playingDuration) !==
         recorded.data.startAt,
+    noCm: hasNoCm(channel),
   });
 
   if (recorded.error) return <p className="page error">{recorded.error.message}</p>;

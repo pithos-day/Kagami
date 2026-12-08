@@ -100,8 +100,13 @@ func (srv *Server) stepCMLibrary(ctx context.Context, backoff map[int64]time.Tim
 }
 
 // nextCMHarvest は集めていない録画のうち、いちばん新しいもの。なければ nil。
-// エンコードした mp4 のある、録画中でもゴミ箱でもない録画だけ（TS は途中から正しく読めないので使わない）
+// エンコードした mp4 のある、録画中でもゴミ箱でもない録画だけ（TS は途中から正しく読めないので使わない）。
+// CM の流れないチャンネル（NHK）の録画は集めない
 func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64) bool) (*cmHarvestRequest, error) {
+	noCM, err := srv.noCMChannels(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for offset := 0; ; offset += cmLibraryPage {
 		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
 		u.RawQuery = url.Values{"isHalfWidth": {"true"}, "limit": {strconv.Itoa(cmLibraryPage)}, "offset": {strconv.Itoa(offset)}}.Encode()
@@ -123,7 +128,7 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64
 			return nil, err
 		}
 		for _, r := range page.Records {
-			if r.IsRecording || done(r.ID) || srv.store.IsTrashed(r.ID) {
+			if r.IsRecording || noCM[r.ChannelID] || done(r.ID) || srv.store.IsTrashed(r.ID) {
 				continue
 			}
 			for _, f := range r.VideoFiles {

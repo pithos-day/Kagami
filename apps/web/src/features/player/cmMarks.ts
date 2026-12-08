@@ -21,11 +21,14 @@ export const cmLogicSetting = createStoredStore<CmLogic>(
   (value) => value,
 );
 
-/** いまの見分け方。試験的な機能を出していなければ undefined（CM の区間を出さない） */
-const useCmLogic = (): CmLogic | undefined => {
+/**
+ * いまの見分け方。試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは
+ * undefined（CM の区間を出さず、解析も頼まない）
+ */
+const useCmLogic = (noCm: boolean): CmLogic | undefined => {
   const experimental = useExperimental();
   const logic = cmLogicSetting.use();
-  return experimental ? logic : undefined;
+  return experimental && !noCm ? logic : undefined;
 };
 
 /**
@@ -50,20 +53,22 @@ const recordedSignalsNote = (
 
 /**
  * 録画の CM の区間。duration はファイルの長さ（秒）。lateStart は番組の途中から録れた録画。
- * 試験的な機能を出していなければ undefined
+ * 試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは undefined
  */
 export const useRecordedCm = ({
   recordedId,
   videoFileId,
   duration,
   lateStart,
+  noCm,
 }: {
   recordedId: number;
   videoFileId: number | undefined;
   duration: number | undefined;
   lateStart: boolean;
+  noCm: boolean;
 }): CmMarks | undefined => {
-  const logic = useCmLogic();
+  const logic = useCmLogic(noCm);
   const signals = useRecordedCmSignals(recordedId, videoFileId, logic !== undefined);
   const data = signals.data;
   return useMemo(() => {
@@ -81,12 +86,13 @@ export const useRecordedCm = ({
 
 /**
  * ライブの CM の区間（放送時刻のミリ秒）。巻き戻せる範囲のうち、見た区間だけを見分ける。
- * 試験的な機能を出していなければ undefined
+ * 試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは undefined
  */
 export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
+  noCm: boolean,
 ): CmMarks | undefined => {
-  const logic = useCmLogic();
+  const logic = useCmLogic(noCm);
   const signals = useLiveCmSignals(live, TIMESHIFT_SPAN_MS, logic !== undefined);
   const data = signals.data;
   return useMemo(() => {

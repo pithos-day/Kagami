@@ -4,6 +4,7 @@ import { useBroadcasting, useChannels, useRecentPrograms } from '../../api/epgst
 import { channelLogoUrl } from '../../api/epgstation/urls.ts';
 import type { Clip } from '../../api/kagami/clips.ts';
 import { t } from '../../i18n/index.ts';
+import { hasNoCm } from '../../lib/cmChannel.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -128,9 +129,10 @@ export const LivePage = () => {
     channelId !== undefined &&
     clipQuality !== undefined &&
     !activeChase;
-  // CM の区間（試験的な機能）。いま見ている画質・音声の巻き戻し用のセグメントを解析する
+  // CM の区間（試験的な機能）。いま見ている画質・音声の巻き戻し用のセグメントを解析する。NHK では出さない
   const cm = useLiveCm(
     channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
+    hasNoCm(channel),
   );
   const clipProgramName = (at: number) =>
     programAt([...(recent.data ?? []), ...(program ? [program] : [])], at)?.name ??

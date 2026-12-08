@@ -18,7 +18,8 @@ import (
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
-// TestCMLibraryHarvest は、集めていない録画のうち新しいものから、エンコードした mp4 を 1 本ずつ transcoder に渡すことを確かめる
+// TestCMLibraryHarvest は、集めていない録画のうち新しいものから、エンコードした mp4 を 1 本ずつ transcoder に渡すことを確かめる。
+// NHK の録画は渡さない
 func TestCMLibraryHarvest(t *testing.T) {
 	var mu sync.Mutex
 	harvested := map[string]bool{"7": true}
@@ -29,8 +30,9 @@ func TestCMLibraryHarvest(t *testing.T) {
 			http.Error(w, `{"status":400}`, http.StatusBadRequest)
 			return
 		}
-		// 新しい順。8 は録画中、7 は集め終えた、6 はゴミ箱、5 は TS だけ、4 を集める
-		_, _ = w.Write([]byte(`{"total":6,"records":[
+		// 新しい順。9 は NHK、8 は録画中、7 は集め終えた、6 はゴミ箱、5 は TS だけ、4 を集める
+		_, _ = w.Write([]byte(`{"total":7,"records":[
+			{"id":9,"channelId":2,"name":"NHK","startAt":9,"videoFiles":[{"id":90,"type":"encoded"}]},
 			{"id":8,"channelId":1,"name":"録画中","startAt":8,"isRecording":true,"videoFiles":[{"id":80,"type":"encoded"}]},
 			{"id":7,"channelId":1,"name":"集めた","startAt":7,"videoFiles":[{"id":70,"type":"encoded"}]},
 			{"id":6,"channelId":1,"name":"ゴミ箱","startAt":6,"videoFiles":[{"id":60,"type":"encoded"}]},
@@ -38,6 +40,9 @@ func TestCMLibraryHarvest(t *testing.T) {
 			{"id":4,"channelId":3269104120,"name":"番組[字]","startAt":4000,"videoFiles":[{"id":40,"type":"ts"},{"id":41,"type":"encoded"}]},
 			{"id":3,"channelId":1,"name":"古い","startAt":3,"videoFiles":[{"id":30,"type":"encoded"}]}
 		]}`))
+	})
+	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":1,"halfWidthName":"HBC"},{"id":2,"halfWidthName":"NHK総合1・札幌"}]`))
 	})
 	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
@@ -165,6 +170,9 @@ func TestCMLibraryBackoff(t *testing.T) {
 			{"id":2,"videoFiles":[{"id":20,"type":"encoded"}]},
 			{"id":1,"videoFiles":[{"id":10,"type":"encoded"}]}
 		]}`))
+	})
+	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
 	})
 	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"records":{}}`))

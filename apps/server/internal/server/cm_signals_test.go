@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-// TestCMSignals は、試験的な機能を有効にしたときだけ、録画のファイルの手がかりを transcoder から返すことを確かめる
+// TestCMSignals は、試験的な機能を有効にしたときだけ、録画のファイルの手がかりを transcoder から返すことを確かめる。
+// NHK（CM が流れない）は解析させない
 func TestCMSignals(t *testing.T) {
 	backend := http.NewServeMux()
 	backend.HandleFunc("GET /api/recorded/5", func(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +28,17 @@ func TestCMSignals(t *testing.T) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"state":"ready","silences":[[1,2]],"cuts":[]}`))
+	})
+	backend.HandleFunc("GET /api/recorded/6", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":6,"channelId":3259310248,"name":"NHKニュース","videoFiles":[{"id":11}]}`))
+	})
+	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":3269104120,"halfWidthName":"HTB"},{"id":3,"halfWidthName":"HBC"},{"id":3259310248,"halfWidthName":"NHKEテレ1札幌"}]`))
+	})
+	var analyzed []string
+	backend.HandleFunc("GET /cm/", func(w http.ResponseWriter, r *http.Request) {
+		analyzed = append(analyzed, r.URL.Path)
+		http.NotFound(w, r)
 	})
 	var liveQuery string
 	backend.HandleFunc("GET /cm/live/3", func(w http.ResponseWriter, r *http.Request) {
@@ -66,5 +78,16 @@ func TestCMSignals(t *testing.T) {
 	}
 	if liveQuery != "audio=main&from=1&quality=720p&to=2" {
 		t.Fatalf("transcoder に渡すクエリ: %s", liveQuery)
+	}
+
+	// NHK は CM が流れないので、解析させない
+	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/6/cm-signals?videoFileId=11", ""); code != 404 {
+		t.Fatalf("NHK の録画は断る: %d", code)
+	}
+	if code, _ := e.do(admin, "GET", "/api/kagami/live/3259310248/cm-signals?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
+		t.Fatalf("NHK のライブは断る: %d", code)
+	}
+	if len(analyzed) != 0 {
+		t.Fatalf("NHK を transcoder に渡した: %v", analyzed)
 	}
 }
