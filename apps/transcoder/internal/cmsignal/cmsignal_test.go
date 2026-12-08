@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -334,5 +335,48 @@ func TestArgsThreads(t *testing.T) {
 	args := strings.Join(Args(input, Options{Threads: 1}), " ")
 	if !strings.Contains(args, "-filter_threads 1 -threads 1 -i in.mp4") {
 		t.Errorf("上限 1: %s", args)
+	}
+}
+
+// TestRecordedCache は、解析した手がかりをディスクに残し、作り直した Recorded（再起動）でも解析し直さないことを確かめる。
+// 残した形が古ければ解析し直す
+func TestRecordedCache(t *testing.T) {
+	var runs atomic.Int32
+	run := func(context.Context, []string, Options) (Signals, error) {
+		runs.Add(1)
+		return Signals{Silences: [][2]float64{{1, 2}}, Cuts: []float64{3}, Logo: []float32{0.5}}, nil
+	}
+	logger := slog.New(slog.DiscardHandler)
+	dir := t.TempDir()
+	open := func() *Recorded {
+		r := NewRecorded(fakeRecordedSource{finished: true}, run, nil, NewGate(), logger)
+		if err := r.UseCache(dir); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	wait := func(r *Recorded) Signals {
+		t.Helper()
+		s, err := r.Wait(context.Background(), 1, 0, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := wait(open())
+	second := open()
+	if state, s, _ := second.Get(context.Background(), 1, 0, ""); state != Ready || !reflect.DeepEqual(s, first) {
+		t.Fatalf("残した手がかりを使う: %s %+v", state, s)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("解析し直した: %d 回", runs.Load())
+	}
+	// 前の形で残したものは使わない
+	if err := os.WriteFile(filepath.Join(dir, "1.json"), []byte(`{"version":0,"signals":{"silences":[],"cuts":[]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wait(open())
+	if runs.Load() != 2 {
+		t.Fatalf("前の形なら解析し直す: %d 回", runs.Load())
 	}
 }

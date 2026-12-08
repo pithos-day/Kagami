@@ -44,6 +44,8 @@ type Config struct {
 	WatermarkDir string
 	// 録画から集めた CM（音の指紋と 360p の映像。CM 1 本で 2MB ほど）を置く場所
 	CMLibraryDir string
+	// CMSignalsDir は録画ごとの CM の手がかり（解析の結果）を残す場所。空なら残さない
+	CMSignalsDir string
 	// スプライト画像を残す録画の数。超えたら古いものから消す
 	StoryboardKeep int
 	FFprobe        string
@@ -66,6 +68,7 @@ func Load() (Config, error) {
 		StoryboardKeep:    500,
 		WatermarkDir:      env("TRANSCODER_WATERMARK_DIR", "/tmp/kagami-watermarks"),
 		CMLibraryDir:      env("TRANSCODER_CM_LIBRARY_DIR", "/tmp/kagami-cmlibrary"),
+		CMSignalsDir:      env("TRANSCODER_CM_SIGNALS_DIR", "/tmp/kagami-cmsignals"),
 		TSReadEx:          env("TSREADEX", "tsreadex"),
 		HWAccel:           env("TRANSCODER_HWACCEL", "vaapi"),
 		VAAPIDevice:       env("VAAPI_DEVICE", "/dev/dri/renderD128"),

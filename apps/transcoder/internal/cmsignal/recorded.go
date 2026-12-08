@@ -16,7 +16,7 @@ const (
 	recordedRetryAfter = 10 * time.Minute
 	// Wait が解析の終わりを確かめる間隔
 	recordedPoll = 2 * time.Second
-	// 覚えておく録画の数。超えたら古いものから忘れる（再起動しても忘れる。解析し直せばよい）
+	// メモリに覚えておく録画の数。超えたら古いものから忘れる（UseCache ならディスクから読み直す）
 	recordedKeep = 64
 )
 
@@ -60,6 +60,9 @@ type Recorded struct {
 	logger     *slog.Logger
 	now        func() time.Time
 
+	// cacheDir があれば、解析した手がかりをディスクに残す（UseCache）
+	cacheDir string
+
 	mu      sync.Mutex
 	entries map[int64]*recordedEntry
 	order   []int64
@@ -90,10 +93,20 @@ func (r *Recorded) get(ctx context.Context, videoFileID, channelID int64, title 
 	if !r.src.Finished(ctx, videoFileID) {
 		return Recording, Signals{}, ""
 	}
+	cached, hit := r.loadCached(videoFileID, channelID)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if e, ok := r.entries[videoFileID]; ok && e.state == Pending {
 		return Pending, Signals{}, ""
+	}
+	// 前に解析して残した手がかりがあれば、解析し直さない
+	if hit {
+		if _, ok := r.entries[videoFileID]; !ok {
+			r.order = append(r.order, videoFileID)
+		}
+		r.entries[videoFileID] = &recordedEntry{network: networkOf(channelID), state: Ready, signals: cached, at: r.now()}
+		r.pruneLocked()
+		return Ready, cached, ""
 	}
 	if _, ok := r.entries[videoFileID]; !ok {
 		r.order = append(r.order, videoFileID)
@@ -146,6 +159,9 @@ func (r *Recorded) analyze(videoFileID, channelID int64, title string, threads i
 	learned := err == nil && len(signals.Samples) > 0 &&
 		r.watermarks.Add(channelID, videoFileID, title, signals.Frames, signals.Samples)
 	signals.Samples = nil
+	if err == nil && !learned {
+		r.saveCached(videoFileID, opts.Watermark, signals)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if learned {

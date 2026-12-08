@@ -194,6 +194,10 @@ func run(logger *slog.Logger) error {
 	cmLive := cmsignal.NewLive(ts, cmRun, cmPrograms, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmGate, logger)
 	go cmLive.Run(ctx)
 	cmRecorded := cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger)
+	// 解析した結果は録画ごとに残し、再起動しても解析し直さない
+	if err := cmRecorded.UseCache(cfg.CMSignalsDir); err != nil {
+		return err
+	}
 	mux.Handle("GET /cm/", api.NewCMHandler(cmRecorded, cmLive))
 	// 録画から集めた CM（試験的な機能）。server が録画を 1 本ずつ渡す
 	cmLibrary, err := cmlibrary.Open(cfg.CMLibraryDir, logger)
