@@ -10,7 +10,7 @@ export type RuleMove =
   | { kind: 'blocked'; reason?: string };
 
 export const RECORDING_RULE_REASON =
-  '録画中のルールは並べ替えられません。録画が終わってから並べ替えてください';
+  '録画中のルールは、録画が終わるまで並べ替えられません（隣のルールとも入れ替えられません）。';
 
 /**
  * 一覧の index 番目のルールを step（-1 で上、1 で下）へ動かすときの入れ替え先。

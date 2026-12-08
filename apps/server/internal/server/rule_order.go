@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -97,13 +99,76 @@ func (srv *Server) swapRuleOptions(ctx context.Context, a, b int64, ruleA, ruleB
 	}
 
 	// EPGStation はルールを変えたあと、少し遅れて予約を作り直す
-	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), swapRetryLimit+10*time.Second)
-		defer cancel()
-		srv.reskipPrograms(ctx, b, skippedA)
-		srv.reskipPrograms(ctx, a, skippedB)
-	}()
+	srv.startReskip(context.WithoutCancel(ctx), b, skippedA)
+	srv.startReskip(context.WithoutCancel(ctx), a, skippedB)
 	return nil
+}
+
+// ruleSkips は、並べ替えたルールで除外し直す番組（ルール ID → 番組 ID）。
+// EPGStation が予約を作り直すまでは、EPGStation の除外は前の中身のものなので、続けて並べ替えたときはこちらを使う
+type ruleSkips struct {
+	mu      sync.Mutex
+	gen     uint64
+	pending map[int64]pendingSkips
+}
+
+type pendingSkips struct {
+	gen      uint64
+	programs map[int64]bool
+	until    time.Time
+}
+
+// get は ruleID で除外し直している番組。なければ ok は false
+func (rs *ruleSkips) get(ruleID int64) (map[int64]bool, bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	p, ok := rs.pending[ruleID]
+	if !ok || time.Now().After(p.until) {
+		return nil, false
+	}
+	return maps.Clone(p.programs), true
+}
+
+// set は ruleID で除外し直す番組を覚え、その世代を返す（前の世代の付け直しは止まる）
+func (rs *ruleSkips) set(ruleID int64, programs map[int64]bool) uint64 {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.pending == nil {
+		rs.pending = map[int64]pendingSkips{}
+	}
+	rs.gen++
+	rs.pending[ruleID] = pendingSkips{gen: rs.gen, programs: maps.Clone(programs), until: time.Now().Add(swapRetryLimit)}
+	return rs.gen
+}
+
+// current は gen が ruleID のいまの世代なら true
+func (rs *ruleSkips) current(ruleID int64, gen uint64) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.pending[ruleID].gen == gen
+}
+
+// done は付け直しが終わった（予約が作り直されたのを確かめた）ので忘れる
+func (rs *ruleSkips) done(ruleID int64, gen uint64) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.pending[ruleID].gen == gen {
+		delete(rs.pending, ruleID)
+	}
+}
+
+// startReskip は ruleID の予約が作り直されるのを待って、programs の番組を除外し直し始める。
+// 除外する番組がなくても覚えておく（作り直される前に続けて並べ替えたとき、前の中身の除外を持ち越さないように）
+func (srv *Server) startReskip(ctx context.Context, ruleID int64, programs map[int64]bool) {
+	gen := srv.ruleSkips.set(ruleID, programs)
+	if len(programs) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, swapRetryLimit+10*time.Second)
+		defer cancel()
+		srv.reskipPrograms(ctx, ruleID, gen, programs)
+	}()
 }
 
 // recordingRules は録画中の番組のルール ID
@@ -179,8 +244,12 @@ func (srv *Server) ruleReserves(ctx context.Context, ruleID int64, kind string) 
 	return page.Reserves, nil
 }
 
-// skippedPrograms はルールの予約で除外している番組の ID（時刻指定の予約は番組がないので含めない）
+// skippedPrograms はルールの予約で除外している番組の ID（時刻指定の予約は番組がないので含めない）。
+// 並べ替えたばかりで除外し直しているルールは、EPGStation ではなく除外し直している番組を返す
 func (srv *Server) skippedPrograms(ctx context.Context, ruleID int64) (map[int64]bool, error) {
+	if programs, ok := srv.ruleSkips.get(ruleID); ok {
+		return programs, nil
+	}
 	reserves, err := srv.ruleReserves(ctx, ruleID, "skip")
 	if err != nil {
 		return nil, err
@@ -194,10 +263,14 @@ func (srv *Server) skippedPrograms(ctx context.Context, ruleID int64) (map[int64
 	return out, nil
 }
 
-// reskipPrograms は、ルールの予約が作り直されるのを待って、programs の番組の予約を除外する
-func (srv *Server) reskipPrograms(ctx context.Context, ruleID int64, programs map[int64]bool) {
+// reskipPrograms は、ルールの予約が作り直されるのを待って、programs の番組の予約を除外する。
+// 続けて並べ替えて世代 gen が古くなったらやめる（新しい世代が引き継ぐ）
+func (srv *Server) reskipPrograms(ctx context.Context, ruleID int64, gen uint64, programs map[int64]bool) {
 	deadline := time.Now().Add(swapRetryLimit)
 	for len(programs) > 0 {
+		if !srv.ruleSkips.current(ruleID, gen) {
+			return
+		}
 		reserves, err := srv.ruleReserves(ctx, ruleID, "all")
 		if err == nil {
 			for _, r := range reserves {
@@ -221,6 +294,7 @@ func (srv *Server) reskipPrograms(ctx context.Context, ruleID int64, programs ma
 		case <-time.After(swapRetryInterval):
 		}
 	}
+	srv.ruleSkips.done(ruleID, gen)
 	if len(programs) > 0 {
 		srv.cfg.Logger.Warn("並べ替えたルールの予約が見つからず、除外し直せません", "ruleId", ruleID, "programs", len(programs))
 	}
@@ -237,14 +311,16 @@ func (srv *Server) settlePastRecorded(ctx context.Context, a, b int64) ([]int64,
 			srv.cfg.Logger.Warn("録画をルールのフォルダに入れられません", "err", err)
 		}
 	}
-	recs, err := listAllRecorded[folderRecorded](ctx, srv)
-	if err != nil {
-		return nil, fmt.Errorf("録画の一覧: %w", err)
-	}
 	var past []int64
-	for _, r := range recs {
-		if r.RuleID != nil && (*r.RuleID == a || *r.RuleID == b) {
-			past = append(past, r.ID)
+	for _, id := range []int64{a, b} {
+		recs, err := listRecorded[folderRecorded](ctx, srv, "ruleId="+strconv.FormatInt(id, 10))
+		if err != nil {
+			return nil, fmt.Errorf("録画の一覧: %w", err)
+		}
+		for _, r := range recs {
+			if r.RuleID != nil && *r.RuleID == id {
+				past = append(past, r.ID)
+			}
 		}
 	}
 	return past, nil

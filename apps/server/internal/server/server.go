@@ -85,6 +85,7 @@ type Server struct {
 	rawSaveMu sync.Mutex
 	// ruleSwapMu は、ルールの並べ替えを同時にしないようにする
 	ruleSwapMu sync.Mutex
+	ruleSkips  ruleSkips
 }
 
 type ctxKey struct{}

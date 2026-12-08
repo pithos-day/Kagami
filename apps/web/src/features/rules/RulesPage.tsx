@@ -10,7 +10,7 @@ import {
   useSwapRules,
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
-import { type RuleMove, ruleMove } from '../../lib/ruleOrder.ts';
+import { RECORDING_RULE_REASON, type RuleMove, ruleMove } from '../../lib/ruleOrder.ts';
 import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
 import { ruleConditionLabels } from './ruleForm.ts';
 
@@ -48,6 +48,8 @@ export const RulesPage = () => {
       {rules.data.rules.length > 1 && (
         <p className="muted">
           チューナーが足りないときは、上のルールの予約ほど優先して録画します。矢印で並べ替えられます。
+          {rules.data.rules.some((rule) => recordingRuleIds?.has(rule.id)) &&
+            ` ${RECORDING_RULE_REASON}`}
         </p>
       )}
       {error && <p className="error">{error.message}</p>}
@@ -81,28 +83,35 @@ export const RulesPage = () => {
                 className="list-row"
                 data-disabled={!rule.reserveOption.enable || undefined}
               >
-                <div>
-                  <p className="list-title">
-                    {s.keyword || '（キーワードなし）'}
-                    {rule.isTimeSpecification && <span className="badge">時刻指定</span>}
-                  </p>
-                  <p className="list-meta">
-                    {conditions.join('　')}　予約 {rule.reservesCnt ?? 0} 件
-                  </p>
+                <div className="flex min-w-0 items-center gap-3">
+                  {ruleIds.length > 1 && (
+                    <div className="flex shrink-0 flex-col gap-1">
+                      <MoveButton
+                        direction="up"
+                        move={ruleMove(ruleIds, index, -1, recordingRuleIds)}
+                        pending={swapRules.isPending}
+                        onSwap={(a, b) => swapRules.mutate({ a, b })}
+                      />
+                      <MoveButton
+                        direction="down"
+                        move={ruleMove(ruleIds, index, 1, recordingRuleIds)}
+                        pending={swapRules.isPending}
+                        onSwap={(a, b) => swapRules.mutate({ a, b })}
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="list-title">
+                      {s.keyword || '（キーワードなし）'}
+                      {rule.isTimeSpecification && <span className="badge">時刻指定</span>}
+                      {recordingRuleIds?.has(rule.id) && <span className="badge">録画中</span>}
+                    </p>
+                    <p className="list-meta">
+                      {conditions.join('　')}　予約 {rule.reservesCnt ?? 0} 件
+                    </p>
+                  </div>
                 </div>
                 <div className="list-actions">
-                  <MoveButton
-                    direction="up"
-                    move={ruleMove(ruleIds, index, -1, recordingRuleIds)}
-                    pending={swapRules.isPending}
-                    onSwap={(a, b) => swapRules.mutate({ a, b })}
-                  />
-                  <MoveButton
-                    direction="down"
-                    move={ruleMove(ruleIds, index, 1, recordingRuleIds)}
-                    pending={swapRules.isPending}
-                    onSwap={(a, b) => swapRules.mutate({ a, b })}
-                  />
                   <label className="switch">
                     <input
                       type="checkbox"
@@ -139,7 +148,7 @@ export const RulesPage = () => {
   );
 };
 
-/** ルールを 1 つ上か下へ動かすボタン。動かせないときは押せなくし、理由があれば title に出す */
+/** ルールを 1 つ上か下へ動かすボタン。動かせないときは押せなくし、理由があれば title にも出す */
 const MoveButton = ({
   direction,
   move,
@@ -157,7 +166,7 @@ const MoveButton = ({
   return (
     <button
       type="button"
-      className="px-1.5"
+      className="px-1.5 py-0.5"
       aria-label={label}
       title={reason ?? label}
       disabled={move.kind === 'blocked' || pending}

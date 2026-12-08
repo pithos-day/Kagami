@@ -17,14 +17,18 @@ import (
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
-// fakeRuleEPG はルールの中身（キーワード）から予約を作る EPGStation。キーワード A は番組 100、B は番組 200 に一致する
+// fakeRuleEPG はルールの中身（キーワード）から予約を作る EPGStation。キーワード A は番組 100、B は番組 200 に一致する。
+// 本物と同じく、ルールを変えてから少し遅れて予約を作り直す（それまでは前の中身の予約のまま）
 type fakeRuleEPG struct {
-	mu      sync.Mutex
-	rules   map[int64]string
-	skipped map[string]bool // "ルール ID-番組 ID"
+	mu       sync.Mutex
+	rules    map[int64]string
+	reserved map[int64]string // 予約を作ったときのルールの中身
+	skipped  map[string]bool  // "ルール ID-番組 ID"
 }
 
-var fakePrograms = map[string]int64{"A": 100, "B": 200}
+var fakePrograms = map[string]int64{"A": 100, "B": 200, "C": 300, "D": 400}
+
+const fakeRegenerateDelay = 50 * time.Millisecond
 
 func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -33,7 +37,13 @@ func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/recording":
 		io.WriteString(w, `{"records":[{"id":9,"ruleId":3}],"total":1}`)
 	case r.URL.Path == "/api/recorded":
-		io.WriteString(w, `{"records":[{"id":7,"ruleId":1},{"id":8,"ruleId":2},{"id":6}],"total":3}`)
+		all := map[string]string{"1": `{"id":7,"ruleId":1}`, "2": `{"id":8,"ruleId":2}`}
+		rec, ok := all[r.URL.Query().Get("ruleId")]
+		if !ok {
+			io.WriteString(w, `{"records":[],"total":0}`)
+			return
+		}
+		io.WriteString(w, `{"records":[`+rec+`],"total":1}`)
 	case strings.HasPrefix(r.URL.Path, "/api/rules/"):
 		id, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/rules/"), 10, 64)
 		if _, ok := f.rules[id]; !ok {
@@ -48,12 +58,17 @@ func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			f.rules[id] = body["searchOption"].(map[string]any)["keyword"].(string)
+			time.AfterFunc(fakeRegenerateDelay, func() {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.reserved[id] = f.rules[id]
+			})
 			return
 		}
 		fmt.Fprintf(w, `{"id":%d,"reservesCnt":1,"searchOption":{"keyword":%q},"reserveOption":{"enable":true}}`, id, f.rules[id])
 	case r.URL.Path == "/api/reserves":
 		ruleID, _ := strconv.ParseInt(r.URL.Query().Get("ruleId"), 10, 64)
-		p := fakePrograms[f.rules[ruleID]]
+		p := fakePrograms[f.reserved[ruleID]]
 		skip := f.skipped[fmt.Sprintf("%d-%d", ruleID, p)]
 		if r.URL.Query().Get("type") == "skip" && !skip {
 			io.WriteString(w, `{"reserves":[],"total":0}`)
@@ -71,8 +86,9 @@ func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
 func TestSwapRules(t *testing.T) {
 	swapRetryInterval = 10 * time.Millisecond
 	fake := &fakeRuleEPG{
-		rules:   map[int64]string{1: "A", 2: "B", 3: "C"},
-		skipped: map[string]bool{"1-100": true},
+		rules:    map[int64]string{1: "A", 2: "B", 3: "C", 4: "D"},
+		reserved: map[int64]string{1: "A", 2: "B", 3: "C", 4: "D"},
+		skipped:  map[string]bool{"1-100": true},
 	}
 	epg := httptest.NewServer(http.HandlerFunc(fake.handler))
 	t.Cleanup(epg.Close)
@@ -103,7 +119,7 @@ func TestSwapRules(t *testing.T) {
 	if code, _ := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":2,"b":3}`); code != http.StatusConflict {
 		t.Fatalf("録画中のルールは並べ替えられない: %d", code)
 	}
-	if code, _ := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":1,"b":4}`); code != http.StatusNotFound {
+	if code, _ := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":1,"b":5}`); code != http.StatusNotFound {
 		t.Fatalf("ないルール: %d", code)
 	}
 	fake.mu.Lock()
@@ -137,11 +153,20 @@ func TestSwapRules(t *testing.T) {
 		t.Fatalf("これまでの録画は入れ替えたあとの指定で入れない: %v", s.RecordedFolders())
 	}
 
+	// 予約が作り直される前に続けて動かしても、除外を持ち越す
+	if code, body := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":2,"b":4}`); code != http.StatusNoContent {
+		t.Fatalf("続けて並べ替える: %d %s", code, body)
+	}
+
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		fake.mu.Lock()
-		done := fake.skipped["2-100"]
+		done := fake.skipped["4-100"] && fake.reserved[4] == "A"
+		wrong := fake.skipped["2-400"] || fake.skipped["2-100"] && fake.reserved[2] == "A"
 		fake.mu.Unlock()
+		if wrong {
+			t.Fatalf("ほかのルールの予約を除外した: %v", fake.skipped)
+		}
 		if done {
 			break
 		}

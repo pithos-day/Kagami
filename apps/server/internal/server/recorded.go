@@ -172,6 +172,11 @@ func (srv *Server) recordedExists(ctx context.Context, id int64) (bool, error) {
 
 // listAllRecorded は EPGStation の録画を 100 件ずつ全部読む。T は 1 件の録画の JSON を読む型
 func listAllRecorded[T any](ctx context.Context, srv *Server) ([]T, error) {
+	return listRecorded[T](ctx, srv, "")
+}
+
+// listRecorded は EPGStation の録画を filter（ruleId=1 など）で絞って 100 件ずつ全部読む
+func listRecorded[T any](ctx context.Context, srv *Server, filter string) ([]T, error) {
 	const pageSize = 100
 	var all []T
 	for offset := 0; ; offset += pageSize {
@@ -181,6 +186,9 @@ func listAllRecorded[T any](ctx context.Context, srv *Server) ([]T, error) {
 		}
 		u := srv.cfg.EPGStationURL.JoinPath("/api/recorded")
 		u.RawQuery = fmt.Sprintf("isHalfWidth=true&limit=%d&offset=%d", pageSize, offset)
+		if filter != "" {
+			u.RawQuery += "&" + filter
+		}
 		if err := srv.getJSON(ctx, u, &page); err != nil {
 			return nil, err
 		}
