@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 )
@@ -234,7 +235,7 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, printFile), encodePrint(print), 0o644); err != nil {
+	if err := atomicfile.Write(filepath.Join(dir, printFile), encodePrint(print)); err != nil {
 		return false, err
 	}
 	from := math.Max(0, u.From-videoPadding)

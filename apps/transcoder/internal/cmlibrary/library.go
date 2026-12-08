@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
 )
 
@@ -141,8 +142,9 @@ func Open(dir string, logger *slog.Logger) (*Library, error) {
 			continue
 		}
 		path := filepath.Join(dir, d.Name())
-		// meta.json がないのは、作っている途中で止まったもの
-		if _, err := os.Stat(filepath.Join(path, metaFile)); errors.Is(err, fs.ErrNotExist) {
+		// meta.json がない・空なのは、作っている途中で止まったもの（空は、前の版が電源が落ちたときに残したもの）
+		if st, err := os.Stat(filepath.Join(path, metaFile)); errors.Is(err, fs.ErrNotExist) || (err == nil && st.Size() == 0) {
+			logger.Info("作りかけの CM を消します", "id", d.Name())
 			_ = os.RemoveAll(path)
 			continue
 		}
@@ -206,17 +208,13 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// writeJSON は path に v を書く（書きかけを残さないよう、別の名前に書いてから置き換える）
+// writeJSON は path に v を書く（電源が落ちても書きかけを残さない）
 func writeJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b)
 }
 
 func (l *Library) saveEntryLocked(e Entry) error {

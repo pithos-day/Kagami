@@ -301,3 +301,26 @@ func TestHarvestRetry(t *testing.T) {
 		t.Errorf("途中の CM が残った: %v", err)
 	}
 }
+
+// TestOpenRemovesBroken は、作りかけの CM（meta.json がない・空）を開くときに消すことを確かめる
+func TestOpenRemovesBroken(t *testing.T) {
+	dir := t.TempDir()
+	for id, meta := range map[string]*string{"0123456789abcdef": nil, "fedcba9876543210": new(string)} {
+		if err := os.MkdirAll(filepath.Join(dir, id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if meta != nil {
+			if err := os.WriteFile(filepath.Join(dir, id, metaFile), []byte(*meta), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := Open(dir, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"0123456789abcdef", "fedcba9876543210"} {
+		if _, err := os.Stat(filepath.Join(dir, id)); !os.IsNotExist(err) {
+			t.Errorf("%s を消していない: %v", id, err)
+		}
+	}
+}
