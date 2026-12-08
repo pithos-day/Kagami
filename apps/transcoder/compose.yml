@@ -21,6 +21,8 @@ services:
       TRANSCODER_STORYBOARD_DIR: /storyboard
       # 録画から覚えた局のウォーターマークの型（CM を見分けるのに使う。試験的な機能）と、型を作るために残すコマ（局ごとに数 MB）
       TRANSCODER_WATERMARK_DIR: /watermarks
+      # 録画から集めた CM の音の指紋と 360p の映像（CM 1 本で 1MB ほど。試験的な機能）
+      TRANSCODER_CM_LIBRARY_DIR: /cmlibrary
       # チューナーの C/N を読む tuner-signal の URL（任意）。例: http://tuner-signal:8084
       TUNER_SIGNAL_URL: ${TUNER_SIGNAL_URL:-}
       # 起動したときにエンコード設定（アプリ設定で変える）を読む server。変えた設定は transcoder を再起動すると反映される
@@ -30,6 +32,7 @@ services:
       - ../../data/transcoder:/archive
       - ../../data/transcoder-storyboard:/storyboard
       - ../../data/transcoder-watermarks:/watermarks
+      - ../../data/transcoder-cmlibrary:/cmlibrary
     # VAAPI を使わない環境（TRANSCODER_HWACCEL=software）では devices と group_add を消す
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128

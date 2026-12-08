@@ -18,6 +18,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/clip"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmlibrary"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
@@ -192,7 +193,15 @@ func run(logger *slog.Logger) error {
 	}
 	cmLive := cmsignal.NewLive(ts, cmRun, cmPrograms, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmGate, logger)
 	go cmLive.Run(ctx)
-	mux.Handle("GET /cm/", api.NewCMHandler(cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger), cmLive))
+	cmRecorded := cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger)
+	mux.Handle("GET /cm/", api.NewCMHandler(cmRecorded, cmLive))
+	// 録画から集めた CM（試験的な機能）。server が録画を 1 本ずつ渡す
+	cmLibrary, err := cmlibrary.Open(cfg.CMLibraryDir, logger)
+	if err != nil {
+		return err
+	}
+	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmlibrary.FFmpeg{Path: cfg.FFmpeg, EPGStationURL: cfg.EPGStationURL})
+	mux.Handle("/cm/library/", cmlibrary.Handler(cmLibrary, cmHarvester))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -2,6 +2,7 @@ package cmsignal
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -13,6 +14,8 @@ const (
 	recordedTimeout = 15 * time.Minute
 	// 解析できなかった録画は、しばらくやり直さない
 	recordedRetryAfter = 10 * time.Minute
+	// Wait が解析の終わりを確かめる間隔
+	recordedPoll = 2 * time.Second
 	// 覚えておく録画の数。超えたら古いものから忘れる（再起動しても忘れる。解析し直せばよい）
 	recordedKeep = 64
 )
@@ -94,6 +97,29 @@ func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64, title 
 	r.pruneLocked()
 	go r.analyze(videoFileID, channelID, title)
 	return Pending, Signals{}, ""
+}
+
+// ErrRecording は録画中で解析しないとき
+var ErrRecording = errors.New("録画中です")
+
+// Wait は videoFileID の手がかりを、解析が終わるまで待って返す（Get と同じく、まだなければ解析を始める）
+func (r *Recorded) Wait(ctx context.Context, videoFileID, channelID int64, title string) (Signals, error) {
+	for {
+		state, signals, msg := r.Get(ctx, videoFileID, channelID, title)
+		switch state {
+		case Ready:
+			return signals, nil
+		case Failed:
+			return Signals{}, errors.New(msg)
+		case Recording:
+			return Signals{}, ErrRecording
+		}
+		select {
+		case <-ctx.Done():
+			return Signals{}, ctx.Err()
+		case <-time.After(recordedPoll):
+		}
+	}
 }
 
 func (r *Recorded) analyze(videoFileID, channelID int64, title string) {
