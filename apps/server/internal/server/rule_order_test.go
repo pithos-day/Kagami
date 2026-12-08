@@ -1,0 +1,153 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+// fakeRuleEPG はルールの中身（キーワード）から予約を作る EPGStation。キーワード A は番組 100、B は番組 200 に一致する
+type fakeRuleEPG struct {
+	mu      sync.Mutex
+	rules   map[int64]string
+	skipped map[string]bool // "ルール ID-番組 ID"
+}
+
+var fakePrograms = map[string]int64{"A": 100, "B": 200}
+
+func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case r.URL.Path == "/api/recording":
+		io.WriteString(w, `{"records":[{"id":9,"ruleId":3}],"total":1}`)
+	case r.URL.Path == "/api/recorded":
+		io.WriteString(w, `{"records":[{"id":7,"ruleId":1},{"id":8,"ruleId":2},{"id":6}],"total":3}`)
+	case strings.HasPrefix(r.URL.Path, "/api/rules/"):
+		id, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/rules/"), 10, 64)
+		if _, ok := f.rules[id]; !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPut {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if _, ok := body["id"]; ok {
+				http.Error(w, "id は渡せない", http.StatusBadRequest)
+				return
+			}
+			f.rules[id] = body["searchOption"].(map[string]any)["keyword"].(string)
+			return
+		}
+		fmt.Fprintf(w, `{"id":%d,"reservesCnt":1,"searchOption":{"keyword":%q},"reserveOption":{"enable":true}}`, id, f.rules[id])
+	case r.URL.Path == "/api/reserves":
+		ruleID, _ := strconv.ParseInt(r.URL.Query().Get("ruleId"), 10, 64)
+		p := fakePrograms[f.rules[ruleID]]
+		skip := f.skipped[fmt.Sprintf("%d-%d", ruleID, p)]
+		if r.URL.Query().Get("type") == "skip" && !skip {
+			io.WriteString(w, `{"reserves":[],"total":0}`)
+			return
+		}
+		fmt.Fprintf(w, `{"reserves":[{"id":%d,"programId":%d,"isSkip":%t}],"total":1}`, ruleID*1000+p, p, skip)
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/reserves/"):
+		id, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/reserves/"), 10, 64)
+		f.skipped[fmt.Sprintf("%d-%d", id/1000, id%1000)] = true
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func TestSwapRules(t *testing.T) {
+	swapRetryInterval = 10 * time.Millisecond
+	fake := &fakeRuleEPG{
+		rules:   map[int64]string{1: "A", 2: "B", 3: "C"},
+		skipped: map[string]bool{"1-100": true},
+	}
+	epg := httptest.NewServer(http.HandlerFunc(fake.handler))
+	t.Cleanup(epg.Close)
+	u, _ := url.Parse(epg.URL)
+	s := newTestStore(t)
+	e := &env{t: t, store: s}
+	e.srv = httptest.NewServer(New(Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s))
+	t.Cleanup(e.srv.Close)
+	admin := e.client()
+	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
+		t.Fatalf("初期設定: %d %s", code, body)
+	}
+	if _, err := s.CreateUser("member", "password1", store.Member); err != nil {
+		t.Fatal(err)
+	}
+	member := e.login("member", "password1")
+	_ = s.SetRuleOwner(1, "alice")
+	_ = s.SetRuleFolder(2, &store.RuleFolder{Name: "ドラマ"})
+	f, _ := s.CreateFolder("ドラマ")
+	_ = s.SetRecordedFolder(8, f.ID)
+
+	if code, _ := e.do(member, "POST", "/api/kagami/rules/swap", `{"a":1,"b":2}`); code != http.StatusForbidden {
+		t.Fatalf("一般ユーザーは並べ替えられない: %d", code)
+	}
+	if code, _ := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":1,"b":1}`); code != http.StatusBadRequest {
+		t.Fatalf("同じルール: %d", code)
+	}
+	if code, _ := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":2,"b":3}`); code != http.StatusConflict {
+		t.Fatalf("録画中のルールは並べ替えられない: %d", code)
+	}
+	if code, _ := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":1,"b":4}`); code != http.StatusNotFound {
+		t.Fatalf("ないルール: %d", code)
+	}
+	fake.mu.Lock()
+	if fake.rules[1] != "A" {
+		t.Fatalf("失敗したら中身は変えない: %v", fake.rules)
+	}
+	fake.mu.Unlock()
+
+	if code, body := e.do(admin, "POST", "/api/kagami/rules/swap", `{"a":1,"b":2}`); code != http.StatusNoContent {
+		t.Fatalf("並べ替える: %d %s", code, body)
+	}
+	fake.mu.Lock()
+	if fake.rules[1] != "B" || fake.rules[2] != "A" {
+		t.Fatalf("中身を入れ替える: %v", fake.rules)
+	}
+	fake.mu.Unlock()
+
+	owners := s.Owners().Rules
+	_, has1 := owners["1"]
+	_, has2 := owners["2"]
+	if has1 || !has2 {
+		t.Fatalf("作成者も入れ替える: %v", owners)
+	}
+	if _, ok := s.RuleFolders()["2"]; ok {
+		t.Fatalf("フォルダの指定も入れ替える: %v", s.RuleFolders())
+	}
+	if _, ok := s.RuleFolders()["1"]; !ok {
+		t.Fatalf("フォルダの指定も入れ替える: %v", s.RuleFolders())
+	}
+	if !s.HasRecordedFolder(7) || s.HasRecordedFolder(6) || s.RecordedFolders()["8"] != f.ID {
+		t.Fatalf("これまでの録画は入れ替えたあとの指定で入れない: %v", s.RecordedFolders())
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		fake.mu.Lock()
+		done := fake.skipped["2-100"]
+		fake.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("除外していた番組を、移った先のルールでも除外する")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

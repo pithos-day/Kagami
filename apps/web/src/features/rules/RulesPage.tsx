@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
   useChannelNames,
   useDeleteRule,
+  useRecording,
   useRules,
   useSetRuleEnabled,
+  useSwapRules,
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { type RuleMove, ruleMove } from '../../lib/ruleOrder.ts';
 import { ReservesTabs } from '../reserves/ReservesTabs.tsx';
 import { ruleConditionLabels } from './ruleForm.ts';
 
@@ -14,6 +18,14 @@ export const RulesPage = () => {
   const rules = useRules();
   const setEnabled = useSetRuleEnabled();
   const deleteRule = useDeleteRule();
+  const swapRules = useSwapRules();
+  const recording = useRecording();
+  const recordingRuleIds = useMemo(
+    () =>
+      recording.data &&
+      new Set(recording.data.flatMap((r) => (r.ruleId === undefined ? [] : [r.ruleId]))),
+    [recording.data],
+  );
   // 削除を確かめているルール
   const [deleting, setDeleting] = useState<{ id: number; label: string }>();
   const channelNames = useChannelNames();
@@ -21,7 +33,8 @@ export const RulesPage = () => {
   if (rules.error) return <p className="page error">{rules.error.message}</p>;
   if (rules.isPending) return <p className="page muted">読み込み中…</p>;
 
-  const error = setEnabled.error ?? deleteRule.error;
+  const error = setEnabled.error ?? deleteRule.error ?? swapRules.error;
+  const ruleIds = rules.data.rules.map((rule) => rule.id);
 
   return (
     <section className="page">
@@ -32,6 +45,11 @@ export const RulesPage = () => {
           ルールを追加
         </Link>
       </div>
+      {rules.data.rules.length > 1 && (
+        <p className="muted">
+          チューナーが足りないときは、上のルールの予約ほど優先して録画します。矢印で並べ替えられます。
+        </p>
+      )}
       {error && <p className="error">{error.message}</p>}
       {deleting && (
         <ConfirmDialog
@@ -53,7 +71,7 @@ export const RulesPage = () => {
         </p>
       ) : (
         <ul className="list">
-          {rules.data.rules.map((rule) => {
+          {rules.data.rules.map((rule, index) => {
             const s = rule.searchOption;
             const conditions = ruleConditionLabels(s, channelNames);
 
@@ -73,6 +91,18 @@ export const RulesPage = () => {
                   </p>
                 </div>
                 <div className="list-actions">
+                  <MoveButton
+                    direction="up"
+                    move={ruleMove(ruleIds, index, -1, recordingRuleIds)}
+                    pending={swapRules.isPending}
+                    onSwap={(a, b) => swapRules.mutate({ a, b })}
+                  />
+                  <MoveButton
+                    direction="down"
+                    move={ruleMove(ruleIds, index, 1, recordingRuleIds)}
+                    pending={swapRules.isPending}
+                    onSwap={(a, b) => swapRules.mutate({ a, b })}
+                  />
                   <label className="switch">
                     <input
                       type="checkbox"
@@ -106,5 +136,34 @@ export const RulesPage = () => {
         </ul>
       )}
     </section>
+  );
+};
+
+/** ルールを 1 つ上か下へ動かすボタン。動かせないときは押せなくし、理由があれば title に出す */
+const MoveButton = ({
+  direction,
+  move,
+  pending,
+  onSwap,
+}: {
+  direction: 'up' | 'down';
+  move: RuleMove;
+  pending: boolean;
+  onSwap: (a: number, b: number) => void;
+}) => {
+  const label = direction === 'up' ? '上へ（優先度を上げる）' : '下へ（優先度を下げる）';
+  const Icon = direction === 'up' ? ChevronUp : ChevronDown;
+  const reason = move.kind === 'blocked' ? move.reason : undefined;
+  return (
+    <button
+      type="button"
+      className="px-1.5"
+      aria-label={label}
+      title={reason ?? label}
+      disabled={move.kind === 'blocked' || pending}
+      onClick={() => move.kind === 'swap' && onSwap(move.a, move.b)}
+    >
+      <Icon className="size-4" aria-hidden />
+    </button>
   );
 };

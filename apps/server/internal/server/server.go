@@ -83,6 +83,8 @@ type Server struct {
 	thumbPicks        thumbPickCache
 	// rawSaveMu は、視聴したときの TS から同じ番組を同時に保存しないようにする
 	rawSaveMu sync.Mutex
+	// ruleSwapMu は、ルールの並べ替えを同時にしないようにする
+	ruleSwapMu sync.Mutex
 }
 
 type ctxKey struct{}
@@ -183,6 +185,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	mux.Handle("GET /api/kagami/rule-folders", srv.requireAdmin(http.HandlerFunc(srv.ruleFolders)))
 	mux.Handle("PUT /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.putRuleFolder)))
 	mux.Handle("DELETE /api/kagami/rules/{id}/folder", srv.requireAdmin(http.HandlerFunc(srv.deleteRuleFolder)))
+	mux.Handle("POST /api/kagami/rules/swap", srv.requireAdmin(http.HandlerFunc(srv.swapRules)))
 
 	mux.Handle("GET /api/kagami/clips", srv.requireUser(http.HandlerFunc(srv.listClips)))
 	mux.Handle("POST /api/kagami/clips", srv.requireUser(http.HandlerFunc(srv.createClip)))

@@ -7,8 +7,9 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { HOUR_MS } from '../../lib/time.ts';
-import { foldersKey, trashKey } from '../kagami/keys.ts';
-import { createReserveKey, rememberOwner } from '../kagami/owners.ts';
+import { foldersKey, ruleFoldersKey, trashKey } from '../kagami/keys.ts';
+import { createReserveKey, ownersKey, rememberOwner } from '../kagami/owners.ts';
+import { json, request } from '../kagami/request.ts';
 import { epg, type ReserveLists } from './client';
 import { epgErrorMessage } from './errors.ts';
 import type { components } from './schema';
@@ -262,6 +263,25 @@ export const useSetRuleEnabled = () => {
       ensureOk(result);
     },
     onSettled: invalidate,
+  });
+};
+
+/**
+ * 2 つのルールの中身を入れ替える（並べ替え）。EPGStation はルール ID の小さいルールを優先するので、
+ * ID はそのままに中身を入れ替える。作成者とフォルダの指定も一緒に入れ替わる
+ */
+export const useSwapRules = () => {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateRules();
+  return useMutation({
+    mutationFn: ({ a, b }: { a: number; b: number }) =>
+      request<void>('/api/kagami/rules/swap', json('POST', { a, b })),
+    onSettled: () =>
+      Promise.all([
+        invalidate(),
+        queryClient.invalidateQueries({ queryKey: ownersKey }),
+        queryClient.invalidateQueries({ queryKey: ruleFoldersKey }),
+      ]),
   });
 };
 

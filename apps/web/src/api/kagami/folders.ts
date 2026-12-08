@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { foldersKey } from './keys.ts';
+import { foldersKey, ruleFoldersKey } from './keys.ts';
 import { json, request } from './request.ts';
 
 /** 録画をまとめるフォルダ（server の store.Folder） */
@@ -11,8 +11,6 @@ type Folders = {
   /** 録画 ID → 入っているフォルダの ID（ゴミ箱の録画は入らない） */
   recorded: Record<string, string>;
 };
-
-const ruleFoldersKey = ['ruleFolders'] as const;
 
 export const useFolders = () =>
   useQuery({

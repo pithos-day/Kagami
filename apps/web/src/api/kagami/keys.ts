@@ -8,3 +8,6 @@ export const trashKey = ['trash'] as const;
 
 /** 録画のフォルダ */
 export const foldersKey = ['folders'] as const;
+
+/** ルールの録画を入れるフォルダの指定 */
+export const ruleFoldersKey = ['ruleFolders'] as const;
