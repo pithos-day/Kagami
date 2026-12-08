@@ -21,7 +21,7 @@ services:
       TRANSCODER_STORYBOARD_DIR: /storyboard
       # 録画から覚えた局のウォーターマークの型（CM を見分けるのに使う。試験的な機能）と、型を作るために残すコマ（局ごとに数 MB）
       TRANSCODER_WATERMARK_DIR: /watermarks
-      # 録画から集めた CM の音の指紋と 360p の映像（CM 1 本で 1MB ほど。試験的な機能）
+      # 録画から集めた CM の音の指紋と 360p の映像（CM 1 本で 2MB ほど。試験的な機能）
       TRANSCODER_CM_LIBRARY_DIR: /cmlibrary
       # チューナーの C/N を読む tuner-signal の URL（任意）。例: http://tuner-signal:8084
       TUNER_SIGNAL_URL: ${TUNER_SIGNAL_URL:-}

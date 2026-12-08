@@ -64,8 +64,9 @@ type Entry struct {
 	Programs []string `json:"programs"`
 	// Networks は流れた局（network_id）
 	Networks []int64 `json:"networks"`
-	// Airings は流れた回数
-	Airings int `json:"airings"`
+	// Airings は流れた回数。Sightings は流れたところ（「録画 ID:録画の先頭からの秒」。同じ録画を集め直しても数え直さない）
+	Airings   int      `json:"airings"`
+	Sightings []string `json:"sightings"`
 	// FirstAiredAt・LastAiredAt は流れた放送時刻（Unix ミリ秒）
 	FirstAiredAt int64   `json:"firstAiredAt"`
 	LastAiredAt  int64   `json:"lastAiredAt"`
@@ -139,7 +140,13 @@ func Open(dir string, logger *slog.Logger) (*Library, error) {
 		if !d.IsDir() || !idPattern.MatchString(d.Name()) {
 			continue
 		}
-		e, p, err := readItem(filepath.Join(dir, d.Name()))
+		path := filepath.Join(dir, d.Name())
+		// meta.json がないのは、作っている途中で止まったもの
+		if _, err := os.Stat(filepath.Join(path, metaFile)); errors.Is(err, fs.ErrNotExist) {
+			_ = os.RemoveAll(path)
+			continue
+		}
+		e, p, err := readItem(path)
 		if err != nil {
 			logger.Warn("集めた CM を読めないので使いません", "id", d.Name(), "err", err)
 			continue
@@ -229,6 +236,7 @@ func (l *Library) Entries() []Entry {
 		e := it.entry
 		e.Programs = slices.Clone(e.Programs)
 		e.Networks = slices.Clone(e.Networks)
+		e.Sightings = slices.Clone(e.Sightings)
 		out = append(out, e)
 	}
 	slices.SortFunc(out, func(a, b Entry) int {

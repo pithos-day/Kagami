@@ -230,3 +230,67 @@ func TestUnits(t *testing.T) {
 		t.Errorf("端: %v", got)
 	}
 }
+
+// flakyMedia は Audio を failAt 回目から failures 回だけ失敗させる
+type flakyMedia struct {
+	fakeMedia
+	calls, failAt, failures int
+}
+
+func (f *flakyMedia) Audio(ctx context.Context, id int64, from, seconds float64) ([]int16, error) {
+	f.calls++
+	if f.calls >= f.failAt && f.calls < f.failAt+f.failures {
+		return nil, errors.New("EPGStation につながらない")
+	}
+	return f.fakeMedia.Audio(ctx, id, from, seconds)
+}
+
+// TestHarvestRetry は、途中で失敗した録画を集め直しても、集め終えた CM を数え直さないことと、
+// 何度も失敗する録画はあきらめることを確かめる
+func TestHarvestRetry(t *testing.T) {
+	recs := map[int64]recording{
+		10: makeRecording(part{1, 300, false}, part{101, 15, true}, part{102, 15, true}, part{103, 15, true}, part{2, 255, false}),
+	}
+	dir := t.TempDir()
+	lib, _ := Open(dir, slog.New(slog.DiscardHandler))
+	// 3 本目の CM で 1 回だけ失敗する
+	media := &flakyMedia{fakeMedia: fakeMedia(recs), failAt: 3, failures: 1}
+	h := NewHarvester(lib, fakeAnalyzer(recs), media)
+	req := Request{RecordedID: 1, VideoFileID: 10, ProgramName: "番組"}
+	if _, err := h.Harvest(context.Background(), req); err == nil {
+		t.Fatal("失敗したのに集め終えた")
+	}
+	if _, ok := lib.HarvestedRecords()[1]; ok {
+		t.Fatal("1 回の失敗で、集め終えたことにした")
+	}
+	got, err := h.Harvest(context.Background(), req)
+	if err != nil || got.Units != 3 || got.New != 1 {
+		t.Fatalf("集め直し: %+v %v", got, err)
+	}
+	for _, e := range lib.Entries() {
+		if e.Airings != 1 || len(e.Sightings) != 1 {
+			t.Errorf("集め直して数え直した: %+v", e)
+		}
+	}
+
+	// 何度も失敗する録画は、あきらめて集め終えたことにする
+	recs[20] = recs[10]
+	media.calls, media.failAt, media.failures = 0, 1, 100
+	for i := range harvestAttempts {
+		got, err := h.Harvest(context.Background(), Request{RecordedID: 2, VideoFileID: 20})
+		if i < harvestAttempts-1 && err == nil || i == harvestAttempts-1 && (err != nil || got.Skipped == "") {
+			t.Errorf("%d 回目: %+v %v", i+1, got, err)
+		}
+	}
+
+	// 作っている途中で止まった CM（meta.json がない）は、開き直したときに消す
+	if err := os.MkdirAll(filepath.Join(dir, "00000000deadbeef"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "00000000deadbeef")); !os.IsNotExist(err) {
+		t.Errorf("途中の CM が残った: %v", err)
+	}
+}

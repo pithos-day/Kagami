@@ -42,7 +42,7 @@ type Config struct {
 	StoryboardDir string
 	// 録画から覚えた局のウォーターマークの型と、型を作るために残すコマ（局ごとに数 MB）を置く場所。空なら覚えない
 	WatermarkDir string
-	// 録画から集めた CM（音の指紋と 360p の映像。CM 1 本で 1MB ほど）を置く場所
+	// 録画から集めた CM（音の指紋と 360p の映像。CM 1 本で 2MB ほど）を置く場所
 	CMLibraryDir string
 	// スプライト画像を残す録画の数。超えたら古いものから消す
 	StoryboardKeep int

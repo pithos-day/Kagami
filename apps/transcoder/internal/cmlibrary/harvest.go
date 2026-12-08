@@ -25,6 +25,11 @@ const (
 	// 同じ CM とみなす、始まりのずれ（秒）と長さの違い（秒）
 	sameOffset   = 1.0
 	sameDuration = 1.0
+	// 同じ CM とみなすのに要る、そろったハッシュの割合（指紋の数に対して）。
+	// 実際の録画で、同じ CM どうしは 9% 以上、同じ会社の違う CM（ジングルやロゴが同じ）は 1〜4% だった
+	sameMinFraction = 0.05
+	// 録画から集めるのに失敗しても、この回数まではやり直す（EPGStation につながらないときなど）
+	harvestAttempts = 3
 )
 
 // Request は録画 1 本から CM を集める依頼
@@ -58,10 +63,12 @@ type Harvester struct {
 	analyzer Analyzer
 	media    Media
 	sem      chan struct{}
+	// failures は録画ごとの失敗した回数（再起動したら数え直す）
+	failures map[int64]int
 }
 
 func NewHarvester(lib *Library, analyzer Analyzer, media Media) *Harvester {
-	return &Harvester{lib: lib, analyzer: analyzer, media: media, sem: make(chan struct{}, 1)}
+	return &Harvester{lib: lib, analyzer: analyzer, media: media, sem: make(chan struct{}, 1), failures: map[int64]int{}}
 }
 
 // ErrRecording は録画中で、まだ集めないとき
@@ -88,12 +95,18 @@ func (h *Harvester) Harvest(ctx context.Context, req Request) (Harvested, error)
 	started := l.now()
 	result, err := h.harvest(ctx, req)
 	if err != nil {
-		// 録画中と、止めたときは、あとでやり直す
+		// 録画中と、止めたときは、あとでやり直す。ほかの失敗も何度かはやり直す
+		// （途中まで集めた CM は、やり直しても数え直さない）
 		if errors.Is(err, ErrRecording) || ctx.Err() != nil {
+			return Harvested{}, err
+		}
+		h.failures[req.RecordedID]++
+		if h.failures[req.RecordedID] < harvestAttempts {
 			return Harvested{}, err
 		}
 		result = Harvested{Skipped: err.Error()}
 	}
+	delete(h.failures, req.RecordedID)
 	result.At = l.now().UnixMilli()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -172,16 +185,23 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 	program := cmsignal.TitleKey(req.ProgramName)
 	network := req.ChannelID / 100000
 	length := u.To - u.From
+	sighting := fmt.Sprintf("%d:%.0f", req.RecordedID, u.From)
 
 	l.mu.Lock()
 	if it := l.sameLocked(print, length); it != nil {
 		e := it.entry
-		e.Airings++
+		if slices.Contains(e.Sightings, sighting) {
+			// 途中で止まった録画を集め直した
+			l.mu.Unlock()
+			return false, nil
+		}
+		e.Sightings = append(slices.Clone(e.Sightings), sighting)
+		e.Airings = len(e.Sightings)
 		if program != "" && !slices.Contains(e.Programs, program) {
-			e.Programs = append(e.Programs, program)
+			e.Programs = append(slices.Clone(e.Programs), program)
 		}
 		if network > 0 && !slices.Contains(e.Networks, network) {
-			e.Networks = append(e.Networks, network)
+			e.Networks = append(slices.Clone(e.Networks), network)
 		}
 		e.FirstAiredAt = min(e.FirstAiredAt, airedAt)
 		e.LastAiredAt = max(e.LastAiredAt, airedAt)
@@ -199,7 +219,7 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 		FirstAiredAt: airedAt, LastAiredAt: airedAt, CreatedAt: l.now().UnixMilli(),
 		Origin: Origin{RecordedID: req.RecordedID, VideoFileID: req.VideoFileID, ChannelID: req.ChannelID,
 			ProgramName: req.ProgramName, Start: u.From, End: u.To},
-		Programs: []string{}, Networks: []int64{},
+		Programs: []string{}, Networks: []int64{}, Sightings: []string{sighting},
 	}
 	if program != "" {
 		e.Programs = append(e.Programs, program)
@@ -239,12 +259,14 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 
 // sameLocked は print と同じ CM（始まりがそろい、長さが同じ）。なければ nil
 func (l *Library) sameLocked(print []cmprint.Hash, length float64) *item {
-	for _, m := range l.index.Match(print, cmprint.MinVotes) {
+	minVotes := max(cmprint.MinVotes, int(math.Ceil(float64(len(print))*sameMinFraction)))
+	for _, m := range l.index.Match(print, minVotes) {
 		it := l.items[l.byKey[m.ID]]
 		if it == nil {
 			continue
 		}
 		if math.Abs(float64(m.Offset)/cmprint.FramesPerSecond) <= sameOffset && math.Abs(it.entry.Duration-length) <= sameDuration {
+			l.logger.Debug("同じ CM とみなしました", "id", it.entry.ID, "votes", m.Votes, "hashes", len(print))
 			return it
 		}
 	}
