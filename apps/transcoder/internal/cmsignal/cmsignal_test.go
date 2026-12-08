@@ -124,7 +124,7 @@ func TestLiveGet(t *testing.T) {
 		// まとまりの先頭から 3 秒目に 1 秒の無音、5 秒目にシーンチェンジ
 		return Signals{Silences: [][2]float64{{3, 4}}, Cuts: []float64{5}}, nil
 	}
-	l := NewLive(fakeWindow{segs}, run, "", nil, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(fakeWindow{segs}, run, nil, "", nil, NewGate(), slog.New(slog.DiscardHandler))
 	from, to := base, base.Add(64*time.Second)
 
 	first := l.Get("k", 0, from, to)
@@ -245,7 +245,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 		runs.Add(1)
 		return Signals{Silences: [][2]float64{}, Cuts: []float64{}}, nil
 	}
-	l := NewLive(win, run, "", nil, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(win, run, nil, "", nil, NewGate(), slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go l.Run(ctx)

@@ -21,6 +21,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
@@ -185,7 +186,11 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	// ライブの局ロゴの型を作るためのコマ（画面の上の隅、1 時間で 100MB ほど）は、巻き戻し用のセグメントと同じく作業場所に置く
-	cmLive := cmsignal.NewLive(ts, cmRun, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmGate, logger)
+	// 局ロゴの型は番組ごとに作る（番組表は EPGStation から取る）
+	cmPrograms := func(ctx context.Context, channelID int64, from time.Time) ([][2]int64, error) {
+		return epgstation.Programs(ctx, cfg.EPGStationURL, channelID, from, 1)
+	}
+	cmLive := cmsignal.NewLive(ts, cmRun, cmPrograms, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmGate, logger)
 	go cmLive.Run(ctx)
 	mux.Handle("GET /cm/", api.NewCMHandler(cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger), cmLive))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）

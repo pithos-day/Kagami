@@ -82,13 +82,14 @@ type chunkJob struct {
 
 // Live はライブのセグメントの手がかりを、まとまりごとに解析して覚えておく
 type Live struct {
-	win        Window
-	run        Runner
-	frameDir   string
-	watermarks *WatermarkStore
-	gate       *Gate
-	logger     *slog.Logger
-	now        func() time.Time
+	win           Window
+	run           Runner
+	programSource ProgramSource
+	frameDir      string
+	watermarks    *WatermarkStore
+	gate          *Gate
+	logger        *slog.Logger
+	now           func() time.Time
 
 	mu        sync.Mutex
 	results   map[string]map[int64]*chunkResult
@@ -96,14 +97,18 @@ type Live struct {
 	queue     []chunkJob
 	models    map[string]map[int64]*blockModel
 	logoQueue []logoJob
-	wake      chan struct{}
+	// channels は key のチャンネル、programs はチャンネルの番組表
+	channels map[string]int64
+	programs map[int64]*programCache
+	wake     chan struct{}
 }
 
-// NewLive は frameDir にまとまりのコマ（局ロゴの型を作るため）を残す。frameDir が空なら局ロゴは見ない
-func NewLive(win Window, run Runner, frameDir string, watermarks *WatermarkStore, gate *Gate, logger *slog.Logger) *Live {
-	return &Live{win: win, run: run, frameDir: frameDir, watermarks: watermarks, gate: gate, logger: logger, now: time.Now,
+// NewLive は frameDir にまとまりのコマ（局ロゴの型を作るため）を残す。frameDir が空なら局ロゴは見ない。
+// programs は番組表（局ロゴの型を番組ごとに作る。nil なら番組で区切らない）
+func NewLive(win Window, run Runner, programs ProgramSource, frameDir string, watermarks *WatermarkStore, gate *Gate, logger *slog.Logger) *Live {
+	return &Live{win: win, run: run, programSource: programs, frameDir: frameDir, watermarks: watermarks, gate: gate, logger: logger, now: time.Now,
 		results: map[string]map[int64]*chunkResult{}, queued: map[string]bool{}, models: map[string]map[int64]*blockModel{},
-		wake: make(chan struct{}, 1)}
+		channels: map[string]int64{}, programs: map[int64]*programCache{}, wake: make(chan struct{}, 1)}
 }
 
 func segmentSeq(name string) (int64, bool) {
@@ -144,6 +149,7 @@ func (l *Live) Get(key string, channelID int64, from, to time.Time) LiveSignals 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.pruneLocked()
+	l.channels[key] = channelID
 	results := l.results[key]
 	queuedJob := false
 	blocks := map[int64]bool{}
@@ -165,9 +171,7 @@ func (l *Live) Get(key string, channelID int64, from, to time.Time) LiveSignals 
 			if r.frames > 0 {
 				block := blockOf(r.frameFrom)
 				blocks[block] = true
-				if bm := l.models[key][block]; bm != nil && len(bm.scores[rFirst]) == r.frames {
-					out.Logo = append(out.Logo, LiveScores{From: r.frameFrom, Scores: bm.scores[rFirst]})
-				}
+				out.Logo = append(out.Logo, l.models[key][block].logoPieces(rFirst, r.frames)...)
 			}
 		}
 		var need bool
@@ -243,7 +247,7 @@ func (l *Live) Run(ctx context.Context) {
 			lj := l.logoQueue[0]
 			l.logoQueue = l.logoQueue[1:]
 			l.mu.Unlock()
-			l.runLogo(lj)
+			l.runLogo(ctx, lj)
 			if ctx.Err() != nil {
 				return
 			}
