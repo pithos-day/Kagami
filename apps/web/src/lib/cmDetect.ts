@@ -258,8 +258,27 @@ const logoOnly = (runs: readonly Span[], boundaries: readonly number[], span: Sp
  * ロゴがない区間が LOGO_CM_MAX 秒より長ければ、中の 15 秒おきの無音を 1 つずつ CM にする（間の本編を CM にしない）。
  * 15 秒おきの無音と重ならなくても、両端が 15 秒の倍数だけ離れた切れ目なら CM にする
  */
+/** watermark の from〜to 秒（対象の区間の時刻）の度合いの中央値 */
+const watermarkMedian = (watermark: readonly number[], span: Span, from: number, to: number) => {
+  const v: number[] = [];
+  for (let t = Math.floor(from); t < to; t++) v.push(watermark[Math.floor(t - span.from)] ?? 0);
+  return v.length > 0
+    ? percentile(
+        v.sort((a, b) => a - b),
+        50,
+      )
+    : 0;
+};
+
+/** 局のウォーターマークが from〜to 秒の間は出ておらず、to 秒ではっきり戻ったか（CM が to 秒まで続いた） */
+const watermarkReturnsAt = (watermark: readonly number[], span: Span, from: number, to: number) =>
+  watermark.length > 0 &&
+  watermarkMedian(watermark, span, from, to) <= WATERMARK_OFF &&
+  watermarkMedian(watermark, span, to, to + WATERMARK_AFTER) >= WATERMARK_ON;
+
 const combined = (
   logo: readonly number[],
+  watermark: readonly number[],
   chains: readonly Span[],
   boundaries: readonly number[],
   span: Span,
@@ -328,7 +347,13 @@ const combined = (
           if (chainFrom > cmFrom || !logoClear(chainFrom, cmFrom)) cmFrom = chainFrom;
         }
         if (!atEnd && Math.abs(chainTo - cmTo) <= CHAIN_REACH) {
-          if (chainTo < cmTo || !logoClear(cmTo, chainTo)) cmTo = chainTo;
+          // 局のウォーターマークが CM の終わりまで消えていて、そこで戻っていれば、縮めない（CM がそこまで続いた）
+          if (
+            chainTo < cmTo
+              ? !watermarkReturnsAt(watermark, span, chainTo, cmTo)
+              : !logoClear(cmTo, chainTo)
+          )
+            cmTo = chainTo;
         }
       }
       out.push({ from: cmFrom, to: cmTo });
@@ -370,6 +395,8 @@ const WATERMARK_ON = 0.4;
 const WATERMARK_REACH = 30;
 /** ウォーターマークが戻る直前に、これだけ（秒）出ていなければ、CM から切り替わったとみなす */
 const WATERMARK_BEFORE = 10;
+/** ウォーターマークが戻ったとみなすのに、戻ってから見る長さ（秒） */
+const WATERMARK_AFTER = 3;
 
 /**
  * CM の終わりの近くで局のウォーターマークが戻っていれば、そこまで CM を詰める（提供やオープニングでは番組ロゴが
@@ -379,16 +406,6 @@ const WATERMARK_BEFORE = 10;
 const trimByWatermark = (ranges: readonly Span[], watermark: readonly number[], span: Span) => {
   if (watermark.length === 0) return [...ranges];
   const at = (t: number) => watermark[Math.floor(t - span.from)] ?? 0;
-  const median = (from: number, to: number) => {
-    const v: number[] = [];
-    for (let t = from; t < to; t++) v.push(at(t));
-    return v.length > 0
-      ? percentile(
-          v.sort((a, b) => a - b),
-          50,
-        )
-      : 0;
-  };
   return ranges.map((r) => {
     // 終わりの端から内側へ、ウォーターマークが出ている間をたどる
     let cut = r.to;
@@ -398,7 +415,7 @@ const trimByWatermark = (ranges: readonly Span[], watermark: readonly number[], 
     if (
       cut >= r.to ||
       cut - r.from < WATERMARK_REACH ||
-      median(cut - WATERMARK_BEFORE, cut) > WATERMARK_OFF
+      watermarkMedian(watermark, span, cut - WATERMARK_BEFORE, cut) > WATERMARK_OFF
     )
       return r;
     return { from: r.from, to: cut };
@@ -431,7 +448,7 @@ export const detectCm = (
       return logoOnly(logoAbsentRuns(signals.logo ?? []), boundaries, span);
     case 'combined':
       return trimByWatermark(
-        combined(signals.logo ?? [], chains, boundaries, span),
+        combined(signals.logo ?? [], signals.watermark ?? [], chains, boundaries, span),
         signals.watermark ?? [],
         span,
       );
@@ -439,7 +456,7 @@ export const detectCm = (
       return mergeSpans(
         [
           ...trimByWatermark(
-            combined(signals.logo ?? [], chains, boundaries, span),
+            combined(signals.logo ?? [], signals.watermark ?? [], chains, boundaries, span),
             signals.watermark ?? [],
             span,
           ),
