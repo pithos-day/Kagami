@@ -187,6 +187,10 @@ func TestWatermarkStore(t *testing.T) {
 	if s.Wants(registeredChannel) || s.Template(registeredChannel) == nil {
 		t.Fatal("登録した局は覚えず、登録した型を使う")
 	}
+	// BS（network_id 4）は衛星の局がみな同じ network_id なので覚えない
+	if s.Wants(400101) {
+		t.Fatal("BS は覚えない")
+	}
 	if s.Add(unregisteredChannel, 1, "番組A", learnMinFrames-1, recs[0]) {
 		t.Fatal("短い録画は使わない")
 	}

@@ -86,6 +86,10 @@ func NewWatermarkStore(dir string, logger *slog.Logger) (*WatermarkStore, error)
 // networkOf は EPGStation のチャンネル ID の局（network_id）
 func networkOf(channelID int64) int64 { return channelID / 100000 }
 
+// terrestrial は地デジの network_id か（0x7880〜0x7FE8）。地デジは network_id が局ごとに違うが、
+// BS（4）と CS（6・7）は network_id が衛星ごとに 1 つで、局を見分けられないので覚えない
+func terrestrial(network int64) bool { return network >= 0x7880 && network <= 0x7FE8 }
+
 // Template は channelID の局の型。登録した型を先に使い、なければ覚えた型。どちらもなければ nil（s が nil なら登録した型だけ）
 func (s *WatermarkStore) Template(channelID int64) *WatermarkTemplate {
 	if channelID <= 0 {
@@ -96,12 +100,15 @@ func (s *WatermarkStore) Template(channelID int64) *WatermarkTemplate {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !terrestrial(networkOf(channelID)) {
+		return nil
+	}
 	return s.learned[networkOf(channelID)]
 }
 
 // Wants は、channelID の局のためにコマを残すか（型がまだなく、覚えられるとき）
 func (s *WatermarkStore) Wants(channelID int64) bool {
-	return s != nil && s.dir != "" && channelID > 0 && s.Template(channelID) == nil
+	return s != nil && s.dir != "" && channelID > 0 && terrestrial(networkOf(channelID)) && s.Template(channelID) == nil
 }
 
 // Add は録画 1 本の右上の隅のコマ（SampleFrames）を残し、違う番組がそろえば型を作る。型ができたら true。
