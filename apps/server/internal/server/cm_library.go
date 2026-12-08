@@ -52,10 +52,25 @@ type cmHarvestState struct {
 	backoff map[int64]time.Time
 	// started は直近 1 時間に集め始めた時刻（1 時間あたりの上限に使う）
 	started []time.Time
+	// detected は CM を検出し終えたと分かっている録画ファイル（聞き直さない）
+	detected map[int64]bool
 }
 
 func newCMHarvestState() *cmHarvestState {
-	return &cmHarvestState{backoff: map[int64]time.Time{}}
+	return &cmHarvestState{backoff: map[int64]time.Time{}, detected: map[int64]bool{}}
+}
+
+// detectedCM は録画ファイルの CM を検出し終えているか。まだ（pending）のときだけ false。
+// transcoder に届かないなど分からないときは、検出し直しを頼まない
+func (srv *Server) detectedCM(ctx context.Context, state *cmHarvestState, videoFileID int64) bool {
+	if state.detected[videoFileID] {
+		return true
+	}
+	if srv.recordedCMState(ctx, videoFileID) == "pending" {
+		return false
+	}
+	state.detected[videoFileID] = true
+	return true
 }
 
 // allow は now に 1 本集め始めてよいか。perHour は 1 時間あたりの上限（0 なら集めない）
@@ -90,9 +105,13 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvested"), &harvested); err != nil {
 		return err
 	}
-	next, err := srv.nextCMHarvest(ctx, func(id int64) bool {
+	// 集め終えた録画でも、CM の検出の結果がなければ（前の版で集めたもの）もう一度頼む（transcoder は解析だけする）
+	next, err := srv.nextCMHarvest(ctx, func(id, videoFileID int64) bool {
+		if now.Before(backoff[id]) {
+			return true
+		}
 		_, ok := harvested.Records[strconv.FormatInt(id, 10)]
-		return ok || now.Before(backoff[id])
+		return ok && srv.detectedCM(ctx, state, videoFileID)
 	})
 	if err != nil || next == nil {
 		return err
@@ -136,7 +155,7 @@ type cmVideoFile struct {
 // nextCMHarvest は集めていない録画のうち、いちばん新しいもの。なければ nil。
 // エンコードした mp4 のある、録画中でもゴミ箱でもない録画だけ（TS は途中から正しく読めないので使わない）。
 // CM の流れないチャンネル（NHK）の録画は集めない
-func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64) bool) (*cmHarvestRequest, error) {
+func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID, videoFileID int64) bool) (*cmHarvestRequest, error) {
 	noCM, err := srv.noCMChannels(ctx)
 	if err != nil {
 		return nil, err
@@ -159,7 +178,7 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64
 			return nil, err
 		}
 		for _, r := range page.Records {
-			if r.IsRecording || noCM[r.ChannelID] || done(r.ID) || srv.store.IsTrashed(r.ID) {
+			if r.IsRecording || noCM[r.ChannelID] || srv.store.IsTrashed(r.ID) {
 				continue
 			}
 			// 録画の画面と同じファイルを選ぶ（Kagami がエンコードした mp4 を先に）。解析の結果を画面の CM の区間にも使う
@@ -174,7 +193,7 @@ func (srv *Server) nextCMHarvest(ctx context.Context, done func(recordedID int64
 					file = f.ID
 				}
 			}
-			if file > 0 {
+			if file > 0 && !done(r.ID, file) {
 				return &cmHarvestRequest{RecordedID: r.ID, VideoFileID: file, ChannelID: r.ChannelID, ProgramName: r.Name, StartAt: r.StartAt}, nil
 			}
 		}

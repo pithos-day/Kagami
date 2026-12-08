@@ -93,6 +93,10 @@ func (h *Harvester) Harvest(ctx context.Context, req Request) (Harvested, error)
 	done, ok := l.harvested[req.RecordedID]
 	l.mu.Unlock()
 	if ok {
+		// 集め終えていても、CM の検出の結果がなければ（前の版で集めた録画）解析だけする。あれば解析し直さない
+		if _, err := h.analyzer.Wait(ctx, req.VideoFileID, req.ChannelID, req.ProgramName, req.Threads); err != nil {
+			return Harvested{}, fmt.Errorf("CM の手がかりを解析できません: %w", err)
+		}
 		return done, nil
 	}
 	started := l.now()

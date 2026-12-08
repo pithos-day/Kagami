@@ -19,10 +19,12 @@ import (
 )
 
 // TestCMLibraryHarvest は、集めていない録画のうち新しいものから、エンコードした mp4 を 1 本ずつ transcoder に渡すことを確かめる。
-// NHK の録画は渡さない
+// NHK の録画は渡さない。集め終えていても CM の検出の結果がない録画（前の版で集めたもの）は、もう一度渡す
 func TestCMLibraryHarvest(t *testing.T) {
 	var mu sync.Mutex
-	harvested := map[string]bool{"7": true}
+	harvested := map[string]bool{"7": true, "2": true}
+	// 70 は検出の結果がない（集めたのは前の版）。20 は検出し終えている
+	detected := map[string]bool{"20": true}
 	var got []cmHarvestRequest
 	backend := http.NewServeMux()
 	backend.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +40,8 @@ func TestCMLibraryHarvest(t *testing.T) {
 			{"id":6,"channelId":1,"name":"ゴミ箱","startAt":6,"videoFiles":[{"id":60,"type":"encoded"}]},
 			{"id":5,"channelId":1,"name":"TS","startAt":5,"videoFiles":[{"id":50,"type":"ts"}]},
 			{"id":4,"channelId":3269104120,"name":"番組[字]","startAt":4000,"videoFiles":[{"id":40,"type":"ts"},{"id":41,"type":"encoded"}]},
-			{"id":3,"channelId":1,"name":"古い","startAt":3,"videoFiles":[{"id":30,"type":"encoded"},{"id":31,"type":"encoded"}]}
+			{"id":3,"channelId":1,"name":"古い","startAt":3,"videoFiles":[{"id":30,"type":"encoded"},{"id":31,"type":"encoded"}]},
+			{"id":2,"channelId":1,"name":"検出済み","startAt":2,"videoFiles":[{"id":20,"type":"encoded"}]}
 		]}`))
 	})
 	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
@@ -53,12 +56,22 @@ func TestCMLibraryHarvest(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"records": records})
 	})
+	backend.HandleFunc("GET /cm/recorded/{id}/ranges", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		state := "pending"
+		if detected[r.PathValue("id")] {
+			state = "ready"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"state": state})
+	})
 	backend.HandleFunc("POST /cm/library/harvest", func(w http.ResponseWriter, r *http.Request) {
 		var req cmHarvestRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		mu.Lock()
 		got = append(got, req)
 		harvested[strconv.FormatInt(req.RecordedID, 10)] = true
+		detected[strconv.FormatInt(req.VideoFileID, 10)] = true
 		mu.Unlock()
 		_, _ = w.Write([]byte(`{"units":3,"new":2}`))
 	})
@@ -77,16 +90,17 @@ func TestCMLibraryHarvest(t *testing.T) {
 
 	state := newCMHarvestState()
 	now := time.Now()
-	for range 3 {
+	for range 4 {
 		if err := srv.stepCMLibrary(context.Background(), state, now); err != nil {
 			t.Fatal(err)
 		}
 	}
 	want := []cmHarvestRequest{
+		{RecordedID: 7, VideoFileID: 70, ChannelID: 1, ProgramName: "集めた", StartAt: 7, Threads: 1},
 		{RecordedID: 4, VideoFileID: 41, ChannelID: 3269104120, ProgramName: "番組[字]", StartAt: 4000, Threads: 1},
 		{RecordedID: 3, VideoFileID: 31, ChannelID: 1, ProgramName: "古い", StartAt: 3, Threads: 1},
 	}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	if !slices.Equal(got, want) {
 		t.Errorf("渡した録画: %+v、%+v のはず", got, want)
 	}
 }

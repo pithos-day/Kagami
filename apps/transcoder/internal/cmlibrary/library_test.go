@@ -139,6 +139,10 @@ func TestHarvest(t *testing.T) {
 	if again, _ := h.Harvest(ctx, Request{RecordedID: 2, VideoFileID: 20}); again != got {
 		t.Errorf("2 度目: %+v", again)
 	}
+	// 集め終えた録画でも、CM の検出の結果を作る（解析できなければ失敗にして、あとでやり直させる）
+	if _, err := h.Harvest(ctx, Request{RecordedID: 2, VideoFileID: 99}); err == nil {
+		t.Error("集め終えた録画の CM を検出しなかった")
+	}
 	// 録画中は集めず、あとでやり直せる
 	if _, err := h.Harvest(ctx, Request{RecordedID: 3, VideoFileID: 30}); !errors.Is(err, ErrRecording) {
 		t.Errorf("録画中: %v", err)
