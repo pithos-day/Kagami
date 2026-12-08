@@ -18,7 +18,7 @@ const cmLiveMaxSpan = 3*time.Hour + 30*time.Minute
 
 // CMRecorded は録画ファイルの手がかり（cmsignal.Recorded）
 type CMRecorded interface {
-	Get(ctx context.Context, videoFileID, channelID int64) (cmsignal.State, cmsignal.Signals, string)
+	Get(ctx context.Context, videoFileID, channelID int64, title string) (cmsignal.State, cmsignal.Signals, string)
 }
 
 // CMLive はライブの手がかり（cmsignal.Live）
@@ -28,7 +28,7 @@ type CMLive interface {
 
 // NewCMHandler は /cm/* を返す。
 //
-//	GET /cm/recorded/{videoFileId}                       録画ファイルの手がかり（時刻はファイルの先頭からの秒数）
+//	GET /cm/recorded/{videoFileId}?channelId&title       録画ファイルの手がかり（時刻はファイルの先頭からの秒数）
 //	GET /cm/live/{channelId}?quality&audio&from&to       ライブで見た区間の手がかり（時刻は Unix ミリ秒）
 func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 	mux := http.NewServeMux()
@@ -38,9 +38,10 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 			writeError(w, http.StatusBadRequest, "videoFileId が正しくありません")
 			return
 		}
-		// channelId は局のウォーターマークの型を選ぶのに使う（なければ見ない）
+		// channelId は局のウォーターマークの型を選ぶのに使い（なければ見ない）、
+		// title（番組名）は型のない局で型を覚えるのに使う
 		channelID, _ := strconv.ParseInt(r.URL.Query().Get("channelId"), 10, 64)
-		state, signals, msg := rec.Get(r.Context(), id, max(channelID, 0))
+		state, signals, msg := rec.Get(r.Context(), id, max(channelID, 0), r.URL.Query().Get("title"))
 		w.Header().Set("Cache-Control", "no-store")
 		switch state {
 		case cmsignal.Ready:

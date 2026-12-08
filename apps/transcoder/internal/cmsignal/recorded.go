@@ -3,6 +3,7 @@ package cmsignal
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -39,6 +40,8 @@ type RecordedSource interface {
 type Runner func(ctx context.Context, input []string, opts Options) (Signals, error)
 
 type recordedEntry struct {
+	// network は録画の局（局のウォーターマークの型を覚えたら、その局の録画を解析し直す）
+	network int64
 	state   State
 	signals Signals
 	err     string
@@ -47,24 +50,26 @@ type recordedEntry struct {
 
 // Recorded は録画ファイルの手がかりを 1 本ずつ解析して覚えておく
 type Recorded struct {
-	src    RecordedSource
-	run    Runner
-	gate   *Gate
-	logger *slog.Logger
-	now    func() time.Time
+	src        RecordedSource
+	run        Runner
+	watermarks *WatermarkStore
+	gate       *Gate
+	logger     *slog.Logger
+	now        func() time.Time
 
 	mu      sync.Mutex
 	entries map[int64]*recordedEntry
 	order   []int64
 }
 
-func NewRecorded(src RecordedSource, run Runner, gate *Gate, logger *slog.Logger) *Recorded {
-	return &Recorded{src: src, run: run, gate: gate, logger: logger, now: time.Now, entries: map[int64]*recordedEntry{}}
+func NewRecorded(src RecordedSource, run Runner, watermarks *WatermarkStore, gate *Gate, logger *slog.Logger) *Recorded {
+	return &Recorded{src: src, run: run, watermarks: watermarks, gate: gate, logger: logger, now: time.Now, entries: map[int64]*recordedEntry{}}
 }
 
 // Get は videoFileID の手がかり。まだなければ解析を始めて Pending を返す。
-// channelID は録画のチャンネル（局のウォーターマークの型を選ぶ。0 なら見ない）
-func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64) (State, Signals, string) {
+// channelID は録画のチャンネル（局のウォーターマークの型を選ぶ。0 なら見ない）。
+// title は番組名（型のない局で、型を覚えるのに使う。同じ番組の録画を 1 本と数える）
+func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64, title string) (State, Signals, string) {
 	r.mu.Lock()
 	e, ok := r.entries[videoFileID]
 	if ok && !(e.state == Failed && r.now().Sub(e.at) > recordedRetryAfter) {
@@ -85,28 +90,43 @@ func (r *Recorded) Get(ctx context.Context, videoFileID, channelID int64) (State
 	if _, ok := r.entries[videoFileID]; !ok {
 		r.order = append(r.order, videoFileID)
 	}
-	r.entries[videoFileID] = &recordedEntry{state: Pending, at: r.now()}
+	r.entries[videoFileID] = &recordedEntry{network: networkOf(channelID), state: Pending, at: r.now()}
 	r.pruneLocked()
-	go r.analyze(videoFileID, channelID)
+	go r.analyze(videoFileID, channelID, title)
 	return Pending, Signals{}, ""
 }
 
-func (r *Recorded) analyze(videoFileID, channelID int64) {
+func (r *Recorded) analyze(videoFileID, channelID int64, title string) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordedTimeout)
 	defer cancel()
 	started := r.now()
+	opts := Options{KeyframesOnly: true, Logo: true, Watermark: r.watermarks.Template(channelID)}
+	if r.watermarks.Wants(channelID) {
+		opts.Samples = LearnFrames
+	}
 	var signals Signals
 	err := r.gate.Do(ctx, func() error {
 		var err error
-		signals, err = r.run(ctx, r.src.Input(videoFileID), Options{KeyframesOnly: true, Logo: true, Watermark: Watermark(channelID)})
+		signals, err = r.run(ctx, r.src.Input(videoFileID), opts)
 		return err
 	})
+	// 型のない局なら、コマを残して型を覚える。覚えたら、その局のほかの録画は解析し直す（ウォーターマークを見るため）
+	learned := err == nil && len(signals.Samples) > 0 &&
+		r.watermarks.Add(channelID, videoFileID, title, signals.Frames, signals.Samples)
+	signals.Samples = nil
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	e := &recordedEntry{state: Ready, signals: signals, at: r.now()}
+	if learned {
+		r.forgetNetworkLocked(networkOf(channelID))
+		go r.analyze(videoFileID, channelID, title)
+		r.entries[videoFileID] = &recordedEntry{network: networkOf(channelID), state: Pending, at: r.now()}
+		r.order = append(r.order, videoFileID)
+		return
+	}
+	e := &recordedEntry{network: networkOf(channelID), state: Ready, signals: signals, at: r.now()}
 	if err != nil {
 		r.logger.Warn("CM の手がかりを解析できません", "videoFileId", videoFileID, "err", err)
-		e = &recordedEntry{state: Failed, err: err.Error(), at: r.now()}
+		e = &recordedEntry{network: networkOf(channelID), state: Failed, err: err.Error(), at: r.now()}
 	} else {
 		r.logger.Info("CM の手がかりを解析しました", "videoFileId", videoFileID,
 			"silences", len(signals.Silences), "cuts", len(signals.Cuts), "logo", len(signals.Logo) > 0, "watermark", len(signals.Watermark) > 0, "took", r.now().Sub(started).Round(time.Millisecond))
@@ -115,6 +135,17 @@ func (r *Recorded) analyze(videoFileID, channelID int64) {
 	if _, ok := r.entries[videoFileID]; ok {
 		r.entries[videoFileID] = e
 	}
+}
+
+// forgetNetworkLocked は network の局の録画を忘れる（次に聞かれたら解析し直す）
+func (r *Recorded) forgetNetworkLocked(network int64) {
+	r.order = slices.DeleteFunc(r.order, func(id int64) bool {
+		if e, ok := r.entries[id]; ok && e.network == network {
+			delete(r.entries, id)
+			return true
+		}
+		return false
+	})
 }
 
 // pruneLocked は覚えておく数を超えた分を、古いものから忘れる

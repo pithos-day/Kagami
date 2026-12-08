@@ -40,6 +40,8 @@ type Config struct {
 	ArchiveDir string
 	// 再生バーのスプライト画像（録画 1 本で 1〜2MB）を置く場所。作り直しを減らすため、永続化したディスクに置く
 	StoryboardDir string
+	// 録画から覚えた局のウォーターマークの型と、型を作るために残すコマ（局ごとに数 MB）を置く場所。空なら覚えない
+	WatermarkDir string
 	// スプライト画像を残す録画の数。超えたら古いものから消す
 	StoryboardKeep int
 	FFprobe        string
@@ -60,6 +62,7 @@ func Load() (Config, error) {
 		ArchiveDir:        env("TRANSCODER_ARCHIVE_DIR", "/tmp/kagami-archive"),
 		StoryboardDir:     env("TRANSCODER_STORYBOARD_DIR", "/tmp/kagami-storyboard"),
 		StoryboardKeep:    500,
+		WatermarkDir:      env("TRANSCODER_WATERMARK_DIR", "/tmp/kagami-watermarks"),
 		TSReadEx:          env("TSREADEX", "tsreadex"),
 		HWAccel:           env("TRANSCODER_HWACCEL", "vaapi"),
 		VAAPIDevice:       env("VAAPI_DEVICE", "/dev/dri/renderD128"),

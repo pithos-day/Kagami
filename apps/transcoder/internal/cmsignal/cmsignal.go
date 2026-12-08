@@ -46,6 +46,10 @@ type Signals struct {
 	Logo []float32 `json:"logo,omitempty"`
 	// Watermark は 1 秒ごとの、局のウォーターマークと合う度合い（0〜1。i 番目が i 秒）。局の型がなければ空
 	Watermark []float32 `json:"watermark,omitempty"`
+	// Samples は右上の隅のコマを等しい間隔で取ったもの（Options.Samples。局のウォーターマークの型を作るため）
+	Samples [][]uint8 `json:"-"`
+	// Frames は局ロゴを見たコマの数（1 秒ごと）
+	Frames int `json:"-"`
 }
 
 // Options は解析の仕方
@@ -56,6 +60,8 @@ type Options struct {
 	Logo bool
 	// Watermark があれば局のウォーターマークも見る（Logo のときだけ）
 	Watermark *WatermarkTemplate
+	// Samples だけ右上の隅のコマを Signals.Samples に残す（Logo のときだけ）
+	Samples int
 }
 
 // Args は input（-i まで）から手がかりを取り出す ffmpeg の引数。無音とシーンチェンジは標準エラーに書き（Parse で読む）、
@@ -153,6 +159,8 @@ func (a Analyzer) Run(ctx context.Context, input []string, opts Options) (Signal
 		if opts.Watermark != nil {
 			s.Watermark = roundScores(WatermarkScores(frames, opts.Watermark))
 		}
+		s.Frames = len(frames)
+		s.Samples = SampleFrames(frames, opts.Samples)
 	}
 	return s, perr
 }

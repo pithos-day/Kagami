@@ -171,7 +171,11 @@ func run(logger *slog.Logger) error {
 	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
 	cmLive := cmsignal.NewLive(ts, cmRun, cmGate, logger)
 	go cmLive.Run(ctx)
-	mux.Handle("GET /cm/", api.NewCMHandler(cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, cmGate, logger), cmLive))
+	watermarks, err := cmsignal.NewWatermarkStore(cfg.WatermarkDir, logger)
+	if err != nil {
+		return err
+	}
+	mux.Handle("GET /cm/", api.NewCMHandler(cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger), cmLive))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
