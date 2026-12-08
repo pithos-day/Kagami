@@ -10,6 +10,7 @@ import {
   mediaTimeAt,
   programAt,
   programBoundaries,
+  rangesFrom,
   resolveLiveSeek,
   resolveLiveSeekBy,
   timedFragments,
@@ -136,6 +137,13 @@ describe('liveBarRange', () => {
   it('番組の開始より前に戻れるなら、その分だけ左へ伸ばす', () => {
     expect(liveBarRange({ ...base, earliest: T - 3_600_000 })).toEqual({
       from: T - 3_600_000,
+      to: T + 1_800_000,
+    });
+  });
+
+  it('番組の開始より前を出さない設定なら、伸ばさない', () => {
+    expect(liveBarRange({ ...base, earliest: T - 3_600_000, beforeProgram: false })).toEqual({
+      from: T,
       to: T + 1_800_000,
     });
   });
@@ -275,6 +283,24 @@ describe('liveAvailableRanges', () => {
   it('録画から再生しているときは録画の全体だけ', () => {
     expect(liveAvailableRanges(fragments, { from: 1_000, offset: 30 }, 20_000)).toEqual([
       { from: 1_000, to: 20_000 },
+    ]);
+  });
+});
+
+describe('rangesFrom', () => {
+  it('from より前を切り、from より前で終わる区間は捨てる', () => {
+    expect(
+      rangesFrom(
+        [
+          { from: T - 2000, to: T - 1000 },
+          { from: T - 500, to: T + 500 },
+          { from: T + 1000, to: T + 2000 },
+        ],
+        T,
+      ),
+    ).toEqual([
+      { from: T, to: T + 500 },
+      { from: T + 1000, to: T + 2000 },
     ]);
   });
 });

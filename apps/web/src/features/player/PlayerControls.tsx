@@ -28,7 +28,7 @@ import { BroadcastClock } from './BroadcastClock.tsx';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
-import { clockSetting, screenshotOverlaySetting } from './playerPrefs.ts';
+import { beforeProgramSetting, clockSetting, screenshotOverlaySetting } from './playerPrefs.ts';
 import type { LivePreview } from './preview.ts';
 import { SeekBar } from './SeekBar.tsx';
 import {
@@ -167,6 +167,7 @@ export const PlayerControls = ({
   const fragments = useFragments(hls);
   const pip = usePip();
   const clockOn = clockSetting.use();
+  const beforeProgramOn = beforeProgramSetting.use();
   // 再生速度は、読み込み直しで戻らないよう既定の速度にも入れる
   const rate = speed?.value ?? 1;
   useEffect(() => {
@@ -543,7 +544,7 @@ export const PlayerControls = ({
               )}
             </IconButton>
           )}
-          {(audio || quality || speed || wallClock) && (
+          {(audio || quality || speed || wallClock || timeline.kind === 'live') && (
             // メニューは操作部の枠（右端）に合わせて出すので、ここでは位置の基準を作らない
             <div>
               <IconButton
@@ -559,6 +560,11 @@ export const PlayerControls = ({
                   quality={quality}
                   speed={speed}
                   clock={wallClock ? { value: clockOn, onChange: clockSetting.set } : undefined}
+                  beforeProgram={
+                    timeline.kind === 'live'
+                      ? { value: beforeProgramOn, onChange: beforeProgramSetting.set }
+                      : undefined
+                  }
                   onClose={() => setMenuOpen(false)}
                 />
               )}

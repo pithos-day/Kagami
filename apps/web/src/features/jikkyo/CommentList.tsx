@@ -21,7 +21,8 @@ import {
 import { type MessageKey, t } from '../../i18n/index.ts';
 import { copyText } from '../../lib/clipboard.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
-import { formatClock, formatProgramTime, type Range } from '../player/timeline.ts';
+import { beforeProgramSetting } from '../player/playerPrefs.ts';
+import { formatClock, formatProgramTime, type Range, rangesFrom } from '../player/timeline.ts';
 import {
   COMMENT_COLUMNS,
   type CommentBadge,
@@ -144,7 +145,8 @@ export type CommentListFeed = {
  * 実況コメントのリスト。視聴ページの右側（スマホでは番組情報の下）に出す。
  * 左から「番号・本文・アイコン・名前・ユーザー ID・バッジ・時間」の順に並べ、本文以外は「…」から出し入れする。
  * 時間は番組の開始（programStart）から数え、押すとそこへ動く。それ以外を押すと本文をコピーする。
- * ライブ（live）では、見た区間か録画で巻き戻せる区間（handle の ranges）のコメントだけを出す
+ * ライブ（live）では、見た区間か録画で巻き戻せる区間（handle の ranges）のコメントだけを出す。
+ * 番組の開始より前を出さない設定なら、番組の開始からにする
  */
 export const CommentList = ({
   feed,
@@ -162,6 +164,7 @@ export const CommentList = ({
 }) => {
   const [open, setOpen] = useCommentListOpen();
   const [columns, toggleColumn] = useCommentColumns();
+  const beforeProgram = beforeProgramSetting.use();
   const [, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((n) => n + 1), TICK_MS);
@@ -181,7 +184,11 @@ export const CommentList = ({
     last.current.wall = playback.wallTime() ?? last.current.wall;
     if (playback.ranges) last.current.ranges = playback.ranges();
   }
-  const { wall, ranges } = last.current;
+  const { wall } = last.current;
+  const ranges =
+    last.current.ranges && !beforeProgram && programStart !== undefined
+      ? rangesFrom(last.current.ranges, programStart)
+      : last.current.ranges;
   // ライブでプレイヤーの準備ができる前は、どこまで見たか分からないので読み込み中にする
   const waiting = live && ranges === undefined;
   const shown = !live ? feed.comments : ranges ? commentsInRanges(feed.comments, ranges) : [];

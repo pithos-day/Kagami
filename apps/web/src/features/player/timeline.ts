@@ -218,27 +218,36 @@ export const programBoundaries = (programs: readonly LiveProgram[], from: number
 /**
  * ライブの再生バーの範囲（放送時刻）。放送中の番組の開始〜終わりを基本にして、
  * 番組の開始より前に巻き戻せる区間（earliest から）があれば、TIMESHIFT_SPAN_MS 前までを限りに左へ伸ばす。
- * 番組が分からなければ、いまから TIMESHIFT_SPAN_MS 前までにする
+ * 番組が分からなければ、いまから TIMESHIFT_SPAN_MS 前までにする。
+ * beforeProgram が false なら左へは伸ばさない
  */
 export const liveBarRange = ({
   programStart,
   programEnd,
   earliest,
   now,
+  beforeProgram = true,
 }: {
   programStart?: number;
   programEnd?: number;
   earliest?: number;
   now: number;
+  beforeProgram?: boolean;
 }): Range => {
   const limit = now - TIMESHIFT_SPAN_MS;
   if (programStart === undefined || programEnd === undefined || programEnd <= programStart) {
     return { from: limit, to: now };
   }
   const from =
-    earliest !== undefined && earliest < programStart ? Math.max(earliest, limit) : programStart;
+    beforeProgram && earliest !== undefined && earliest < programStart
+      ? Math.max(earliest, limit)
+      : programStart;
   return { from: Math.min(from, programStart), to: programEnd };
 };
+
+/** 区間を from より後だけにする（from より前で終わる区間は捨てる） */
+export const rangesFrom = (ranges: readonly Range[], from: number): Range[] =>
+  ranges.filter((r) => r.to > from).map((r) => ({ from: Math.max(r.from, from), to: r.to }));
 
 /** 時間（時:分:秒）。番組の開始より前はマイナスにする */
 export const formatProgramTime = (seconds: number) => {

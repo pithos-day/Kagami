@@ -3,6 +3,11 @@ import { createStoredFlag, createStoredStore } from '../../lib/storedStore.ts';
 /** 録画で放送当時の時刻を右上に出すか。既定は出さない */
 export const clockSetting = createStoredFlag('kagami.player.clock', false, { sync: true });
 
+/** ライブで、放送中の番組の開始より前（巻き戻せる前の番組）を再生バーとコメントリストに出すか。既定は出す */
+export const beforeProgramSetting = createStoredFlag('kagami.player.beforeProgram', true, {
+  sync: true,
+});
+
 /** スクリーンショットに重ねるもの。どれもプレイヤーで表示しているときだけ重ねる */
 export type ScreenshotOverlay = { captions: boolean; comments: boolean; clock: boolean };
 

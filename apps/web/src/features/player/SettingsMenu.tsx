@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Gauge,
+  History,
   type LucideIcon,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -45,12 +46,15 @@ export const SettingsMenu = ({
   quality,
   speed,
   clock,
+  beforeProgram,
   onClose,
 }: {
   audio: AudioSetting | undefined;
   quality: QualitySetting | undefined;
   speed: SpeedSetting | undefined;
   clock: ToggleSetting | undefined;
+  /** ライブで、番組の開始より前を再生バーとコメントリストに出すか */
+  beforeProgram?: ToggleSetting;
   onClose: () => void;
 }) => {
   const [panel, setPanel] = useState<Panel>('root');
@@ -66,6 +70,14 @@ export const SettingsMenu = ({
               label={t('player.clock')}
               value={clock.value}
               onChange={clock.onChange}
+            />
+          )}
+          {beforeProgram && (
+            <ToggleItem
+              icon={History}
+              label={t('player.beforeProgram')}
+              value={beforeProgram.value}
+              onChange={beforeProgram.onChange}
             />
           )}
           {audio && (

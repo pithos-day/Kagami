@@ -4,6 +4,7 @@ import type { Span } from '../../lib/cmDetect.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
+import { beforeProgramSetting } from './playerPrefs.ts';
 import { livePreviewUrl, type PreviewImage, recordedPreview } from './preview.ts';
 import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
 import { useStoryboard } from './storyboard.ts';
@@ -54,6 +55,7 @@ const useBar = (
 ): Bar | undefined => {
   useTick(video);
   const fragments = useFragments(hls);
+  const beforeProgram = beforeProgramSetting.use();
   // 録画は全体のスプライト画像を使う（ライブの録画中のファイルは伸びていくので作らない）
   const storyboard = useStoryboard(timeline.kind === 'live' ? undefined : timeline.videoFileId);
 
@@ -70,6 +72,7 @@ const useBar = (
       programEnd,
       earliest: available.length > 0 ? Math.min(...available.map((r) => r.from)) : undefined,
       now: Date.now(),
+      beforeProgram,
     });
     const start = range.from;
     const span = range.to - range.from;
