@@ -2,7 +2,6 @@ package server
 
 import (
 	"log/slog"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -15,7 +14,7 @@ func TestExperimentalAPI(t *testing.T) {
 	s := newTestStore(t)
 	e := &env{t: t, store: s}
 	cfg := Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}
-	e.srv = httptest.NewServer(New(cfg, s))
+	e.srv = serveTest(t, cfg, s)
 	t.Cleanup(e.srv.Close)
 	admin := e.client()
 	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {

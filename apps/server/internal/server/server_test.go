@@ -92,12 +92,22 @@ func newEnv(t *testing.T) *env {
 	e.store = s
 	epgURL, _ := url.Parse(epg.URL)
 	trURL, _ := url.Parse(transcoder.URL)
-	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.NewTextHandler(&e.logs, nil))}, s))
+	e.srv = serveTest(t, Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.NewTextHandler(&e.logs, nil))}, s)
 	t.Cleanup(e.srv.Close)
 	return e
 }
 
 // newTestStore はテストごとの一時ディレクトリに store を作る
+// serveTest は New のテスト用のサーバー。応答を返したあとの処理が、作業用のディレクトリを消すより先に終わるのを待つ
+func serveTest(t *testing.T, cfg Config, s *store.Store) *httptest.Server {
+	t.Helper()
+	h, srv := newHandler(cfg, s)
+	ts := httptest.NewServer(h)
+	t.Cleanup(srv.background.Wait)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
 func newTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))

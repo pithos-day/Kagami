@@ -73,10 +73,10 @@ func newClipEnv(t *testing.T) (*env, *fakeClipTranscoder, *http.Client, *http.Cl
 	epgURL, _ := url.Parse(recorded.URL)
 	dir := t.TempDir()
 	e := &env{t: t, store: s}
-	e.srv = httptest.NewServer(New(Config{
+	e.srv = serveTest(t, Config{
 		EPGStationURL: epgURL, TranscoderURL: trURL, ClipsDir: filepath.Join(dir, "clips"),
 		CommentsDir: filepath.Join(dir, "comments"), Logger: slog.New(slog.DiscardHandler),
-	}, s))
+	}, s)
 	t.Cleanup(e.srv.Close)
 	admin := e.client()
 	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {

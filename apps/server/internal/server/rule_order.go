@@ -208,11 +208,11 @@ func (srv *Server) startReskip(ctx context.Context, ruleID int64, programs map[i
 	if len(programs) == 0 {
 		return
 	}
-	go func() {
+	srv.background.Go(func() {
 		ctx, cancel := context.WithTimeout(ctx, swapRetryLimit+10*time.Second)
 		defer cancel()
 		srv.reskipPrograms(ctx, ruleID, gen, programs)
-	}()
+	})
 }
 
 // recordingRules は録画中の番組のルール ID

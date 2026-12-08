@@ -121,13 +121,13 @@ func (srv *Server) putRuleFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// このルールのこれまでの録画も、1 時間ごとの見直しを待たずにすぐフォルダに入れる
-	go func() {
+	srv.background.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
 		defer cancel()
 		if err := srv.stepFolders(ctx, true); err != nil {
 			srv.cfg.Logger.Warn("録画をルールのフォルダに入れられません", "err", err)
 		}
-	}()
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 

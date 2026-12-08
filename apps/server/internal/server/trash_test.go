@@ -91,7 +91,7 @@ func newTrashEnv(t *testing.T) (*env, *fakeRecordedEPG, *http.Client) {
 	u, _ := url.Parse(epg.URL)
 	e := &env{t: t, store: s}
 	fake.url = u
-	e.srv = httptest.NewServer(New(Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s))
+	e.srv = serveTest(t, Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s)
 	t.Cleanup(e.srv.Close)
 	admin := e.client()
 	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
@@ -249,7 +249,7 @@ func TestListRecordedWithoutTrash(t *testing.T) {
 	u, _ := url.Parse(epg.URL)
 	s := newTestStore(t)
 	e := &env{t: t, store: s}
-	e.srv = httptest.NewServer(New(Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s))
+	e.srv = serveTest(t, Config{EPGStationURL: u, TranscoderURL: u, Logger: slog.New(slog.DiscardHandler)}, s)
 	t.Cleanup(e.srv.Close)
 	c := e.client()
 	if code, body := e.do(c, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {

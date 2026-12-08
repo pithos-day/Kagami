@@ -229,7 +229,7 @@ func TestThumbnailCandidatesAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &env{t: t, store: s}
-	e.srv = httptest.NewServer(New(Config{EPGStationURL: epgURL, TranscoderURL: trURL, CommentsDir: commentsDir, Logger: slog.New(slog.DiscardHandler)}, s))
+	e.srv = serveTest(t, Config{EPGStationURL: epgURL, TranscoderURL: trURL, CommentsDir: commentsDir, Logger: slog.New(slog.DiscardHandler)}, s)
 	t.Cleanup(e.srv.Close)
 	admin := e.client()
 	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {

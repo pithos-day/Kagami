@@ -263,7 +263,7 @@ func (srv *Server) createClip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	srv.cfg.Logger.Info("クリップを作ります", "id", c.ID, "source", c.Source, "title", c.Title)
-	go srv.makeClip(c, job, jikkyoID)
+	srv.background.Go(func() { srv.makeClip(c, job, jikkyoID) })
 	writeJSON(w, http.StatusAccepted, clipViewOf(c, user.ID))
 }
 

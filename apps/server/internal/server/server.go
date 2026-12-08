@@ -86,6 +86,8 @@ type Server struct {
 	// ruleSwapMu は、ルールの並べ替えを同時にしないようにする
 	ruleSwapMu sync.Mutex
 	ruleSkips  ruleSkips
+	// background は応答を返したあとも続ける処理（テストで終わるのを待つ）
+	background sync.WaitGroup
 }
 
 type ctxKey struct{}
@@ -96,6 +98,12 @@ func userFrom(ctx context.Context) store.User {
 }
 
 func New(cfg Config, s *store.Store) http.Handler {
+	h, _ := newHandler(cfg, s)
+	return h
+}
+
+// newHandler は New と同じものと、その Server（テストで裏の処理を待つのに使う）
+func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
 	srv.epg = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -226,7 +234,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 	root.HandleFunc("GET /healthz", srv.healthz)
 	root.HandleFunc("GET /internal/encoding", srv.internalEncoding)
 	root.Handle("/", logRequests(sameOrigin(mux), cfg.Logger))
-	return root
+	return root, srv
 }
 
 // healthz は Docker のヘルスチェック用。EPGStation と transcoder（その先の Mirakurun）に届くかを返す
