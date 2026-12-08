@@ -182,14 +182,14 @@ describe('detectCm', () => {
     ]);
   });
 
-  it('combined（D）は C のうち A と重なるところだけなので、先頭の 11 秒（録画の始まりで一瞬ロゴが映る）を除いて実際の CM の範囲と 1 秒以内で合う', () => {
+  it('combined（D）は C のうち A と重なるところだけなので、先頭の 6 秒を除いて実際の CM の範囲と 1 秒以内で合う', () => {
     const expected = [
-      { from: 11, to: 231 },
+      { from: 6, to: 231 },
       { from: 784, to: 1049 },
       { from: 1746, to: 2021 },
     ];
     expect(rounded(detectCm('combined', { silences, logo: kodoku.logo }, span))).toEqual(expected);
-    // E は先頭の切れ目（6 秒）までの前の枠の CM の残りを足して D とつなぎ、実際の CM と同じく 0 秒から
+    // E は先頭の 6 秒（前の枠の CM の残り）も CM にし、実際の CM と同じく 0 秒から
     expect(rounded(detectCm('combinedEdges', { silences, logo: kodoku.logo }, span))).toEqual([
       { from: 0, to: 231 },
       ...expected.slice(1),
@@ -260,6 +260,23 @@ describe('combined（D・E）', () => {
     // 両端の間が 15 秒の倍数でなければ CM にしない
     const odd = [silence(600.5), silence(690.5), silence(713)];
     expect(detectCm('combined', { silences: odd, logo }, span)).toEqual([]);
+  });
+
+  it('ロゴが消えたままでも、15 秒おきの無音の外（提供やオープニング）は CM にしない', () => {
+    // 600〜680 秒はロゴがなく、切れ目は 600〜660 秒の 15 秒おきと 680 秒。CM は 600〜660 秒で、660〜680 秒は提供
+    const logo = logoOf([600, 1], [80, 0], [1120, 1]);
+    const silences = [...cmSilences(600, 660), silence(680)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([{ from: 600, to: 660 }]);
+  });
+
+  it('15 秒おきの無音がロゴの消える前から始まっていて、その間ロゴがはっきり出ていなければ CM にする', () => {
+    // 600 秒から 15 秒おきの無音。ロゴは 615 秒まで薄く（0.5）、そのあと消える
+    const silences = cmSilences(600, 690);
+    const faint = logoOf([600, 1], [15, 0.5], [105, 0], [1080, 1]);
+    expect(detectCm('combined', { silences, logo: faint }, span)).toEqual([{ from: 600, to: 690 }]);
+    // ロゴがはっきり出ていれば、15 秒おきの無音が前からあっても、ロゴが消えたところから
+    const clear = logoOf([615, 1], [105, 0], [1080, 1]);
+    expect(detectCm('combined', { silences, logo: clear }, span)).toEqual([{ from: 615, to: 690 }]);
   });
 
   it('15 秒より短い間でとぎれた CM はつなげる', () => {

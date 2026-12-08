@@ -72,6 +72,10 @@ const LOGO_CM_MAX = 480;
 const PAIR_CM_MIN = 45;
 const PAIR_CM_MAX = 180;
 const CM_PAIR_TOLERANCE = 1;
+/** ロゴの消えた・出たところから、これ以内（秒）にある 15 秒おきの無音の端に CM の端を合わせる */
+const CHAIN_REACH = 25;
+/** ロゴがはっきり出ているとみなす度合い（上位 25% の度合いに対する割合） */
+const LOGO_CLEAR_RATIO = 0.7;
 /** ロゴと無音で見分けた CM の間がこれ以内なら、1 回の CM としてつなげる（秒。CM 1 本より短い） */
 const COMBINED_JOIN_GAP = 15;
 /**
@@ -253,11 +257,23 @@ const logoOnly = (runs: readonly Span[], boundaries: readonly number[], span: Sp
  * 15 秒おきの無音と重ならなくても、両端が 15 秒の倍数だけ離れた切れ目なら CM にする
  */
 const combined = (
-  runs: readonly Span[],
+  logo: readonly number[],
   chains: readonly Span[],
   boundaries: readonly number[],
   span: Span,
 ): Span[] => {
+  const runs = logoAbsentRuns(logo);
+  const high = percentile(
+    [...logo].sort((a, b) => a - b),
+    75,
+  );
+  /** from〜to 秒（対象の区間の時刻）にロゴがはっきり出ているか */
+  const logoClear = (from: number, to: number) => {
+    const v = logo
+      .slice(Math.floor(from - span.from), Math.ceil(to - span.from))
+      .sort((a, b) => a - b);
+    return v.length > 0 && percentile(v, 50) >= high * LOGO_CLEAR_RATIO;
+  };
   const out: Span[] = [];
   for (const r of joinRuns(runs)) {
     if (r.to - r.from < LOGO_CM_MIN) continue;
@@ -295,11 +311,25 @@ const combined = (
       if (first - start <= SNAP) out[out.length - inside.length].from = Math.min(start, first);
       if (end - last <= SNAP) out[out.length - 1].to = Math.max(end, last);
     } else {
-      // ロゴの消えた・出たところの切れ目があればそこを端にする（15 秒おきの無音がその少し外から続いていても広げない）
-      out.push({
-        from: snappedStart ?? Math.min(start, first),
-        to: snappedEnd ?? Math.max(end, last),
-      });
+      // ロゴの消えた・出たところの切れ目があればそこを端にする
+      let cmFrom = snappedStart ?? Math.min(start, first);
+      let cmTo = snappedEnd ?? Math.max(end, last);
+      // 15 秒おきの無音の端が近くにあれば、そちらに合わせる。
+      // ロゴが消えたままでも、15 秒おきの無音より外は提供やオープニングのことが多い。
+      // 15 秒おきの無音がロゴの消える前から始まっていても、その間にロゴがはっきり出ていなければ CM
+      const near = chains.filter((c) => c.from < to + CHAIN_REACH && c.to > from - CHAIN_REACH);
+      if (near.length > 0) {
+        const chainFrom = near[0].from;
+        const chainTo = near[near.length - 1].to;
+        // 録画の端までロゴが消えていれば、端の切れ目は録れていないので縮めない
+        if (!atStart && Math.abs(chainFrom - cmFrom) <= CHAIN_REACH) {
+          if (chainFrom > cmFrom || !logoClear(chainFrom, cmFrom)) cmFrom = chainFrom;
+        }
+        if (!atEnd && Math.abs(chainTo - cmTo) <= CHAIN_REACH) {
+          if (chainTo < cmTo || !logoClear(cmTo, chainTo)) cmTo = chainTo;
+        }
+      }
+      out.push({ from: cmFrom, to: cmTo });
     }
   }
   return mergeSpans(out, COMBINED_JOIN_GAP);
@@ -353,11 +383,11 @@ export const detectCm = (
     case 'logo':
       return logoOnly(logoAbsentRuns(signals.logo ?? []), boundaries, span);
     case 'combined':
-      return combined(logoAbsentRuns(signals.logo ?? []), chains, boundaries, span);
+      return combined(signals.logo ?? [], chains, boundaries, span);
     case 'combinedEdges':
       return mergeSpans(
         [
-          ...combined(logoAbsentRuns(signals.logo ?? []), chains, boundaries, span),
+          ...combined(signals.logo ?? [], chains, boundaries, span),
           ...(lateStart ? [] : headCm(signals, span)),
         ],
         COMBINED_JOIN_GAP,
