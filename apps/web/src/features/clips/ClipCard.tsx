@@ -45,15 +45,13 @@ export const ClipCard = ({ clip }: { clip: Clip }) => (
     <p className="list-meta flex flex-wrap items-center gap-x-3 gap-y-1">
       <PersonLabel userId={clip.owner} />
       <span>{formatClipCreatedAt(clip)}</span>
-      {clip.favorites > 0 && (
-        <span className="inline-flex items-center gap-0.5">
-          <Star
-            className="size-3.5 fill-amber-400 text-amber-400"
-            aria-label={t('recorded.favorites')}
-          />
-          {clip.favorites}
-        </span>
-      )}
+      <span className="inline-flex items-center gap-0.5">
+        <Star
+          className="size-3.5 fill-amber-400 text-amber-400"
+          aria-label={t('recorded.favorites')}
+        />
+        {clip.favorites}
+      </span>
     </p>
   </Link>
 );

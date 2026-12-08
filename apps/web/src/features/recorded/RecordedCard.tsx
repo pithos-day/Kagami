@@ -38,15 +38,13 @@ export const RecordedCard = ({ item, pattern }: { item: Item; pattern?: Thumbnai
       <p className="recorded-card-title">{item.name}</p>
       <p className="list-meta flex flex-wrap items-center gap-x-3 gap-y-1">
         {owner !== undefined && <PersonLabel userId={owner} />}
-        {favorites > 0 && (
-          <span className="inline-flex items-center gap-0.5">
-            <Star
-              className="size-3.5 fill-amber-400 text-amber-400"
-              aria-label={t('recorded.favorites')}
-            />
-            {favorites}
-          </span>
-        )}
+        <span className="inline-flex items-center gap-0.5">
+          <Star
+            className="size-3.5 fill-amber-400 text-amber-400"
+            aria-label={t('recorded.favorites')}
+          />
+          {favorites}
+        </span>
         {comments > 0 && (
           <span
             role="img"
