@@ -5,7 +5,13 @@ import { request } from './request.ts';
 export type RecordedCmSignals =
   | { state: 'pending' | 'recording' }
   | { state: 'failed'; error: string }
-  | { state: 'ready'; silences: [number, number][]; cuts: number[] };
+  | {
+      state: 'ready';
+      silences: [number, number][];
+      cuts: number[];
+      /** 1 秒ごとの、局ロゴと合う度合い（i 番目が i 秒）。ロゴが見つからなければ空。前の transcoder は返さない */
+      logo?: number[];
+    };
 
 /** ライブで見た区間の CM の手がかり。時刻は放送時刻（Unix ミリ秒）。covered は解析を終えた区間 */
 export type LiveCmSignals = {

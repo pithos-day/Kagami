@@ -5,7 +5,7 @@ import {
   useRecordedCmSignals,
 } from '../../api/kagami/cmSignals.ts';
 import { t } from '../../i18n/index.ts';
-import { CM_LOGICS, type CmLogic, detectCm, type Span } from '../../lib/cmDetect.ts';
+import { CM_LOGICS, type CmLogic, detectCm, type Span, usesLogo } from '../../lib/cmDetect.ts';
 import { createStoredStore } from '../../lib/storedStore.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
@@ -16,7 +16,7 @@ const isLogic = (value: string | null): value is CmLogic =>
 /** 選んでいる CM の見分け方。このブラウザだけに覚えておく */
 export const cmLogicSetting = createStoredStore<CmLogic>(
   'kagami.player.cmLogic',
-  (stored) => (isLogic(stored) ? stored : 'extended'),
+  (stored) => (isLogic(stored) ? stored : 'combined'),
   (value) => value,
 );
 
@@ -69,6 +69,8 @@ export const useRecordedCm = ({
     if (note) return { logic, ranges: [], note };
     if (data?.state !== 'ready' || duration === undefined)
       return { logic, ranges: [], note: t('cm.note.pending') };
+    if (usesLogo(logic) && !data.logo?.length)
+      return { logic, ranges: [], note: t('cm.note.noLogo') };
     const ranges = detectCm(logic, data, { from: 0, to: duration });
     return { logic, ranges, note: countNote(ranges) };
   }, [logic, data, signals.isError, duration]);
@@ -82,10 +84,17 @@ export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
 ): CmMarks | undefined => {
   const logic = useCmLogic();
-  const signals = useLiveCmSignals(live, TIMESHIFT_SPAN_MS, logic !== undefined);
+  // ロゴを使う見分け方はライブでは使えないので、手がかりも聞かない
+  const signals = useLiveCmSignals(
+    live,
+    TIMESHIFT_SPAN_MS,
+    logic !== undefined && !usesLogo(logic),
+  );
   const data = signals.data;
   return useMemo(() => {
     if (logic === undefined) return undefined;
+    // ロゴの型は録画の全体から作るので、ライブでは見ない
+    if (usesLogo(logic)) return { logic, ranges: [], note: t('cm.note.liveNoLogo') };
     if (signals.isError) return { logic, ranges: [], note: t('cm.note.failed') };
     if (!data) return { logic, ranges: [], note: t('cm.note.pending') };
     if (data.covered.length === 0)

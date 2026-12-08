@@ -55,7 +55,7 @@ func TestAnalyzerFindsSilenceAndCut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	s, err := Analyzer{FFmpeg: ffmpeg}.Run(context.Background(), []string{"-i", ts}, true)
+	s, err := Analyzer{FFmpeg: ffmpeg}.Run(context.Background(), []string{"-i", ts}, Options{KeyframesOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +116,9 @@ func TestLiveGet(t *testing.T) {
 		segs = append(segs, timeshift.Segment{Name: name(i), Start: base.Add(time.Duration(i*2) * time.Second), Duration: 2})
 	}
 	var inputs []string
-	run := func(_ context.Context, input []string, keyframesOnly bool) (Signals, error) {
-		if keyframesOnly {
-			t.Error("ライブはすべてのコマをデコードする")
+	run := func(_ context.Context, input []string, opts Options) (Signals, error) {
+		if opts.KeyframesOnly || opts.Logo {
+			t.Error("ライブはすべてのコマをデコードし、ロゴは見ない")
 		}
 		inputs = append(inputs, input[1])
 		// まとまりの先頭から 3 秒目に 1 秒の無音、5 秒目にシーンチェンジ
@@ -179,7 +179,7 @@ func (f fakeRecordedSource) Input(id int64) []string              { return []str
 func (f fakeRecordedSource) Finished(context.Context, int64) bool { return f.finished }
 
 func TestRecordedGet(t *testing.T) {
-	run := func(context.Context, []string, bool) (Signals, error) {
+	run := func(context.Context, []string, Options) (Signals, error) {
 		return Signals{Silences: [][2]float64{{1, 2}}, Cuts: []float64{}}, nil
 	}
 	logger := slog.New(slog.DiscardHandler)
@@ -241,7 +241,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 		add(i)
 	}
 	var runs atomic.Int32
-	run := func(context.Context, []string, bool) (Signals, error) {
+	run := func(context.Context, []string, Options) (Signals, error) {
 		runs.Add(1)
 		return Signals{Silences: [][2]float64{}, Cuts: []float64{}}, nil
 	}
@@ -316,7 +316,7 @@ func TestAnalyzerConcatSegments(t *testing.T) {
 	for i := range 8 {
 		paths = append(paths, filepath.Join(dir, strconv.Itoa(i)+".ts"))
 	}
-	s, err := Analyzer{FFmpeg: ffmpeg}.Run(context.Background(), []string{"-i", "concat:" + strings.Join(paths, "|")}, false)
+	s, err := Analyzer{FFmpeg: ffmpeg}.Run(context.Background(), []string{"-i", "concat:" + strings.Join(paths, "|")}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

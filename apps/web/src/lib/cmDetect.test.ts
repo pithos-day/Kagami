@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+// 下の detectCm の録画（孤独のグルメ）の、1 秒ごとの局ロゴと合う度合い（transcoder の cmsignal.LogoScores）
+import kodoku from './cmDetect.fixture.json';
 import {
   chainBoundaries,
   cmBoundaries,
   detectCm,
   extendSpans,
+  logoAbsentRuns,
   mergeSpans,
   type Span,
 } from './cmDetect.ts';
@@ -166,6 +169,99 @@ describe('detectCm', () => {
       { from: 0, to: 231 },
       { from: 784, to: 1049 },
       { from: 1746, to: 2021 },
+    ]);
+  });
+
+  it('logo（C）はロゴの消えたところなので、CM の範囲は合うが、本編の中でロゴが消えたところも CM にする', () => {
+    expect(rounded(detectCm('logo', { silences, logo: kodoku.logo }, span))).toEqual([
+      { from: 11, to: 231 },
+      { from: 784, to: 1049 },
+      { from: 1313, to: 1372 },
+      { from: 1629, to: 1660 },
+      { from: 1746, to: 2021 },
+    ]);
+  });
+
+  it('combined（D）は C のうち A と重なるところだけなので、実際の CM の範囲と 1 秒以内で合う', () => {
+    const expected = [
+      { from: 6, to: 231 },
+      { from: 784, to: 1049 },
+      { from: 1746, to: 2021 },
+    ];
+    expect(rounded(detectCm('combined', { silences, logo: kodoku.logo }, span))).toEqual(expected);
+    expect(rounded(detectCm('combinedEdges', { silences, logo: kodoku.logo }, span))).toEqual(
+      expected,
+    );
+  });
+
+  it('ロゴが見つからなければ（空）、ロゴを使う見分け方は CM を出さない', () => {
+    for (const logic of ['logo', 'combined', 'combinedEdges'] as const) {
+      expect(detectCm(logic, { silences, logo: [] }, span)).toEqual([]);
+      expect(detectCm(logic, { silences }, span)).toEqual([]);
+    }
+  });
+});
+
+/** ロゴがある（1）・ない（0）の度合いを、[秒数, 度合い] の並びから作る */
+const logoOf = (...parts: [number, number][]) =>
+  parts.flatMap(([seconds, value]) => Array<number>(seconds).fill(value));
+
+/** from 秒から to 秒まで、15 秒おきの CM の切れ目の無音 */
+const cmSilences = (from: number, to: number) => {
+  const out: (readonly [number, number])[] = [];
+  for (let t = from; t <= to; t += 15) out.push(silence(t));
+  return out;
+};
+
+describe('logoAbsentRuns', () => {
+  it('ロゴがない 10 秒以上の区間を返す。5 秒より短いぶれはならす', () => {
+    const logo = logoOf([100, 1], [60, 0.1], [2, 1], [100, 1], [8, 0.1], [50, 1]);
+    expect(logoAbsentRuns(logo)).toEqual([{ from: 100, to: 160 }]);
+  });
+
+  it('ロゴの度合いは録画ごとの大きさに合わせる（上位 25% の半分を下回るところ）', () => {
+    const logo = logoOf([100, 0.4], [60, 0.1], [100, 0.4]);
+    expect(logoAbsentRuns(logo)).toEqual([{ from: 100, to: 160 }]);
+  });
+});
+
+describe('combined（D・E）', () => {
+  const span = { from: 0, to: 1800 };
+
+  it('ロゴがなくても 15 秒おきの無音がなければ CM にしない（ニュースの VTR など）', () => {
+    const logo = logoOf([600, 1], [120, 0], [1080, 1]);
+    expect(detectCm('combined', { silences: [], logo }, span)).toEqual([]);
+  });
+
+  it('端はロゴの消えた・出た時刻の近くの切れ目に合わせる（番宣も含める）', () => {
+    // 600〜720 秒はロゴがなく、630〜690 秒に 15 秒おきの無音がある。602 秒と 718 秒にも切れ目がある
+    const logo = logoOf([600, 1], [120, 0], [1080, 1]);
+    const silences = [silence(602), ...cmSilences(630, 690), silence(718)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([{ from: 602, to: 718 }]);
+  });
+
+  it('ロゴがない区間が長すぎれば、中の 15 秒おきの無音を 1 つずつ CM にする', () => {
+    // 600〜1200 秒はロゴがない（番組の中のコーナーなど）。CM は 600〜660 秒と 1140〜1200 秒
+    const logo = logoOf([600, 1], [600, 0], [600, 1]);
+    const silences = [...cmSilences(600, 660), ...cmSilences(1140, 1200)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([
+      { from: 600, to: 660 },
+      { from: 1140, to: 1200 },
+    ]);
+  });
+
+  it('15 秒より短い間でとぎれた CM はつなげる', () => {
+    const logo = logoOf([600, 1], [60, 0], [10, 1], [60, 0], [1070, 1]);
+    const silences = [...cmSilences(600, 660), ...cmSilences(670, 730)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([{ from: 600, to: 730 }]);
+  });
+
+  it('combinedEdges（E）は、録画の端でロゴがない区間を 15 秒おきの無音がなくても CM にする', () => {
+    const logo = logoOf([40, 0], [1700, 1], [60, 0]);
+    expect(detectCm('combined', { silences: [], logo }, span)).toEqual([]);
+    expect(detectCm('combinedEdges', { silences: [], logo }, span)).toEqual([
+      { from: 0, to: 40 },
+      { from: 1740, to: 1800 },
     ]);
   });
 });

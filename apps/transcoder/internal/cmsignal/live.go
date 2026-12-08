@@ -265,7 +265,7 @@ func (l *Live) analyze(ctx context.Context, job chunkJob) *chunkResult {
 	var signals Signals
 	err := l.gate.Do(ctx, func() error {
 		var err error
-		signals, err = l.run(ctx, []string{"-i", "concat:" + strings.Join(paths, "|")}, false)
+		signals, err = l.run(ctx, []string{"-i", "concat:" + strings.Join(paths, "|")}, Options{})
 		return err
 	})
 	if err != nil {

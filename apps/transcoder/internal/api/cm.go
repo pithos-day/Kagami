@@ -42,7 +42,7 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		switch state {
 		case cmsignal.Ready:
-			writeJSON(w, http.StatusOK, map[string]any{"state": state, "silences": signals.Silences, "cuts": signals.Cuts})
+			writeJSON(w, http.StatusOK, map[string]any{"state": state, "silences": signals.Silences, "cuts": signals.Cuts, "logo": logoOrEmpty(signals.Logo)})
 		case cmsignal.Failed:
 			writeJSON(w, http.StatusOK, map[string]any{"state": state, "error": msg})
 		default:
@@ -68,4 +68,12 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 		writeJSON(w, http.StatusOK, live.Get(key, time.UnixMilli(from), time.UnixMilli(to)))
 	})
 	return mux
+}
+
+// logoOrEmpty は、ロゴが見つからなかったときも null ではなく空の配列で返すため
+func logoOrEmpty(v []float32) []float32 {
+	if v == nil {
+		return []float32{}
+	}
+	return v
 }

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	// 録画 1 本を解析する時間の上限（40 分の TS で 30 秒ほど）
+	// 録画 1 本を解析する時間の上限（2 時間の TS で 45 秒ほど）
 	recordedTimeout = 15 * time.Minute
 	// 解析できなかった録画は、しばらくやり直さない
 	recordedRetryAfter = 10 * time.Minute
@@ -36,7 +36,7 @@ type RecordedSource interface {
 }
 
 // Runner は手がかりを取り出す（Analyzer.Run）
-type Runner func(ctx context.Context, input []string, keyframesOnly bool) (Signals, error)
+type Runner func(ctx context.Context, input []string, opts Options) (Signals, error)
 
 type recordedEntry struct {
 	state   State
@@ -97,7 +97,7 @@ func (r *Recorded) analyze(videoFileID int64) {
 	var signals Signals
 	err := r.gate.Do(ctx, func() error {
 		var err error
-		signals, err = r.run(ctx, r.src.Input(videoFileID), true)
+		signals, err = r.run(ctx, r.src.Input(videoFileID), Options{KeyframesOnly: true, Logo: true})
 		return err
 	})
 	r.mu.Lock()
@@ -108,7 +108,7 @@ func (r *Recorded) analyze(videoFileID int64) {
 		e = &recordedEntry{state: Failed, err: err.Error(), at: r.now()}
 	} else {
 		r.logger.Info("CM の手がかりを解析しました", "videoFileId", videoFileID,
-			"silences", len(signals.Silences), "cuts", len(signals.Cuts), "took", r.now().Sub(started).Round(time.Millisecond))
+			"silences", len(signals.Silences), "cuts", len(signals.Cuts), "logo", len(signals.Logo) > 0, "took", r.now().Sub(started).Round(time.Millisecond))
 	}
 	// 解析している間に忘れたものは覚えない
 	if _, ok := r.entries[videoFileID]; ok {

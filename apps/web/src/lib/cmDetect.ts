@@ -11,6 +11,10 @@
  * - 実況コメントの勢いでは見分けられない（勢いが落ちる理由が CM に限らない）
  * - シーンチェンジも条件にしても、TS では無音だけと同じになり、キーフレームの少ない mp4 では
  *   切れ目を取りこぼす（transcoder は手がかりとして取り出しているが、ここでは使わない）
+ * - CM と番宣の間は局ロゴが消える。ただしニュースや情報番組では、本編の中でもロゴが短く消える
+ *   （VTR や中継）ので、ロゴだけでは CM と見分けられないことがある
+ * - 15 秒おきの無音だけだと、CM の入りの番宣（15 秒の倍数に並ばない）や、切れ目の無音が
+ *   見つからない CM を取りこぼし、本編の中の無音を CM にすることがある。ロゴと合わせると両方が減る
  */
 
 export type Span = { from: number; to: number };
@@ -18,11 +22,16 @@ export type Span = { from: number; to: number };
 export type CmSignals = {
   /** 無音の区間（[始まり, 終わり]） */
   silences: readonly (readonly [number, number])[];
+  /** 1 秒ごとの、局ロゴと合う度合い（i 番目が対象の区間の先頭から i 秒）。ロゴが見つからなければ空 */
+  logo?: readonly number[];
 };
 
 /** 見分け方。画面はこの順に A, B, C... と並べる */
-export const CM_LOGICS = ['silence', 'extended'] as const;
+export const CM_LOGICS = ['silence', 'extended', 'logo', 'combined', 'combinedEdges'] as const;
 export type CmLogic = (typeof CM_LOGICS)[number];
+
+/** 局ロゴの有無を使う見分け方か（ロゴが見つからない録画とライブでは使えない） */
+export const usesLogo = (logic: CmLogic) => logic !== 'silence' && logic !== 'extended';
 
 /** CM の切れ目とみなす無音の長さ（秒） */
 const BOUNDARY_MIN = 0.3;
@@ -39,6 +48,27 @@ const ANCHOR_MIN = 0.8;
 const EXTEND_GAP = 130;
 /** CM が対象の区間の端からこれ以内で始まる・終わるなら、端まで広げる（秒） */
 const EDGE = 30;
+/** ロゴの度合いをならす幅（秒。中央値を取る） */
+const LOGO_SMOOTH = 5;
+/** ロゴがないとみなす度合い（上位 25% の度合いに対する割合） */
+const LOGO_ABSENT_RATIO = 0.5;
+/** ロゴがない区間とみなす長さ（秒）と、つなげる隙間（秒） */
+const LOGO_ABSENT_MIN = 10;
+const LOGO_JOIN_GAP = 5;
+/** CM とみなす、ロゴがない区間の長さ（秒） */
+const LOGO_CM_MIN = 30;
+/** ロゴの消えた・出た時刻から、これ以内の切れ目の無音に合わせる（秒） */
+const SNAP = 8;
+/** ロゴだけで見分けるとき、ロゴのない区間が対象の区間の端からこれ以内なら端まで広げる（秒） */
+const LOGO_EDGE = 10;
+/** ロゴと無音で見分けるとき、15 秒おきの無音が対象の区間の端からこれ以内なら端まで広げる（秒） */
+const COMBINED_EDGE = 60;
+/** ロゴがない区間がこれより長ければ、CM が 1 回で続いているとはみなさない（秒。番組の中のコーナーなど） */
+const LOGO_CM_MAX = 480;
+/** ロゴと無音で見分けた CM の間がこれ以内なら、1 回の CM としてつなげる（秒。CM 1 本より短い） */
+const COMBINED_JOIN_GAP = 15;
+/** 対象の区間の端でロゴがない区間を、15 秒おきの無音がなくても CM にする長さの上限（秒） */
+const EDGE_CM_MAX = 180;
 
 const isCmGap = (gap: number) => {
   const multiple = Math.round(gap / CM_UNIT);
@@ -115,25 +145,172 @@ export const extendSpans = (
     }),
   );
 
-/** 重なる・1 秒以内で接する区間をつなげる */
-export const mergeSpans = (spans: readonly Span[]): Span[] => {
+/** 重なる・gap 秒以内で接する区間をつなげる */
+export const mergeSpans = (spans: readonly Span[], gap = 1): Span[] => {
   const sorted = [...spans].sort((a, b) => a.from - b.from);
   const out: Span[] = [];
   for (const s of sorted) {
     const last = out[out.length - 1];
-    if (last && s.from <= last.to + 1) last.to = Math.max(last.to, s.to);
+    if (last && s.from <= last.to + gap) last.to = Math.max(last.to, s.to);
     else out.push({ ...s });
   }
   return out;
+};
+
+/** 並べ替えた v の p パーセンタイル（間を線形に補う） */
+const percentile = (sorted: readonly number[], p: number) => {
+  const i = (p / 100) * (sorted.length - 1);
+  const lo = Math.floor(i);
+  const hi = Math.min(lo + 1, sorted.length - 1);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+};
+
+/**
+ * ロゴがない区間（秒。対象の区間の先頭から）。度合いをならしてから、上位 25% の度合いの半分を下回るところを
+ * LOGO_ABSENT_MIN 秒以上続くものだけ返す。ロゴが見つからなければ空
+ */
+export const logoAbsentRuns = (logo: readonly number[]): Span[] => {
+  if (logo.length === 0) return [];
+  const half = Math.floor(LOGO_SMOOTH / 2);
+  const smoothed = logo.map((_, i) => {
+    const w: number[] = [];
+    for (let k = i - half; k <= i + half; k++)
+      w.push(logo[Math.min(Math.max(k, 0), logo.length - 1)]);
+    return w.sort((a, b) => a - b)[half];
+  });
+  const threshold =
+    percentile(
+      [...smoothed].sort((a, b) => a - b),
+      75,
+    ) * LOGO_ABSENT_RATIO;
+  const runs: Span[] = [];
+  let start = -1;
+  for (let i = 0; i <= smoothed.length; i++) {
+    const absent = i < smoothed.length && smoothed[i] < threshold;
+    if (absent && start < 0) start = i;
+    if (!absent && start >= 0) {
+      if (i - start >= LOGO_ABSENT_MIN) runs.push({ from: start, to: i });
+      start = -1;
+    }
+  }
+  return runs;
+};
+
+/** t から SNAP 秒以内で、いちばん近い切れ目。なければ undefined */
+const snap = (t: number, boundaries: readonly number[]) => {
+  let best: number | undefined;
+  for (const b of boundaries) {
+    if (Math.abs(b - t) <= SNAP && (best === undefined || Math.abs(b - t) < Math.abs(best - t)))
+      best = b;
+  }
+  return best;
+};
+
+/** 隙間が LOGO_JOIN_GAP 秒以内の区間をつなげる（CM の切れ目で一瞬ロゴが映るなど） */
+const joinRuns = (runs: readonly Span[]): Span[] => {
+  const out: Span[] = [];
+  for (const r of runs) {
+    const last = out[out.length - 1];
+    if (last && r.from - last.to <= LOGO_JOIN_GAP) last.to = r.to;
+    else out.push({ ...r });
+  }
+  return out;
+};
+
+/**
+ * ロゴだけで見分ける。ロゴがない LOGO_CM_MIN 秒以上の区間を、近くの切れ目の無音に合わせて CM にする
+ */
+const logoOnly = (runs: readonly Span[], boundaries: readonly number[], span: Span): Span[] =>
+  mergeSpans(
+    runs
+      .filter((r) => r.to - r.from >= LOGO_CM_MIN)
+      .map((r) => {
+        const from = span.from + r.from;
+        const to = span.from + r.to;
+        return {
+          from: from - span.from <= LOGO_EDGE ? span.from : (snap(from, boundaries) ?? from),
+          to: span.to - to <= LOGO_EDGE ? span.to : (snap(to, boundaries) ?? to),
+        };
+      }),
+  );
+
+/**
+ * ロゴと 15 秒おきの無音を合わせて見分ける。ロゴがない LOGO_CM_MIN 秒以上の区間のうち、15 秒おきの無音（chains）と
+ * 重なるものだけを CM にする（ニュースの VTR などでロゴが消えたところを除く）。
+ * 端はロゴの消えた・出た時刻の近くの切れ目に合わせ、なければ 15 秒おきの無音の端にする。
+ * ロゴがない区間が LOGO_CM_MAX 秒より長ければ、中の 15 秒おきの無音を 1 つずつ CM にする（間の本編を CM にしない）。
+ * edges なら、対象の区間の端でロゴがない EDGE_CM_MAX 秒以内の区間は、15 秒おきの無音がなくても CM にする
+ * （録画の端は前後の番組との間の CM で、切れ目の無音が揃わないことが多い）
+ */
+const combined = (
+  runs: readonly Span[],
+  chains: readonly Span[],
+  boundaries: readonly number[],
+  span: Span,
+  edges: boolean,
+): Span[] => {
+  const out: Span[] = [];
+  for (const r of joinRuns(runs)) {
+    if (r.to - r.from < LOGO_CM_MIN) continue;
+    const from = span.from + r.from;
+    const to = span.from + r.to;
+    const atStart = from - span.from <= LOGO_EDGE;
+    const atEnd = span.to - to <= LOGO_EDGE;
+    const inside = chains
+      .filter((c) => c.from < to + SNAP && c.to > from - SNAP)
+      .map((c) => ({ from: Math.max(c.from, from - SNAP), to: Math.min(c.to, to + SNAP) }));
+    if (inside.length === 0) {
+      if (edges && (atStart || atEnd) && to - from <= EDGE_CM_MAX) {
+        out.push({
+          from: atStart ? span.from : (snap(from, boundaries) ?? from),
+          to: atEnd ? span.to : (snap(to, boundaries) ?? to),
+        });
+      }
+      continue;
+    }
+    const first = inside[0].from;
+    const last = inside[inside.length - 1].to;
+    const start =
+      snap(from, boundaries) ?? (atStart && first - span.from <= COMBINED_EDGE ? span.from : first);
+    const end = snap(to, boundaries) ?? (atEnd && span.to - last <= COMBINED_EDGE ? span.to : last);
+    if (to - from > LOGO_CM_MAX) {
+      // 長いロゴなしの区間の端は当てにしないので、15 秒おきの無音のすぐそばの切れ目にだけ合わせる
+      out.push(...inside);
+      if (first - start <= SNAP) out[out.length - inside.length].from = Math.min(start, first);
+      if (end - last <= SNAP) out[out.length - 1].to = Math.max(end, last);
+    } else {
+      out.push({ from: Math.min(start, first), to: Math.max(end, last) });
+    }
+  }
+  return mergeSpans(out, COMBINED_JOIN_GAP);
 };
 
 /**
  * 見分け方 logic で CM の区間を決める。span は対象の区間（録画はファイルの全体、ライブは解析した区間）
  * - silence（A）: 15 秒の倍数の間隔で並ぶ無音
  * - extended（B）: A を、前後の長い無音（番宣の入り）と対象の区間の端まで広げる
+ * - logo（C）: 局ロゴが 30 秒以上消えたところ
+ * - combined（D）: C のうち A と重なるところ。端は C の端の近くの切れ目に合わせる
+ * - combinedEdges（E）: D に、録画の端でロゴが消えているところを足す
  */
 export const detectCm = (logic: CmLogic, signals: CmSignals, span: Span): Span[] => {
-  const ranges = chainBoundaries(cmBoundaries(signals));
-  if (logic === 'silence') return ranges;
-  return extendSpans(ranges, cmBoundaries(signals, ANCHOR_MIN), span);
+  const boundaries = cmBoundaries(signals);
+  const chains = chainBoundaries(boundaries);
+  switch (logic) {
+    case 'silence':
+      return chains;
+    case 'extended':
+      return extendSpans(chains, cmBoundaries(signals, ANCHOR_MIN), span);
+    case 'logo':
+      return logoOnly(logoAbsentRuns(signals.logo ?? []), boundaries, span);
+    case 'combined':
+    case 'combinedEdges':
+      return combined(
+        logoAbsentRuns(signals.logo ?? []),
+        chains,
+        boundaries,
+        span,
+        logic === 'combinedEdges',
+      );
+  }
 };
