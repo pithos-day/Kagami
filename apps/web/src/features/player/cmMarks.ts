@@ -48,17 +48,19 @@ const recordedSignalsNote = (
 };
 
 /**
- * 録画の CM の区間。duration はファイルの長さ（秒）。
+ * 録画の CM の区間。duration はファイルの長さ（秒）。lateStart は番組の途中から録れた録画。
  * 試験的な機能を出していなければ undefined
  */
 export const useRecordedCm = ({
   recordedId,
   videoFileId,
   duration,
+  lateStart,
 }: {
   recordedId: number;
   videoFileId: number | undefined;
   duration: number | undefined;
+  lateStart: boolean;
 }): CmMarks | undefined => {
   const logic = useCmLogic();
   const signals = useRecordedCmSignals(recordedId, videoFileId, logic !== undefined);
@@ -71,9 +73,9 @@ export const useRecordedCm = ({
       return { logic, ranges: [], note: t('cm.note.pending') };
     if (usesLogo(logic) && !data.logo?.length)
       return { logic, ranges: [], note: t('cm.note.noLogo') };
-    const ranges = detectCm(logic, data, { from: 0, to: duration });
+    const ranges = detectCm(logic, data, { from: 0, to: duration }, { lateStart });
     return { logic, ranges, note: countNote(ranges) };
-  }, [logic, data, signals.isError, duration]);
+  }, [logic, data, signals.isError, duration, lateStart]);
 };
 
 /**

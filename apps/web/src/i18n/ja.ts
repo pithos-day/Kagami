@@ -466,7 +466,7 @@ export const ja = {
   'cm.logic.extended': 'A を、前後の長い無音（番宣の入り）と録画の端まで広げる',
   'cm.logic.logo': '局ロゴが 30 秒以上消えたところ',
   'cm.logic.combined': 'C のうち A と重なるところ（ニュースの VTR などを除く）',
-  'cm.logic.combinedEdges': 'D に、録画の始めと終わりでロゴが消えているところを足す',
+  'cm.logic.combinedEdges': 'D に、録画の先頭の数秒に残る前の枠の CM を足す',
   'cm.note.pending': '解析中',
   'cm.note.failed': '解析できません',
   'cm.note.recording': '録画が終わってから解析します',

@@ -182,16 +182,18 @@ describe('detectCm', () => {
     ]);
   });
 
-  it('combined（D）は C のうち A と重なるところだけなので、実際の CM の範囲と 1 秒以内で合う', () => {
+  it('combined（D）は C のうち A と重なるところだけなので、先頭の 6 秒を除いて実際の CM の範囲と 1 秒以内で合う', () => {
     const expected = [
       { from: 6, to: 231 },
       { from: 784, to: 1049 },
       { from: 1746, to: 2021 },
     ];
     expect(rounded(detectCm('combined', { silences, logo: kodoku.logo }, span))).toEqual(expected);
-    expect(rounded(detectCm('combinedEdges', { silences, logo: kodoku.logo }, span))).toEqual(
-      expected,
-    );
+    // E は先頭の 6 秒（前の枠の CM の残り）も CM にし、実際の CM と同じく 0 秒から
+    expect(rounded(detectCm('combinedEdges', { silences, logo: kodoku.logo }, span))).toEqual([
+      { from: 0, to: 231 },
+      ...expected.slice(1),
+    ]);
   });
 
   it('ロゴが見つからなければ（空）、ロゴを使う見分け方は CM を出さない', () => {
@@ -256,12 +258,28 @@ describe('combined（D・E）', () => {
     expect(detectCm('combined', { silences, logo }, span)).toEqual([{ from: 600, to: 730 }]);
   });
 
-  it('combinedEdges（E）は、録画の端でロゴがない区間を 15 秒おきの無音がなくても CM にする', () => {
-    const logo = logoOf([40, 0], [1700, 1], [60, 0]);
-    expect(detectCm('combined', { silences: [], logo }, span)).toEqual([]);
-    expect(detectCm('combinedEdges', { silences: [], logo }, span)).toEqual([
-      { from: 0, to: 40 },
-      { from: 1740, to: 1800 },
-    ]);
+  it('combinedEdges（E）は、録画の先頭 10 秒以内の切れ目までロゴが消えていれば、前の枠の CM の残りとして足す', () => {
+    const logo = logoOf([5, 0], [1795, 1]);
+    const silences = [silence(4.5)];
+    expect(detectCm('combined', { silences, logo }, span)).toEqual([]);
+    expect(detectCm('combinedEdges', { silences, logo }, span)).toEqual([{ from: 0, to: 4.5 }]);
+    // 番組の途中から録れた録画の先頭は、前の枠ではない
+    expect(detectCm('combinedEdges', { silences, logo }, span, { lateStart: true })).toEqual([]);
+  });
+
+  it('combinedEdges（E）は、先頭にロゴが出ているか、切れ目の無音がなければ足さない', () => {
+    expect(
+      detectCm('combinedEdges', { silences: [silence(4.5)], logo: logoOf([1800, 1]) }, span),
+    ).toEqual([]);
+    expect(
+      detectCm('combinedEdges', { silences: [], logo: logoOf([5, 0], [1795, 1]) }, span),
+    ).toEqual([]);
+    expect(
+      detectCm(
+        'combinedEdges',
+        { silences: [silence(20)], logo: logoOf([20, 0], [1780, 1]) },
+        span,
+      ),
+    ).toEqual([]);
   });
 });

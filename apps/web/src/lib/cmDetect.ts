@@ -67,8 +67,12 @@ const COMBINED_EDGE = 60;
 const LOGO_CM_MAX = 480;
 /** ロゴと無音で見分けた CM の間がこれ以内なら、1 回の CM としてつなげる（秒。CM 1 本より短い） */
 const COMBINED_JOIN_GAP = 15;
-/** 対象の区間の端でロゴがない区間を、15 秒おきの無音がなくても CM にする長さの上限（秒） */
-const EDGE_CM_MAX = 180;
+/**
+ * 録画は番組の数秒前から始まるので、先頭のこれ以内（秒）にある切れ目の無音までは前の枠の CM とみなす。
+ * 切れ目の無音は HEAD_SILENCE_MIN 秒以上のもの
+ */
+const HEAD_MAX = 10;
+const HEAD_SILENCE_MIN = 0.5;
 
 const isCmGap = (gap: number) => {
   const multiple = Math.round(gap / CM_UNIT);
@@ -238,16 +242,13 @@ const logoOnly = (runs: readonly Span[], boundaries: readonly number[], span: Sp
  * ロゴと 15 秒おきの無音を合わせて見分ける。ロゴがない LOGO_CM_MIN 秒以上の区間のうち、15 秒おきの無音（chains）と
  * 重なるものだけを CM にする（ニュースの VTR などでロゴが消えたところを除く）。
  * 端はロゴの消えた・出た時刻の近くの切れ目に合わせ、なければ 15 秒おきの無音の端にする。
- * ロゴがない区間が LOGO_CM_MAX 秒より長ければ、中の 15 秒おきの無音を 1 つずつ CM にする（間の本編を CM にしない）。
- * edges なら、対象の区間の端でロゴがない EDGE_CM_MAX 秒以内の区間は、15 秒おきの無音がなくても CM にする
- * （録画の端は前後の番組との間の CM で、切れ目の無音が揃わないことが多い）
+ * ロゴがない区間が LOGO_CM_MAX 秒より長ければ、中の 15 秒おきの無音を 1 つずつ CM にする（間の本編を CM にしない）
  */
 const combined = (
   runs: readonly Span[],
   chains: readonly Span[],
   boundaries: readonly number[],
   span: Span,
-  edges: boolean,
 ): Span[] => {
   const out: Span[] = [];
   for (const r of joinRuns(runs)) {
@@ -259,15 +260,7 @@ const combined = (
     const inside = chains
       .filter((c) => c.from < to + SNAP && c.to > from - SNAP)
       .map((c) => ({ from: Math.max(c.from, from - SNAP), to: Math.min(c.to, to + SNAP) }));
-    if (inside.length === 0) {
-      if (edges && (atStart || atEnd) && to - from <= EDGE_CM_MAX) {
-        out.push({
-          from: atStart ? span.from : (snap(from, boundaries) ?? from),
-          to: atEnd ? span.to : (snap(to, boundaries) ?? to),
-        });
-      }
-      continue;
-    }
+    if (inside.length === 0) continue;
     const first = inside[0].from;
     const last = inside[inside.length - 1].to;
     const start =
@@ -286,14 +279,43 @@ const combined = (
 };
 
 /**
- * 見分け方 logic で CM の区間を決める。span は対象の区間（録画はファイルの全体、ライブは解析した区間）
+ * 録画の先頭の、前の枠の CM の残り（番組の途中から録れた録画では見ない）。先頭から HEAD_MAX 秒以内に切れ目の無音があり、そこまでロゴが消えていれば、
+ * 先頭からその無音までを CM にする。録画の始まりの余白（数秒）が前の枠の CM にかかったもの。
+ * 録画の終わりの余白は 1〜2 秒ほどで、切れ目の無音にもかかっていないので見ない
+ */
+const headCm = (signals: CmSignals, span: Span): Span[] => {
+  const logo = signals.logo ?? [];
+  const silence = signals.silences
+    .filter(([from, to]) => to - from >= HEAD_SILENCE_MIN && to - from <= BOUNDARY_MAX)
+    .map(([from, to]) => (from + to) / 2)
+    .sort((a, b) => a - b)
+    .find((t) => t > span.from);
+  if (silence === undefined || silence - span.from > HEAD_MAX || logo.length === 0) return [];
+  const head = logo.slice(0, Math.floor(silence - span.from)).sort((a, b) => a - b);
+  const threshold =
+    percentile(
+      [...logo].sort((a, b) => a - b),
+      75,
+    ) * LOGO_ABSENT_RATIO;
+  if (head.length === 0 || percentile(head, 50) >= threshold) return [];
+  return [{ from: span.from, to: silence }];
+};
+
+/**
+ * 見分け方 logic で CM の区間を決める。span は対象の区間（録画はファイルの全体、ライブは解析した区間）。
+ * lateStart は、録画が番組の途中から始まっている（先頭は前の枠ではない）
  * - silence（A）: 15 秒の倍数の間隔で並ぶ無音
  * - extended（B）: A を、前後の長い無音（番宣の入り）と対象の区間の端まで広げる
  * - logo（C）: 局ロゴが 30 秒以上消えたところ
  * - combined（D）: C のうち A と重なるところ。端は C の端の近くの切れ目に合わせる
- * - combinedEdges（E）: D に、録画の端でロゴが消えているところを足す
+ * - combinedEdges（E）: D に、録画の先頭の前の枠の CM の残り（数秒）を足す
  */
-export const detectCm = (logic: CmLogic, signals: CmSignals, span: Span): Span[] => {
+export const detectCm = (
+  logic: CmLogic,
+  signals: CmSignals,
+  span: Span,
+  { lateStart = false }: { lateStart?: boolean } = {},
+): Span[] => {
   const boundaries = cmBoundaries(signals);
   const chains = chainBoundaries(boundaries);
   switch (logic) {
@@ -304,13 +326,14 @@ export const detectCm = (logic: CmLogic, signals: CmSignals, span: Span): Span[]
     case 'logo':
       return logoOnly(logoAbsentRuns(signals.logo ?? []), boundaries, span);
     case 'combined':
+      return combined(logoAbsentRuns(signals.logo ?? []), chains, boundaries, span);
     case 'combinedEdges':
-      return combined(
-        logoAbsentRuns(signals.logo ?? []),
-        chains,
-        boundaries,
-        span,
-        logic === 'combinedEdges',
+      return mergeSpans(
+        [
+          ...combined(logoAbsentRuns(signals.logo ?? []), chains, boundaries, span),
+          ...(lateStart ? [] : headCm(signals, span)),
+        ],
+        COMBINED_JOIN_GAP,
       );
   }
 };
