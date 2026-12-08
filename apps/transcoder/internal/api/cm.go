@@ -23,7 +23,7 @@ type CMRecorded interface {
 
 // CMLive はライブの手がかり（cmsignal.Live）
 type CMLive interface {
-	Get(key string, from, to time.Time) cmsignal.LiveSignals
+	Get(key string, channelID int64, from, to time.Time) cmsignal.LiveSignals
 }
 
 // NewCMHandler は /cm/* を返す。
@@ -69,7 +69,7 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 		}
 		key, _ := src.ShareKey(q.Get("quality"))
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, live.Get(key, time.UnixMilli(from), time.UnixMilli(to)))
+		writeJSON(w, http.StatusOK, live.Get(key, id, time.UnixMilli(from), time.UnixMilli(to)))
 	})
 	return mux
 }

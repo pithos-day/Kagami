@@ -3,6 +3,7 @@ package cmsignal
 import (
 	"context"
 	"log/slog"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,10 +44,20 @@ type Window interface {
 type LiveSignals struct {
 	Silences [][2]int64 `json:"silences"`
 	Cuts     []int64    `json:"cuts"`
+	// Logo は局ロゴと合う度合い（-1〜1）。まとまりごとの 1 秒おきの値で、型が作れていないまとまりは含めない
+	Logo []LiveScores `json:"logo"`
+	// Watermark は局のウォーターマークと合う度合い（0〜1）。局の型がなければ空
+	Watermark []LiveScores `json:"watermark"`
 	// Covered は解析を終えた区間
 	Covered [][2]int64 `json:"covered"`
 	// Pending はまだ解析していない区間がある
 	Pending bool `json:"pending"`
+}
+
+// LiveScores は From（放送時刻のミリ秒）から 1 秒おきの値
+type LiveScores struct {
+	From   int64     `json:"from"`
+	Scores []float32 `json:"scores"`
 }
 
 type chunkResult struct {
@@ -54,34 +65,45 @@ type chunkResult struct {
 	from, to int64
 	silences [][2]int64
 	cuts     []int64
-	failedAt time.Time
+	// frameFrom は残したコマの 1 つ目の時刻、frames はその数（1 秒ごと）
+	frameFrom int64
+	frames    int
+	watermark []float32
+	failedAt  time.Time
 }
 
 type chunkJob struct {
-	key   string
-	first int64
-	count int
-	segs  []timeshift.Segment
+	key       string
+	channelID int64
+	first     int64
+	count     int
+	segs      []timeshift.Segment
 }
 
 // Live はライブのセグメントの手がかりを、まとまりごとに解析して覚えておく
 type Live struct {
-	win    Window
-	run    Runner
-	gate   *Gate
-	logger *slog.Logger
-	now    func() time.Time
+	win        Window
+	run        Runner
+	frameDir   string
+	watermarks *WatermarkStore
+	gate       *Gate
+	logger     *slog.Logger
+	now        func() time.Time
 
-	mu      sync.Mutex
-	results map[string]map[int64]*chunkResult
-	queued  map[string]bool
-	queue   []chunkJob
-	wake    chan struct{}
+	mu        sync.Mutex
+	results   map[string]map[int64]*chunkResult
+	queued    map[string]bool
+	queue     []chunkJob
+	models    map[string]map[int64]*blockModel
+	logoQueue []logoJob
+	wake      chan struct{}
 }
 
-func NewLive(win Window, run Runner, gate *Gate, logger *slog.Logger) *Live {
-	return &Live{win: win, run: run, gate: gate, logger: logger, now: time.Now,
-		results: map[string]map[int64]*chunkResult{}, queued: map[string]bool{}, wake: make(chan struct{}, 1)}
+// NewLive は frameDir にまとまりのコマ（局ロゴの型を作るため）を残す。frameDir が空なら局ロゴは見ない
+func NewLive(win Window, run Runner, frameDir string, watermarks *WatermarkStore, gate *Gate, logger *slog.Logger) *Live {
+	return &Live{win: win, run: run, frameDir: frameDir, watermarks: watermarks, gate: gate, logger: logger, now: time.Now,
+		results: map[string]map[int64]*chunkResult{}, queued: map[string]bool{}, models: map[string]map[int64]*blockModel{},
+		wake: make(chan struct{}, 1)}
 }
 
 func segmentSeq(name string) (int64, bool) {
@@ -111,18 +133,20 @@ func chunks(segs []timeshift.Segment) [][]timeshift.Segment {
 	return out
 }
 
-// Get は key のアーカイブの from〜to の手がかり。解析していないまとまりがあれば、解析を頼んで Pending にする
-func (l *Live) Get(key string, from, to time.Time) LiveSignals {
+// Get は key のアーカイブの from〜to の手がかり。解析していないまとまりがあれば、解析を頼んで Pending にする。
+// channelID はチャンネル（局のウォーターマークの型を選ぶ）
+func (l *Live) Get(key string, channelID int64, from, to time.Time) LiveSignals {
 	// まとまりの前のセグメントも要るので、少し前から取る
 	segs := l.win.Window(key, from.Add(-10*time.Second), to)
 	groups := chunks(segs)
-	out := LiveSignals{Silences: [][2]int64{}, Cuts: []int64{}, Covered: [][2]int64{}}
+	out := LiveSignals{Silences: [][2]int64{}, Cuts: []int64{}, Covered: [][2]int64{}, Logo: []LiveScores{}, Watermark: []LiveScores{}}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.pruneLocked()
 	results := l.results[key]
 	queuedJob := false
+	blocks := map[int64]bool{}
 	for i, g := range groups {
 		if g[len(g)-1].End().Before(from) {
 			continue
@@ -135,6 +159,16 @@ func (l *Live) Get(key string, from, to time.Time) LiveSignals {
 			out.Covered = append(out.Covered, [2]int64{r.from, r.to})
 			out.Silences = append(out.Silences, r.silences...)
 			out.Cuts = append(out.Cuts, r.cuts...)
+			if len(r.watermark) > 0 {
+				out.Watermark = append(out.Watermark, LiveScores{From: r.frameFrom, Scores: r.watermark})
+			}
+			if r.frames > 0 {
+				block := blockOf(r.frameFrom)
+				blocks[block] = true
+				if bm := l.models[key][block]; bm != nil && len(bm.scores[rFirst]) == r.frames {
+					out.Logo = append(out.Logo, LiveScores{From: r.frameFrom, Scores: bm.scores[rFirst]})
+				}
+			}
 		}
 		var need bool
 		switch {
@@ -162,7 +196,7 @@ func (l *Live) Get(key string, from, to time.Time) LiveSignals {
 				withPrev = append([]timeshift.Segment{prev}, g...)
 			}
 		}
-		job := chunkJob{key: key, first: first, count: len(g), segs: withPrev}
+		job := chunkJob{key: key, channelID: channelID, first: first, count: len(g), segs: withPrev}
 		id := jobID(key, first)
 		// 待っている間にセグメントが増えたら、増えた分で解析する
 		if j := slices.IndexFunc(l.queue, func(q chunkJob) bool { return jobID(q.key, q.first) == id }); j >= 0 {
@@ -176,6 +210,13 @@ func (l *Live) Get(key string, from, to time.Time) LiveSignals {
 		l.queue = append(l.queue, job)
 		queuedJob = true
 	}
+	// 局ロゴの型を作り直すか、度合いを出していないまとまりがある区切り
+	for block := range blocks {
+		if l.needLogoLocked(key, block) && !slices.Contains(l.logoQueue, logoJob{key: key, block: block}) {
+			l.logoQueue = append(l.logoQueue, logoJob{key: key, block: block})
+			queuedJob = true
+		}
+	}
 	if queuedJob {
 		select {
 		case l.wake <- struct{}{}:
@@ -185,6 +226,8 @@ func (l *Live) Get(key string, from, to time.Time) LiveSignals {
 	out.Silences = mergeRanges(out.Silences)
 	slices.Sort(out.Cuts)
 	out.Cuts = slices.Compact(out.Cuts)
+	slices.SortFunc(out.Logo, func(a, b LiveScores) int { return int(a.From - b.From) })
+	slices.SortFunc(out.Watermark, func(a, b LiveScores) int { return int(a.From - b.From) })
 	out.Covered = mergeRanges(out.Covered)
 	return out
 }
@@ -195,6 +238,17 @@ func (l *Live) Run(ctx context.Context) {
 		l.mu.Lock()
 		var job chunkJob
 		ok := len(l.queue) > 0
+		// まとまりの解析が残っていなければ、局ロゴの型を作る
+		if !ok && len(l.logoQueue) > 0 {
+			lj := l.logoQueue[0]
+			l.logoQueue = l.logoQueue[1:]
+			l.mu.Unlock()
+			l.runLogo(lj)
+			if ctx.Err() != nil {
+				return
+			}
+			continue
+		}
 		if ok {
 			// 新しいまとまり（いま見ているあたり）を先に
 			i := 0
@@ -265,7 +319,7 @@ func (l *Live) analyze(ctx context.Context, job chunkJob) *chunkResult {
 	var signals Signals
 	err := l.gate.Do(ctx, func() error {
 		var err error
-		signals, err = l.run(ctx, []string{"-i", "concat:" + strings.Join(paths, "|")}, Options{})
+		signals, err = l.run(ctx, []string{"-i", "concat:" + strings.Join(paths, "|")}, Options{Corners: l.frameDir != ""})
 		return err
 	})
 	if err != nil {
@@ -289,6 +343,27 @@ func (l *Live) analyze(ctx context.Context, job chunkJob) *chunkResult {
 			r.cuts = append(r.cuts, t)
 		}
 	}
+	// 1 秒ごとのコマのうち、足した前のセグメントの分を除いて残す（k 番目のコマは base から k 秒）
+	if len(signals.Corners) > 0 {
+		k := int(max(0, (from-base.UnixMilli()+999)/1000))
+		var frames []corners
+		for ; k < len(signals.Corners) && base.UnixMilli()+int64(k)*1000 < to; k++ {
+			if len(frames) == 0 {
+				r.frameFrom = base.UnixMilli() + int64(k)*1000
+			}
+			frames = append(frames, signals.Corners[k])
+		}
+		if len(frames) > 0 {
+			if err := writeFrames(l.frameFile(job.key, job.first), frames); err != nil {
+				l.logger.Warn("ライブの局ロゴのコマを残せません", "err", err)
+			} else {
+				r.frames = len(frames)
+			}
+			if t := l.watermarks.Template(job.channelID); t != nil {
+				r.watermark = roundScores(WatermarkScores(frames, t))
+			}
+		}
+	}
 	return r
 }
 
@@ -298,10 +373,23 @@ func (l *Live) pruneLocked() {
 		for first, r := range m {
 			if r.to < cutoff || (!r.failedAt.IsZero() && r.failedAt.UnixMilli() < cutoff) {
 				delete(m, first)
+				if l.frameDir != "" {
+					_ = os.Remove(l.frameFile(key, first))
+				}
 			}
 		}
 		if len(m) == 0 {
 			delete(l.results, key)
+		}
+	}
+	for key, m := range l.models {
+		for block := range m {
+			if (block+1)*liveLogoBlock.Milliseconds() < cutoff {
+				delete(m, block)
+			}
+		}
+		if len(m) == 0 {
+			delete(l.models, key)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import {
 } from '../../api/kagami/cmSignals.ts';
 import { t } from '../../i18n/index.ts';
 import { CM_LOGICS, type CmLogic, detectCm, type Span, usesLogo } from '../../lib/cmDetect.ts';
+import { detectLiveCm, hasLiveLogo } from '../../lib/liveCm.ts';
 import { createStoredStore } from '../../lib/storedStore.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
@@ -86,17 +87,10 @@ export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
 ): CmMarks | undefined => {
   const logic = useCmLogic();
-  // ロゴを使う見分け方はライブでは使えないので、手がかりも聞かない
-  const signals = useLiveCmSignals(
-    live,
-    TIMESHIFT_SPAN_MS,
-    logic !== undefined && !usesLogo(logic),
-  );
+  const signals = useLiveCmSignals(live, TIMESHIFT_SPAN_MS, logic !== undefined);
   const data = signals.data;
   return useMemo(() => {
     if (logic === undefined) return undefined;
-    // ロゴの型は録画の全体から作るので、ライブでは見ない
-    if (usesLogo(logic)) return { logic, ranges: [], note: t('cm.note.liveNoLogo') };
     if (signals.isError) return { logic, ranges: [], note: t('cm.note.failed') };
     if (!data) return { logic, ranges: [], note: t('cm.note.pending') };
     if (data.covered.length === 0)
@@ -105,16 +99,10 @@ export const useLiveCm = (
         ranges: [],
         note: data.pending ? t('cm.note.pending') : t('cm.note.notWatched'),
       };
-    // 端まで広げるのは、解析した区間の端（見始めたときと、いま）
-    const span = {
-      from: Math.min(...data.covered.map(([from]) => from)) / 1000,
-      to: Math.max(...data.covered.map(([, to]) => to)) / 1000,
-    };
-    const silences = data.silences.map(([a, b]) => [a / 1000, b / 1000] as const);
-    const ranges = detectCm(logic, { silences }, span).map((r) => ({
-      from: r.from * 1000,
-      to: r.to * 1000,
-    }));
+    // 局ロゴの型は、見た区間の前後のコマから作る。5 分ほど見るまではできない
+    if (usesLogo(logic) && !hasLiveLogo(data))
+      return { logic, ranges: [], note: t('cm.note.liveLogoPending') };
+    const ranges = detectLiveCm(logic, data);
     const note = countNote(ranges);
     // 解析の途中でも、解析できた区間の分は出す
     return { logic, ranges, note: data.pending ? `${note}・${t('cm.note.pending')}` : note };

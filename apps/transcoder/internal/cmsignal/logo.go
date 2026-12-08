@@ -70,14 +70,46 @@ func gy(img []uint8, p int) float32 {
 // 左右の隅のうち、相関がはっきり 2 つに分かれる（出たり消えたりする）もので、出ている時間が長い方を使う。
 // 局や番組のロゴは CM の間のほかはずっと出ているが、ワイプや株価の表示などは番組の一部でしか出ない
 func LogoScores(frames []corners) []float32 {
-	var best []float32
+	m, scores := buildLogoModel(frames)
+	if m == nil {
+		return nil
+	}
+	return scores
+}
+
+// LogoModel はロゴの型（どちらの隅か、画素ごとの輪郭、輪郭の強い画素）
+type LogoModel struct {
+	side   int
+	tx, ty []float32
+	mask   []int
+}
+
+// NewLogoModel は frames からロゴの型を作る（LogoScores と同じ作り方）。ロゴが見つからなければ nil
+func NewLogoModel(frames []corners) *LogoModel {
+	m, _ := buildLogoModel(frames)
+	return m
+}
+
+// Scores はコマごとの、ロゴの輪郭と合う度合い（-1〜1）
+func (m *LogoModel) Scores(frames []corners) []float32 {
+	out := make([]float32, len(frames))
+	for i, f := range frames {
+		out[i] = correlate(f[m.side], m.tx, m.ty, m.mask)
+	}
+	return out
+}
+
+// buildLogoModel はロゴの型と、frames のコマごとの度合い
+func buildLogoModel(frames []corners) (*LogoModel, []float32) {
+	var best *LogoModel
+	var bestScores []float32
 	bestPresent := 0.0
 	for side := range 2 {
 		imgs := make([][]uint8, len(frames))
 		for i, f := range frames {
 			imgs[i] = f[side]
 		}
-		scores := sideScores(imgs)
+		m, scores := sideScores(imgs)
 		if scores == nil {
 			continue
 		}
@@ -88,10 +120,11 @@ func LogoScores(frames []corners) []float32 {
 		}
 		present := float64(len(sorted)-countBelow(sorted, percentile(sorted, 75)*logoPresentRatio)) / float64(len(sorted))
 		if present > bestPresent {
-			best, bestPresent = scores, present
+			m.side = side
+			best, bestScores, bestPresent = m, scores, present
 		}
 	}
-	return best
+	return best, bestScores
 }
 
 // countBelow は並べ替えた v のうち、t 以下の数
@@ -105,22 +138,24 @@ func countBelow(sorted []float32, t float32) int {
 	return n
 }
 
-// sideScores は 1 つの隅のロゴの型を作り、コマごとの相関を返す。型が作れなければ nil。
+// sideScores は 1 つの隅のロゴの型を作り、その型とコマごとの相関を返す。型が作れなければ nil。
 // 1 回目は全体から型を作り、2 回目は相関の高い（ロゴがありそうな）コマだけから作り直す
-func sideScores(imgs [][]uint8) []float32 {
+func sideScores(imgs [][]uint8) (*LogoModel, []float32) {
 	if len(imgs) == 0 {
-		return nil
+		return nil, nil
 	}
 	use := make([]bool, len(imgs))
 	for i := range use {
 		use[i] = true
 	}
 	var scores []float32
+	var m *LogoModel
 	for range 2 {
 		tx, ty, mask := template(imgs, use)
 		if len(mask) < logoMinPixels {
-			return nil
+			return nil, nil
 		}
+		m = &LogoModel{tx: tx, ty: ty, mask: mask}
 		scores = make([]float32, len(imgs))
 		for i, img := range imgs {
 			scores[i] = correlate(img, tx, ty, mask)
@@ -132,7 +167,7 @@ func sideScores(imgs [][]uint8) []float32 {
 			use[i] = s >= cut
 		}
 	}
-	return scores
+	return m, scores
 }
 
 // template は use のコマの、画素ごとの輪郭の中央値（ロゴの型）と、輪郭の強い画素

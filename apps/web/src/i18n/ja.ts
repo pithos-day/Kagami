@@ -472,7 +472,7 @@ export const ja = {
   'cm.note.recording': '録画が終わってから解析します',
   'cm.note.notWatched': '見た区間がありません',
   'cm.note.noLogo': '局ロゴが見つかりません',
-  'cm.note.liveNoLogo': 'ライブでは局ロゴを見ないため使えません',
+  'cm.note.liveLogoPending': '局ロゴの型を作っています（5 分ほど見ると使えます）',
   'cm.note.none': 'CM なし',
   'cm.note.count': 'CM {count} か所',
   'player.live': 'ライブ',

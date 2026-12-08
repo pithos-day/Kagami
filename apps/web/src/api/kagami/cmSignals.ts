@@ -15,12 +15,17 @@ export type RecordedCmSignals =
       watermark?: number[];
     };
 
-/** ライブで見た区間の CM の手がかり。時刻は放送時刻（Unix ミリ秒）。covered は解析を終えた区間 */
+/**
+ * ライブで見た区間の CM の手がかり。時刻は放送時刻（Unix ミリ秒）。covered は解析を終えた区間。
+ * logo・watermark は 1 分ほどのまとまりごとの 1 秒おきの値（局ロゴの型ができたまとまりだけ）。前の transcoder は返さない
+ */
 export type LiveCmSignals = {
   silences: [number, number][];
   cuts: number[];
   covered: [number, number][];
   pending: boolean;
+  logo?: { from: number; scores: number[] }[];
+  watermark?: { from: number; scores: number[] }[];
 };
 
 /** 解析している途中なら、この間隔で聞き直す */

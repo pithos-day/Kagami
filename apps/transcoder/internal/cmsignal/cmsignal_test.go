@@ -117,17 +117,17 @@ func TestLiveGet(t *testing.T) {
 	}
 	var inputs []string
 	run := func(_ context.Context, input []string, opts Options) (Signals, error) {
-		if opts.KeyframesOnly || opts.Logo {
-			t.Error("ライブはすべてのコマをデコードし、ロゴは見ない")
+		if opts.KeyframesOnly || opts.Logo || opts.Corners {
+			t.Error("ライブはすべてのコマをデコードし、コマを残すところがなければ隅は見ない")
 		}
 		inputs = append(inputs, input[1])
 		// まとまりの先頭から 3 秒目に 1 秒の無音、5 秒目にシーンチェンジ
 		return Signals{Silences: [][2]float64{{3, 4}}, Cuts: []float64{5}}, nil
 	}
-	l := NewLive(fakeWindow{segs}, run, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(fakeWindow{segs}, run, "", nil, NewGate(), slog.New(slog.DiscardHandler))
 	from, to := base, base.Add(64*time.Second)
 
-	first := l.Get("k", from, to)
+	first := l.Get("k", 0, from, to)
 	if !first.Pending || len(first.Silences) != 0 {
 		t.Fatalf("最初は解析していない: %+v", first)
 	}
@@ -137,7 +137,7 @@ func TestLiveGet(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	var got LiveSignals
 	for time.Now().Before(deadline) {
-		if got = l.Get("k", from, to); !got.Pending {
+		if got = l.Get("k", 0, from, to); !got.Pending {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -220,7 +220,7 @@ func settle(t *testing.T, l *Live, from, to time.Time) LiveSignals {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if got := l.Get("k", from, to); !got.Pending {
+		if got := l.Get("k", 0, from, to); !got.Pending {
 			return got
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -245,7 +245,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 		runs.Add(1)
 		return Signals{Silences: [][2]float64{}, Cuts: []float64{}}, nil
 	}
-	l := NewLive(win, run, NewGate(), slog.New(slog.DiscardHandler))
+	l := NewLive(win, run, "", nil, NewGate(), slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go l.Run(ctx)
@@ -259,7 +259,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 	// 2 本伸びただけ: 解析し直さず、待たせない
 	add(35)
 	add(36)
-	if got := l.Get("k", from, to); got.Pending {
+	if got := l.Get("k", 0, from, to); got.Pending {
 		t.Fatal("少し伸びただけで解析中にしない")
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -269,7 +269,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 
 	// 古いセグメントが消えて 0〜29 番のまとまりが 3 番から始まる: 前の結果を使う
 	win.segs = win.segs[3:]
-	if got := l.Get("k", base.Add(6*time.Second), to); got.Pending {
+	if got := l.Get("k", 0, base.Add(6*time.Second), to); got.Pending {
 		t.Fatal("先頭がずれても解析中にしない")
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -281,7 +281,7 @@ func TestLiveEdgeAndWindowShift(t *testing.T) {
 	for i := int64(37); i < 45; i++ {
 		add(i)
 	}
-	if got := l.Get("k", from, to); got.Pending {
+	if got := l.Get("k", 0, from, to); got.Pending {
 		t.Fatal("解析し直す間も、前の結果を出して待たせない")
 	}
 	deadline := time.Now().Add(5 * time.Second)

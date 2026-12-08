@@ -176,8 +176,6 @@ func run(logger *slog.Logger) error {
 	// CM を見分ける手がかり（試験的な機能）。画面で開いたときだけ解析する。解析の ffmpeg は録画とライブで 1 つずつ
 	cmGate := cmsignal.NewGate()
 	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
-	cmLive := cmsignal.NewLive(ts, cmRun, cmGate, logger)
-	go cmLive.Run(ctx)
 	manual, err := manualWatermarks()
 	if err != nil {
 		return err
@@ -186,6 +184,9 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// ライブの局ロゴの型を作るためのコマ（画面の上の隅、1 時間で 100MB ほど）は、巻き戻し用のセグメントと同じく作業場所に置く
+	cmLive := cmsignal.NewLive(ts, cmRun, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmGate, logger)
+	go cmLive.Run(ctx)
 	mux.Handle("GET /cm/", api.NewCMHandler(cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmGate, logger), cmLive))
 	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
 	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
