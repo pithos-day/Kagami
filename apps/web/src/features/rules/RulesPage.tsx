@@ -11,6 +11,7 @@ import {
   useSetRuleEnabled,
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { InfoTip } from '../../components/InfoTip.tsx';
 import {
   mergeRuleOrder,
   moveItem,
@@ -96,19 +97,14 @@ export const RulesPage = () => {
     <section className="page">
       <ReservesTabs />
       <div className="page-header">
-        <h1>ルール {rules.data.total} 件</h1>
+        <div className="flex items-center gap-1">
+          <h1>ルール {rules.data.total} 件</h1>
+          <InfoTip label="優先順位について">時間が重複した際には上にあるものを優先します。</InfoTip>
+        </div>
         <Link to="/reserves/rules/new" className="button primary">
           ルールを追加
         </Link>
       </div>
-      {rules.data.rules.length > 1 && (
-        <p className="muted">
-          チューナーが足りないときは、番号の小さい（上の）ルールの予約ほど優先して録画します。
-          左端を掴んでドラッグするか、矢印で並べ替えて、「保存」で反映します。
-          {rules.data.rules.some((rule) => recordingRuleIds?.has(rule.id)) &&
-            ' 「録画中」のルールは、録画が終わるまで動かせません。'}
-        </p>
-      )}
       {blocker.state === 'blocked' && (
         <ConfirmDialog
           title="並べ替えを保存していません"
