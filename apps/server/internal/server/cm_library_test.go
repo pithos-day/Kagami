@@ -316,3 +316,114 @@ func TestCMLibraryParallel(t *testing.T) {
 		t.Errorf("渡した録画: %v、%v のはず", got, want)
 	}
 }
+
+// TestCMLibraryLive は、ライブで見た番組のうち、終わって巻き戻し用のセグメントが 5 分以上残っているものを、
+// 録画より先に（始まりの古い順に）transcoder に渡すことを確かめる。録画した番組・NHK・集め終えた番組・
+// 終わっていない番組は渡さない。試験的な機能がオフなら渡さない
+func TestCMLibraryLive(t *testing.T) {
+	now := time.Date(2026, 12, 9, 21, 0, 0, 0, time.UTC)
+	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	var mu sync.Mutex
+	var order []string
+	harvestedLive := map[string]any{"103": map[string]int{"units": 1}}
+	backend := http.NewServeMux()
+	backend.HandleFunc("GET /cm/library/live", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"coverage": []map[string]any{
+				{"channelId": 1, "ranges": [][2]int64{{ms(-3 * time.Hour), ms(0)}}},
+				{"channelId": 2, "ranges": [][2]int64{{ms(-3 * time.Hour), ms(0)}}},
+				// 3 は番組 302 の終わりの 2 分だけ見た
+				{"channelId": 3, "ranges": [][2]int64{{ms(-32 * time.Minute), ms(0)}}},
+			},
+			"programs": harvestedLive,
+		})
+	})
+	backend.HandleFunc("GET /api/channels", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":1,"halfWidthName":"HBC"},{"id":2,"halfWidthName":"NHK総合1・札幌"},{"id":3,"halfWidthName":"STV"}]`))
+	})
+	backend.HandleFunc("GET /api/recorded", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"total":1,"records":[{"id":9,"channelId":1,"programId":104,"name":"録画した","startAt":1,"videoFiles":[{"id":90,"type":"encoded"}]}]}`))
+	})
+	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"records":{}}`))
+	})
+	backend.HandleFunc("POST /cm/library/harvest-live", func(w http.ResponseWriter, r *http.Request) {
+		var req cmLiveRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		order = append(order, "live:"+strconv.FormatInt(req.ProgramID, 10)+":"+req.ProgramName+":"+strconv.Itoa(req.Threads))
+		harvestedLive[strconv.FormatInt(req.ProgramID, 10)] = map[string]int{"units": 1}
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"units":1,"new":1}`))
+	})
+	backend.HandleFunc("POST /cm/library/harvest", func(w http.ResponseWriter, r *http.Request) {
+		var req cmHarvestRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		order = append(order, "recorded:"+strconv.FormatInt(req.RecordedID, 10))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"units":1,"new":1}`))
+	})
+	fake := httptest.NewServer(backend)
+	t.Cleanup(fake.Close)
+	u, _ := url.Parse(fake.URL)
+
+	programs, err := OpenProgramArchive(t.TempDir() + "/programs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := func(id, ch int64, name string, from, to time.Duration) json.RawMessage {
+		b, _ := json.Marshal(map[string]any{"id": id, "channelId": ch, "name": name, "startAt": ms(from), "endAt": ms(to)})
+		return b
+	}
+	programs.record([]scheduleChannel{
+		{Channel: json.RawMessage(`{"id":1,"channelType":"GR"}`), Programs: []json.RawMessage{
+			program(101, 1, "古い", -2*time.Hour, -time.Hour),
+			program(102, 1, "新しい", -time.Hour, -30*time.Minute),
+			program(103, 1, "集めた", -30*time.Minute, -20*time.Minute),
+			program(104, 1, "録画した", -20*time.Minute, -10*time.Minute),
+			// 終わったばかり（最後のセグメントを書き終えていないかもしれない）
+			program(105, 1, "終わったばかり", -10*time.Minute, -30*time.Second),
+			program(106, 1, "放送中", -30*time.Second, time.Hour),
+			// セグメントが消えた
+			program(100, 1, "消えた", -5*time.Hour, -4*time.Hour-time.Minute),
+		}},
+		{Channel: json.RawMessage(`{"id":2,"channelType":"GR"}`), Programs: []json.RawMessage{
+			program(201, 2, "NHK", -time.Hour, -30*time.Minute),
+		}},
+		{Channel: json.RawMessage(`{"id":3,"channelType":"GR"}`), Programs: []json.RawMessage{
+			program(301, 3, "見ていない", -2*time.Hour, -time.Hour),
+			program(302, 3, "少し見た", -time.Hour, -30*time.Minute),
+		}},
+	}, now.Add(-6*time.Hour), now.Add(time.Hour))
+
+	s := newTestStore(t)
+	if err := s.SetCMSettings(store.CMSettings{UseUnjudged: true, MinPrograms: 1, HarvestParallel: 1, HarvestThreads: 2}); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{cfg: Config{EPGStationURL: u, TranscoderURL: u, Programs: programs, Logger: slog.New(slog.DiscardHandler)}, store: s, client: fake.Client()}
+	state := newCMHarvestState()
+	step := func() {
+		if err := srv.stepCMLibrary(context.Background(), state, now); err != nil {
+			t.Fatal(err)
+		}
+		state.wg.Wait()
+	}
+	step()
+	if len(order) != 1 || order[0] != "recorded:9" {
+		t.Errorf("試験的な機能がオフなら、録画だけ渡す: %v", order)
+	}
+	if err := s.SetExperimental(true); err != nil {
+		t.Fatal(err)
+	}
+	order = nil
+	state = newCMHarvestState()
+	for range 3 {
+		step()
+	}
+	if want := []string{"live:101:古い:2", "live:102:新しい:2", "recorded:9"}; !slices.Equal(order, want) {
+		t.Errorf("渡した順: %v、%v のはず", order, want)
+	}
+}

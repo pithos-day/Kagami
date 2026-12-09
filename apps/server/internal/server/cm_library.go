@@ -65,6 +65,9 @@ type cmHarvestState struct {
 	running map[int64]bool
 	// backoff は集められなかった録画と、次に集め直す時刻
 	backoff map[int64]time.Time
+	// runningLive・liveBackoff は、ライブで見た番組（番組 ID ごと）の running・backoff
+	runningLive map[int64]bool
+	liveBackoff map[int64]time.Time
 	// detected は CM を検出し終えたと分かっている録画ファイル（聞き直さない。stepCMLibrary だけが使う）
 	detected map[int64]bool
 	// finished は 1 本集め終えたことを知らせる（次を待たずに探す）
@@ -75,6 +78,7 @@ type cmHarvestState struct {
 func newCMHarvestState() *cmHarvestState {
 	return &cmHarvestState{
 		running: map[int64]bool{}, backoff: map[int64]time.Time{}, detected: map[int64]bool{},
+		runningLive: map[int64]bool{}, liveBackoff: map[int64]time.Time{},
 		finished: make(chan struct{}, 1),
 	}
 }
@@ -104,17 +108,33 @@ type cmHarvestRequest struct {
 }
 
 // stepCMLibrary は集めていない録画を探して、CM の設定の同時に集める本数に届くまで transcoder に渡す（新しい録画から）。
-// 渡した録画は裏で集め、集め終えるのを待たない（state.wg で待てる）。
-// 集められなかった録画は backoff に入れ、しばらくはほかの録画を先に集める（1 本で止まらないように）
+// ライブで見た番組（試験的な機能）は、巻き戻し用のセグメントが消える前に、録画より先に渡す。
+// 渡したものは裏で集め、集め終えるのを待たない（state.wg で待てる）。
+// 集められなかったものは backoff に入れ、しばらくはほかを先に集める（1 本で止まらないように）
 func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now time.Time) error {
 	settings := srv.store.CMSettings()
 	free := func() bool {
 		state.mu.Lock()
 		defer state.mu.Unlock()
-		return len(state.running) < settings.HarvestParallel
+		return len(state.running)+len(state.runningLive) < settings.HarvestParallel
 	}
 	if !free() {
 		return nil
+	}
+	if srv.store.Experimental() && srv.cfg.Programs != nil {
+		live, err := srv.liveCMHarvests(ctx, state, now)
+		if err != nil && ctx.Err() == nil {
+			srv.cfg.Logger.Warn("ライブで見た番組から CM を集められません", "err", err)
+		}
+		for _, next := range live {
+			if !free() {
+				return nil
+			}
+			next.Threads = settings.HarvestThreads
+			srv.startCMHarvest(ctx, state, state.runningLive, state.liveBackoff, next.ProgramID, now, func(ctx context.Context) error {
+				return srv.postCMHarvest(ctx, "/cm/library/harvest-live", next)
+			}, "programId")
+		}
 	}
 	var harvested struct {
 		Records map[string]json.RawMessage `json:"records"`
@@ -138,42 +158,52 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 			return err
 		}
 		next.Threads = settings.HarvestThreads
-		state.mu.Lock()
-		state.running[next.RecordedID] = true
-		state.mu.Unlock()
-		state.wg.Add(1)
-		go func() {
-			defer state.wg.Done()
-			err := srv.harvestCM(ctx, *next)
-			state.mu.Lock()
-			delete(state.running, next.RecordedID)
-			if err != nil {
-				state.backoff[next.RecordedID] = now.Add(cmLibraryBackoff)
-			} else {
-				delete(state.backoff, next.RecordedID)
-			}
-			state.mu.Unlock()
-			if err != nil && ctx.Err() == nil {
-				srv.cfg.Logger.Warn("録画から CM を集められません", "recordedId", next.RecordedID, "err", err)
-			}
-			select {
-			case state.finished <- struct{}{}:
-			default:
-			}
-		}()
+		srv.startCMHarvest(ctx, state, state.running, state.backoff, next.RecordedID, now, func(ctx context.Context) error {
+			return srv.postCMHarvest(ctx, "/cm/library/harvest", *next)
+		}, "recordedId")
 	}
 	return nil
 }
 
-// harvestCM は transcoder に録画 1 本から CM を集めさせ、集め終えるまで待つ
-func (srv *Server) harvestCM(ctx context.Context, next cmHarvestRequest) error {
+// startCMHarvest は裏で harvest を呼ぶ。呼んでいる間は running に id を入れ、失敗したら backoff に入れる。
+// 終えたら state.finished で知らせる
+func (srv *Server) startCMHarvest(ctx context.Context, state *cmHarvestState, running map[int64]bool, backoff map[int64]time.Time,
+	id int64, now time.Time, harvest func(context.Context) error, idName string) {
+	state.mu.Lock()
+	running[id] = true
+	state.mu.Unlock()
+	state.wg.Add(1)
+	go func() {
+		defer state.wg.Done()
+		err := harvest(ctx)
+		state.mu.Lock()
+		delete(running, id)
+		if err != nil {
+			backoff[id] = now.Add(cmLibraryBackoff)
+		} else {
+			delete(backoff, id)
+		}
+		state.mu.Unlock()
+		if err != nil && ctx.Err() == nil {
+			srv.cfg.Logger.Warn("CM を集められません", idName, id, "err", err)
+		}
+		select {
+		case state.finished <- struct{}{}:
+		default:
+		}
+	}()
+}
+
+// postCMHarvest は transcoder に 1 本から CM を集めさせ（録画は /cm/library/harvest、ライブは /cm/library/harvest-live）、
+// 集め終えるまで待つ
+func (srv *Server) postCMHarvest(ctx context.Context, path string, next any) error {
 	body, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, cmLibraryHarvestTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvest").String(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.cfg.TranscoderURL.JoinPath(path).String(), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

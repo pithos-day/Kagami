@@ -333,3 +333,29 @@ func (srv *Server) fillSchedules(res *http.Response) error {
 	res.Header.Set("Content-Length", strconv.Itoa(len(b)))
 	return nil
 }
+
+// endedProgram は終わった番組（ライブで見た番組から CM を集めるのに使う）
+type endedProgram struct {
+	programKey
+	Name string `json:"name"`
+}
+
+// ended は残しておいた番組のうち、after より後・before までに終わったもの（始まりの順）
+func (a *ProgramArchive) ended(after, before time.Time) []endedProgram {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []endedProgram
+	for _, p := range a.programs {
+		if p.EndAt > after.UnixMilli() && p.EndAt <= before.UnixMilli() {
+			var e endedProgram
+			if json.Unmarshal(p.raw, &e) == nil {
+				e.programKey = p.programKey
+				out = append(out, e)
+			}
+		}
+	}
+	slices.SortFunc(out, func(x, y endedProgram) int {
+		return cmp.Or(cmp.Compare(x.StartAt, y.StartAt), cmp.Compare(x.ID, y.ID))
+	})
+	return out
+}
