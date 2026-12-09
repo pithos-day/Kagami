@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/datacast"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 )
 
@@ -15,6 +16,7 @@ type fakePipeline struct {
 	dir   string
 	ready chan struct{}
 	done  chan struct{}
+	hub   *datacast.Hub
 
 	mu      sync.Mutex
 	err     error
@@ -22,15 +24,16 @@ type fakePipeline struct {
 }
 
 func newFake(dir string) *fakePipeline {
-	return &fakePipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{})}
+	return &fakePipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{}), hub: datacast.NewHub()}
 }
 
-func (f *fakePipeline) Dir() string            { return f.dir }
-func (f *fakePipeline) Ready() <-chan struct{} { return f.ready }
-func (f *fakePipeline) Done() <-chan struct{}  { return f.done }
-func (f *fakePipeline) StartPosition() float64 { return 0 }
-func (f *fakePipeline) Signal() *media.Signal  { return nil }
-func (f *fakePipeline) Err() error             { f.mu.Lock(); defer f.mu.Unlock(); return f.err }
+func (f *fakePipeline) Dir() string             { return f.dir }
+func (f *fakePipeline) Ready() <-chan struct{}  { return f.ready }
+func (f *fakePipeline) Done() <-chan struct{}   { return f.done }
+func (f *fakePipeline) StartPosition() float64  { return 0 }
+func (f *fakePipeline) Signal() *media.Signal   { return nil }
+func (f *fakePipeline) Datacast() *datacast.Hub { return f.hub }
+func (f *fakePipeline) Err() error              { f.mu.Lock(); defer f.mu.Unlock(); return f.err }
 func (f *fakePipeline) Stop() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -100,6 +103,21 @@ func TestLiveIsSharedAndStopsWithLastViewer(t *testing.T) {
 	}
 	_ = h.m.Delete(b)
 	eventually(t, h.started[0].isStopped)
+}
+
+func TestDatacastOnlyForLive(t *testing.T) {
+	h := newHarness()
+	live := h.m.Create(liveHBC, q720, "viewer")
+	rec := h.m.Create(media.Source{Kind: media.Recorded, VideoFileID: 1}, q720, "viewer")
+	if hub, err := h.m.Datacast(live); err != nil || hub != h.started[0].hub {
+		t.Fatalf("ライブは共有している変換の配り先を返す: %v %v", hub, err)
+	}
+	if hub, err := h.m.Datacast(rec); err != nil || hub != nil {
+		t.Fatalf("録画は配り先がない: %v %v", hub, err)
+	}
+	if _, err := h.m.Datacast("none"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ないセッション: %v", err)
+	}
 }
 
 func TestDifferentQualityOrRecordedIsNotShared(t *testing.T) {

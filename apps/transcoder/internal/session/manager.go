@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/datacast"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 )
 
@@ -35,6 +36,8 @@ type Pipeline interface {
 	StartPosition() float64
 	// ライブの受信状況。録画は nil
 	Signal() *media.Signal
+	// データ放送のパケットの配り先。録画は nil
+	Datacast() *datacast.Hub
 }
 
 type Starter func(src media.Source, q media.Quality, dir string) Pipeline
@@ -318,6 +321,21 @@ func (m *Manager) LiveKey(id string) (string, bool, error) {
 		return "", false, ErrNotFound
 	}
 	return s.entry.key, s.source.Kind == media.Live, nil
+}
+
+// Datacast はライブのセッションのデータ放送のパケットの配り先を返す。録画なら nil。
+// 録画中のファイルからの変換がライブの変換に差し替わると、前の配り先は閉じる（受け手はもう一度取り直す）
+func (m *Manager) Datacast(id string) (*datacast.Hub, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if s.source.Kind != media.Live {
+		return nil, nil
+	}
+	return s.entry.pipeline.Datacast(), nil
 }
 
 func (m *Manager) Delete(id string) error {

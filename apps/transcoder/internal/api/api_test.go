@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/datacast"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
@@ -19,6 +20,7 @@ import (
 
 type fakeSessions struct {
 	dir     string
+	hub     *datacast.Hub
 	created []media.Source
 	quality string
 	viewer  string
@@ -59,6 +61,16 @@ func (f *fakeSessions) LiveKey(id string) (string, bool, error) {
 	return "", false, nil
 }
 
+func (f *fakeSessions) Datacast(id string) (*datacast.Hub, error) {
+	switch id {
+	case "live":
+		return f.hub, nil
+	case "abc":
+		return nil, nil
+	}
+	return nil, session.ErrNotFound
+}
+
 func (f *fakeSessions) Delete(id string) error {
 	if id != "abc" {
 		return session.ErrNotFound
@@ -67,7 +79,7 @@ func (f *fakeSessions) Delete(id string) error {
 }
 
 func setup(t *testing.T) (*fakeSessions, http.Handler) {
-	f := &fakeSessions{dir: t.TempDir()}
+	f := &fakeSessions{dir: t.TempDir(), hub: datacast.NewHub()}
 	return f, NewHandler(f, media.QualitiesFor(encoding.Defaults()), func(context.Context) (media.Tuners, error) { return media.Tuners{Total: 1, Free: 1}, nil }, fakeTimeshift{dir: f.dir}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
@@ -198,5 +210,43 @@ func TestLiveIsServedFromTimeshift(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/play/sessions/live/hls/8.ts", nil))
 	if rec.Code != 404 {
 		t.Fatalf("消えたセグメントは 404: %d", rec.Code)
+	}
+}
+
+func TestDatacastStreamsUntilHubCloses(t *testing.T) {
+	f, h := setup(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/api/play/sessions/live/datacast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("status %d %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	// 受け手が加わってから流す（ヘッダーが届いた時点で加わっている）
+	pat := make([]byte, 188)
+	pat[0] = 0x47
+	pat[3] = 0x10
+	w := f.hub.Writer()
+	_, _ = w.Write(pat)
+	got := make([]byte, 188)
+	if _, err := io.ReadFull(res.Body, got); err != nil || got[0] != 0x47 {
+		t.Fatalf("パケットが届かない: %v", err)
+	}
+	f.hub.Close()
+	if rest, err := io.ReadAll(res.Body); err != nil || len(rest) != 0 {
+		t.Fatalf("配り先が閉じたら終わる: %d %v", len(rest), err)
+	}
+}
+
+func TestDatacastNotForRecorded(t *testing.T) {
+	_, h := setup(t)
+	if rec := do(h, http.MethodGet, "/api/play/sessions/abc/datacast", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("録画: %d", rec.Code)
+	}
+	if rec := do(h, http.MethodGet, "/api/play/sessions/none/datacast", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("ないセッション: %d", rec.Code)
 	}
 }

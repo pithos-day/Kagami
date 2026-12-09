@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/antenna"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/datacast"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
 )
@@ -24,6 +25,8 @@ type Sessions interface {
 	Dir(id string) (string, error)
 	// LiveKey はライブのセッションなら、タイムシフトのキーを返す
 	LiveKey(id string) (string, bool, error)
+	// Datacast はライブのセッションのデータ放送のパケットの配り先。録画なら nil
+	Datacast(id string) (*datacast.Hub, error)
 	Delete(id string) error
 }
 
@@ -156,6 +159,21 @@ func NewHandler(s Sessions, qualities media.QualityList, tuners TunersFunc, ts T
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	// データ放送（BML）の表示に要るパケットだけの TS を流し続ける。ブラウザの web-bml が読む。
+	// 変換が終わるか差し替わると終わるので、見続けるならもう一度つなぐ
+	mux.HandleFunc("GET /api/play/sessions/{id}/datacast", func(w http.ResponseWriter, r *http.Request) {
+		hub, err := s.Datacast(r.PathValue("id"))
+		if err != nil {
+			writeNotFound(w, err)
+			return
+		}
+		if hub == nil {
+			writeError(w, http.StatusNotFound, "データ放送はライブでだけ見られます")
+			return
+		}
+		serveDatacast(w, r, hub)
+	})
+
 	mux.HandleFunc("GET /api/play/sessions/{id}/hls/{file}", func(w http.ResponseWriter, r *http.Request) {
 		file := r.PathValue("file")
 		if !hlsFile.MatchString(file) {
@@ -187,6 +205,34 @@ func NewHandler(s Sessions, qualities media.QualityList, tuners TunersFunc, ts T
 	})
 
 	return logRequests(mux, logger)
+}
+
+// serveDatacast は配り先から受け取ったパケットを、届くたびに書いて送り出す
+func serveDatacast(w http.ResponseWriter, r *http.Request, hub *datacast.Hub) {
+	ch, cancel := hub.Subscribe()
+	defer cancel()
+	// 圧縮されない種類にする（proxy の encode が溜め込まないように）
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	_ = rc.Flush()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case b, ok := <-ch:
+			if !ok {
+				return
+			}
+			if _, err := w.Write(b); err != nil {
+				return
+			}
+			if err := rc.Flush(); err != nil {
+				return
+			}
+		}
+	}
 }
 
 // serveTimeshift はライブを、見た区間を残したアーカイブから配る

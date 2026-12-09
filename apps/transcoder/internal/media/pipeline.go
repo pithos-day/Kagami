@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/datacast"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
@@ -60,6 +61,8 @@ type Pipeline struct {
 	signal *SignalMeter
 	// feed は録画中のファイルからライブの巻き戻し用のセグメントを作るとき
 	feed *Feed
+	// datacast はライブの入力から抜き出したデータ放送のパケットの配り先。録画では nil
+	datacast *datacast.Hub
 
 	mu    sync.Mutex
 	err   error
@@ -92,6 +95,9 @@ func (p *Pipeline) Signal() *Signal {
 	s := p.signal.Signal()
 	return &s
 }
+
+// Datacast はデータ放送のパケットの配り先。ライブ（と録画中のファイルからの feed）だけで、録画の再生では nil
+func (p *Pipeline) Datacast() *datacast.Hub { return p.datacast }
 
 // Stop は ffmpeg と Mirakurun の接続を止めて、出力を消す。何度呼んでもよい
 func (p *Pipeline) Stop() {
@@ -131,9 +137,15 @@ func (rt Runtime) start(src Source, q Quality, dir string, feed *Feed) *Pipeline
 	if src.Kind == Live {
 		p.signal = NewSignalMeter()
 	}
+	if src.Kind == Live || feed != nil {
+		p.datacast = datacast.NewHub()
+	}
 	go func() {
 		defer close(p.done)
 		defer cancel()
+		if p.datacast != nil {
+			defer p.datacast.Close()
+		}
 		for attempt := range Probes {
 			err := rt.run(ctx, p, src, q, attempt)
 			if errors.Is(err, errRetry) && ctx.Err() == nil {
@@ -237,6 +249,9 @@ func (rt Runtime) openInput(ctx context.Context, p *Pipeline, src Source) (body 
 	closeTee = func() {}
 	if p.feed != nil {
 		body, base, err = rt.openFeed(ctx, *p.feed)
+		if err == nil {
+			body = teeReadCloser{Reader: io.TeeReader(body, p.datacast.Writer()), Closer: body}
+		}
 		return body, base, closeTee, err
 	}
 	switch src.Kind {
@@ -245,12 +260,14 @@ func (rt Runtime) openInput(ctx context.Context, p *Pipeline, src Source) (body 
 		if err != nil {
 			return nil, time.Time{}, closeTee, err
 		}
-		body = b
+		// データ放送は tsreadex の前の、PID も SI もそのままの TS から抜き出す（tsreadex は EIT を捨て、PID を付け替える）
+		var tee io.Writer = p.datacast.Writer()
 		if rt.RawTS != nil {
 			w := rt.RawTS.Tee(src.ChannelID)
 			closeTee = func() { w.Close() }
-			body = teeReadCloser{Reader: io.TeeReader(b, w), Closer: b}
+			tee = io.MultiWriter(w, tee)
 		}
+		body = teeReadCloser{Reader: io.TeeReader(b, tee), Closer: b}
 	case Recorded:
 		b, start, err := rt.openRecorded(ctx, src.VideoFileID, src.Position, src.Follow)
 		if err != nil {
