@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmlibrary"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 )
@@ -20,16 +21,17 @@ type CMRecorded interface {
 	Peek(videoFileID, channelID int64) (cmsignal.State, cmsignal.Signals, string)
 }
 
-// CMLive はライブの手がかり（cmsignal.Live）
+// CMLive はライブの CM の区間（cmlibrary.LiveDetector）
 type CMLive interface {
-	Get(key string, channelID int64, from, to time.Time) cmsignal.LiveSignals
+	Get(key string, from, to time.Time, filter cmlibrary.LiveFilter) cmlibrary.LiveCM
 }
 
 // NewCMHandler は /cm/* を返す。
 //
 //	GET /cm/recorded/{videoFileId}?channelId             録画ファイルの手がかり（時刻はファイルの先頭からの秒数）
 //	GET /cm/recorded/{videoFileId}/ranges?duration&lateStart  録画ファイルの CM の区間（見分け方 E。duration がなければ state だけ）
-//	GET /cm/live/{channelId}?quality&audio&from&to       ライブで見た区間の手がかり（時刻は Unix ミリ秒）
+//	GET /cm/live/{channelId}/ranges?quality&audio&from&to&useUnjudged&minPrograms
+//	                                                     ライブで見た区間の CM の区間（集めた CM の指紋で見つける。時刻は Unix ミリ秒）
 func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /cm/recorded/{videoFileId}", func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +75,7 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"state": state, "ranges": ranges})
 	})
-	mux.HandleFunc("GET /cm/live/{channelId}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /cm/live/{channelId}/ranges", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		id, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
 		src := media.Source{Kind: media.Live, ChannelID: id, Audio: media.Audio(q.Get("audio"))}
@@ -87,9 +89,15 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 			writeError(w, http.StatusBadRequest, "時間の指定が正しくありません")
 			return
 		}
+		minPrograms, err := strconv.Atoi(q.Get("minPrograms"))
+		if err != nil || minPrograms < 1 {
+			writeError(w, http.StatusBadRequest, "minPrograms が正しくありません")
+			return
+		}
+		filter := cmlibrary.LiveFilter{UseUnjudged: q.Get("useUnjudged") == "true", MinPrograms: minPrograms}
 		key, _ := src.ShareKey(q.Get("quality"))
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, live.Get(key, id, time.UnixMilli(from), time.UnixMilli(to)))
+		writeJSON(w, http.StatusOK, live.Get(key, time.UnixMilli(from), time.UnixMilli(to), filter))
 	})
 	return mux
 }

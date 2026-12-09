@@ -22,7 +22,6 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/session"
@@ -175,8 +174,7 @@ func run(logger *slog.Logger) error {
 		storyboards = sb
 	}
 	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
-	// CM を見分ける手がかり。解析の ffmpeg は、ライブ（試験的な機能）は 1 つずつ。
-	// 録画は CM を集めるときだけ解析し、同時に動かす数は server の CM の設定で決める（ここでは上限だけ）
+	// CM を見分ける手がかり。録画は CM を集めるときだけ解析し、同時に動かす数は server の CM の設定で決める（ここでは上限だけ）
 	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
 	manual, err := manualWatermarks()
 	if err != nil {
@@ -186,19 +184,11 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// ライブの局ロゴの型を作るためのコマ（画面の上の隅、1 時間で 100MB ほど）は、巻き戻し用のセグメントと同じく作業場所に置く
-	// 局ロゴの型は番組ごとに作る（番組表は EPGStation から取る）
-	cmPrograms := func(ctx context.Context, channelID int64, from time.Time) ([][2]int64, error) {
-		return epgstation.Programs(ctx, cfg.EPGStationURL, channelID, from, 1)
-	}
-	cmLive := cmsignal.NewLive(ts, cmRun, cmPrograms, filepath.Join(cfg.WorkDir, "cmframes"), watermarks, cmsignal.NewGate(1), logger)
-	go cmLive.Run(ctx)
 	cmRecorded := cmsignal.NewRecorded(media.CMSource{Runtime: rt}, cmRun, watermarks, cmsignal.NewGate(cmlibrary.MaxParallel), logger)
 	// 解析した結果は録画ごとに残し、再起動しても解析し直さない
 	if err := cmRecorded.UseCache(cfg.CMSignalsDir); err != nil {
 		return err
 	}
-	mux.Handle("GET /cm/", api.NewCMHandler(cmRecorded, cmLive))
 	// 録画から集めた CM（試験的な機能）。server が録画を 1 本ずつ渡す
 	cmLibrary, err := cmlibrary.Open(cfg.CMLibraryDir, logger)
 	if err != nil {
@@ -208,6 +198,12 @@ func run(logger *slog.Logger) error {
 	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmFFmpeg)
 	// ライブを見た区間（巻き戻し用のセグメント）からも集める。セグメントはハードリンクで確保するので、同じ作業場所に置く
 	cmHarvester.UseLive(ts, cmRecorded, cmFFmpeg, cfg.WorkDir)
+	// ライブの CM は、見た区間の音を集めた CM の指紋と照らし合わせて見つける（試験的な機能）
+	cmLive := cmlibrary.NewLiveDetector(cmLibrary, ts, cmFFmpeg, logger)
+	go cmLive.Run(ctx)
+	// 前の版がライブの局ロゴの型を作るために残したコマ
+	_ = os.RemoveAll(filepath.Join(cfg.WorkDir, "cmframes"))
+	mux.Handle("GET /cm/", api.NewCMHandler(cmRecorded, cmLive))
 	// メソッドを付けずに登録すると "GET /cm/" と衝突して起動時に panic するので、使うメソッドごとに登録する
 	cmLibraryHandler := cmlibrary.Handler(cmLibrary, cmHarvester)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {

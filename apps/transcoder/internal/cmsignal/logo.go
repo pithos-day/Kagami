@@ -84,21 +84,6 @@ type LogoModel struct {
 	mask   []int
 }
 
-// NewLogoModel は frames からロゴの型を作る（LogoScores と同じ作り方）。ロゴが見つからなければ nil
-func NewLogoModel(frames []corners) *LogoModel {
-	m, _ := buildLogoModel(frames)
-	return m
-}
-
-// Scores はコマごとの、ロゴの輪郭と合う度合い（-1〜1）
-func (m *LogoModel) Scores(frames []corners) []float32 {
-	out := make([]float32, len(frames))
-	for i, f := range frames {
-		out[i] = correlate(f[m.side], m.tx, m.ty, m.mask)
-	}
-	return out
-}
-
 // buildLogoModel はロゴの型と、frames のコマごとの度合い
 func buildLogoModel(frames []corners) (*LogoModel, []float32) {
 	var best *LogoModel

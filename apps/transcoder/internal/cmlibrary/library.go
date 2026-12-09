@@ -116,11 +116,13 @@ type Library struct {
 	logger *slog.Logger
 	now    func() time.Time
 
-	mu        sync.Mutex
-	items     map[string]*item
-	byKey     map[uint32]string
-	nextKey   uint32
-	index     *cmprint.Index
+	mu      sync.Mutex
+	items   map[string]*item
+	byKey   map[uint32]string
+	nextKey uint32
+	index   *cmprint.Index
+	// gen は照らし合わせる CM が増えるたびに増やす（ライブで照らし合わせ直すため）
+	gen       uint64
 	harvested map[int64]Harvested
 	// liveHarvested は巻き戻し用のセグメントから集め終えた番組（番組 ID ごと）
 	liveHarvested map[int64]Harvested
@@ -208,6 +210,7 @@ func (l *Library) addLocked(e Entry, p []cmprint.Hash) {
 	l.byKey[it.key] = e.ID
 	if e.PrintVersion == cmprint.Version {
 		l.index.Add(it.key, p)
+		l.gen++
 	}
 }
 
@@ -234,7 +237,17 @@ func (l *Library) saveHarvestedLocked() error {
 	return writeJSON(filepath.Join(l.dir, harvestedFile), l.harvested)
 }
 
+// liveHarvestedKeep は巻き戻し用のセグメントから集め終えた番組を覚えておく間（セグメントは 3 時間で消える。
+// 番組 ID はいずれ使い回されるので、ずっとは覚えない）
+const liveHarvestedKeep = 24 * time.Hour
+
 func (l *Library) saveLiveHarvestedLocked() error {
+	cutoff := l.now().Add(-liveHarvestedKeep).UnixMilli()
+	for id, h := range l.liveHarvested {
+		if h.At < cutoff {
+			delete(l.liveHarvested, id)
+		}
+	}
 	return writeJSON(filepath.Join(l.dir, liveHarvestedFile), l.liveHarvested)
 }
 

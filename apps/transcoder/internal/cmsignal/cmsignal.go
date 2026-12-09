@@ -50,8 +50,6 @@ type Signals struct {
 	Samples [][]uint8 `json:"-"`
 	// Frames は局ロゴを見たコマの数（1 秒ごと）
 	Frames int `json:"-"`
-	// Corners は 1 秒ごとの画面の上の隅（Options.Corners。ライブでロゴの型を作るため）
-	Corners []corners `json:"-"`
 }
 
 // Options は解析の仕方
@@ -64,8 +62,6 @@ type Options struct {
 	Watermark *WatermarkTemplate
 	// Samples だけ右上の隅のコマを Signals.Samples に残す（Logo のときだけ）
 	Samples int
-	// Corners なら 1 秒ごとの画面の上の隅を Signals.Corners に残す（局ロゴの度合いは出さない。ライブは前後の時間のコマで型を作る）
-	Corners bool
 	// Threads が 0 より大きければ、ffmpeg のスレッドをこの数までにする（裏で CM を集めるときに CPU を使いすぎないように）。
 	// 0 なら ffmpeg に任せる（録画を開いて待っている人がいるとき）
 	Threads int
@@ -84,7 +80,7 @@ func Args(input []string, opts Options) []string {
 		args = append(args, "-skip_frame", "nokey")
 	}
 	args = append(args, input...)
-	if opts.Logo || opts.Corners {
+	if opts.Logo {
 		args = append(args, LogoFrameArgs()...)
 	}
 	return append(args,
@@ -143,7 +139,7 @@ func (a Analyzer) Run(ctx context.Context, input []string, opts Options) (Signal
 		return Signals{}, err
 	}
 	var stdout io.ReadCloser
-	if opts.Logo || opts.Corners {
+	if opts.Logo {
 		if stdout, err = cmd.StdoutPipe(); err != nil {
 			return Signals{}, err
 		}
@@ -174,9 +170,6 @@ func (a Analyzer) Run(ctx context.Context, input []string, opts Options) (Signal
 		}
 		s.Frames = len(frames)
 		s.Samples = SampleFrames(frames, opts.Samples)
-	}
-	if opts.Corners {
-		s.Corners = frames
 	}
 	return s, perr
 }
