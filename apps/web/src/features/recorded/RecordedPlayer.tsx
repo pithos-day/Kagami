@@ -18,6 +18,7 @@ import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useQualities } from '../player/backend.ts';
 import { PlayerControls, type ProgramSpan } from '../player/PlayerControls.tsx';
 import { type PlaybackHandle, SetPlaybackHandle } from '../player/playbackHandle.tsx';
+import { unrecordedSetting } from '../player/playerPrefs.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { SpeedSetting } from '../player/SettingsMenu.tsx';
 import { seekRecorded } from '../player/seek.ts';
@@ -67,6 +68,7 @@ const useComments = (
   const saved = useRecordedComments(recorded.id);
   const [enabled, setEnabled] = useCommentsSetting();
   const { heatmap: showHeatmap } = useCommentAppearance();
+  const unrecorded = unrecordedSetting.use();
   const controls = commentsControl(enabled, setEnabled, saved);
   /** position: 録画の先頭からの再生位置（秒）、duration: 録画ファイルの長さ（秒） */
   const layer = (
@@ -88,9 +90,13 @@ const useComments = (
   const heatmap = useMemo(() => {
     if (!showHeatmap || !savedComments || !durationSec) return undefined;
     const fileStart = startOf(durationSec);
-    const span = recordedBarSpan(durationSec, programSpan({ startAt, endAt }, fileStart), true);
+    const span = recordedBarSpan(
+      durationSec,
+      programSpan({ startAt, endAt }, fileStart),
+      unrecorded,
+    );
     return commentHeatmap(savedComments, fileStart + span.from * 1000, span.to - span.from);
-  }, [showHeatmap, savedComments, durationSec, startOf, startAt, endAt]);
+  }, [showHeatmap, unrecorded, savedComments, durationSec, startOf, startAt, endAt]);
   return { controls, layer, heatmap };
 };
 

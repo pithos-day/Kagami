@@ -549,6 +549,7 @@ export const ja = {
   'player.speed.custom': 'スライダーで細かく調整できます（0.25〜3 倍）',
   'player.clock': '放送時刻を表示',
   'player.beforeProgram': '番組の開始より前を表示',
+  'player.unrecorded': '録っていない部分を表示',
   'player.rewind': '10 秒戻る',
   'player.forward': '10 秒進む',
   'player.forward.atLive': 'ライブの最新の位置を再生しています',

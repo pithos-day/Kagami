@@ -8,6 +8,9 @@ export const beforeProgramSetting = createStoredFlag('kagami.player.beforeProgra
   sync: true,
 });
 
+/** 録画で、番組の途中から録った・途中で止まったときに、録っていない部分まで再生バーを伸ばすか。既定は出す */
+export const unrecordedSetting = createStoredFlag('kagami.player.unrecorded', true, { sync: true });
+
 /** スクリーンショットに重ねるもの。どれもプレイヤーで表示しているときだけ重ねる */
 export type ScreenshotOverlay = { captions: boolean; comments: boolean; clock: boolean };
 

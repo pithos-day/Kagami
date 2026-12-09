@@ -28,7 +28,12 @@ import { BroadcastClock } from './BroadcastClock.tsx';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
-import { beforeProgramSetting, clockSetting, screenshotOverlaySetting } from './playerPrefs.ts';
+import {
+  beforeProgramSetting,
+  clockSetting,
+  screenshotOverlaySetting,
+  unrecordedSetting,
+} from './playerPrefs.ts';
 import type { LivePreview } from './preview.ts';
 import { SeekBar } from './SeekBar.tsx';
 import {
@@ -171,6 +176,7 @@ export const PlayerControls = ({
   const pip = usePip();
   const clockOn = clockSetting.use();
   const beforeProgramOn = beforeProgramSetting.use();
+  const unrecordedOn = unrecordedSetting.use();
   // 再生速度は、読み込み直しで戻らないよう既定の速度にも入れる
   const rate = speed?.value ?? 1;
   useEffect(() => {
@@ -585,6 +591,11 @@ export const PlayerControls = ({
                   beforeProgram={
                     timeline.kind === 'live'
                       ? { value: beforeProgramOn, onChange: beforeProgramSetting.set }
+                      : undefined
+                  }
+                  unrecorded={
+                    timeline.kind !== 'live' && timeline.program
+                      ? { value: unrecordedOn, onChange: unrecordedSetting.set }
                       : undefined
                   }
                   onClose={() => setMenuOpen(false)}

@@ -9,6 +9,7 @@ import {
   History,
   type LucideIcon,
   SlidersHorizontal,
+  UnfoldHorizontal,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { t } from '../../i18n/index.ts';
@@ -47,6 +48,7 @@ export const SettingsMenu = ({
   speed,
   clock,
   beforeProgram,
+  unrecorded,
   onClose,
 }: {
   audio: AudioSetting | undefined;
@@ -55,6 +57,8 @@ export const SettingsMenu = ({
   clock: ToggleSetting | undefined;
   /** ライブで、番組の開始より前を再生バーとコメントリストに出すか */
   beforeProgram?: ToggleSetting;
+  /** 録画で、録っていない部分まで再生バーを伸ばすか */
+  unrecorded?: ToggleSetting;
   onClose: () => void;
 }) => {
   const [panel, setPanel] = useState<Panel>('root');
@@ -78,6 +82,14 @@ export const SettingsMenu = ({
               label={t('player.beforeProgram')}
               value={beforeProgram.value}
               onChange={beforeProgram.onChange}
+            />
+          )}
+          {unrecorded && (
+            <ToggleItem
+              icon={UnfoldHorizontal}
+              label={t('player.unrecorded')}
+              value={unrecorded.value}
+              onChange={unrecorded.onChange}
             />
           )}
           {audio && (

@@ -10,7 +10,7 @@ import type { Span } from '../../lib/cmDetect.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { ProgramSpan, Timeline } from './PlayerControls.tsx';
-import { beforeProgramSetting } from './playerPrefs.ts';
+import { beforeProgramSetting, unrecordedSetting } from './playerPrefs.ts';
 import { livePreviewUrl, type PreviewImage, recordedPreview } from './preview.ts';
 import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
 import { useStoryboard } from './storyboard.ts';
@@ -63,6 +63,7 @@ const useBar = (
   useTick(video);
   const fragments = useFragments(hls);
   const beforeProgram = beforeProgramSetting.use();
+  const unrecorded = unrecordedSetting.use();
   // 録画は全体のスプライト画像を使う（ライブの録画中のファイルは伸びていくので作らない）
   const storyboard = useStoryboard(timeline.kind === 'live' ? undefined : timeline.videoFileId);
 
@@ -118,48 +119,60 @@ const useBar = (
     const { duration, offset } = timeline;
     if (!duration) return undefined;
     // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、録画の全体を再生できる範囲にする
-    return fileBar(
+    return fileBar({
       duration,
-      offset + video.currentTime,
-      timeline.program,
+      current: offset + video.currentTime,
+      program: timeline.program,
+      unrecorded,
       cm,
       storyboard,
-      timeline.videoFileId,
-      (sec) => seekRecorded(video, timeline, sec),
-    );
+      videoFileId: timeline.videoFileId,
+      seekTo: (sec) => seekRecorded(video, timeline, sec),
+    });
   }
 
   // ファイルは Range で読めるのでどこへでも動ける。読み込み済みの範囲だけにすると、
   // シークした先より左が再生済みの色にならない
   const duration = video.duration;
   if (!Number.isFinite(duration) || duration <= 0) return undefined;
-  return fileBar(
+  return fileBar({
     duration,
-    video.currentTime,
-    timeline.program,
+    current: video.currentTime,
+    program: timeline.program,
+    unrecorded,
     cm,
     storyboard,
-    timeline.videoFileId,
-    (sec) => {
+    videoFileId: timeline.videoFileId,
+    seekTo: (sec) => {
       video.currentTime = sec;
     },
-  );
+  });
 };
 
 /**
  * 録画の再生バー。位置はファイルの先頭からの秒（current）。番組の途中から録った・途中で止まった録画は、
- * 番組の全体までバーを伸ばし、録っていない部分は再生できない色にする。そこを押すと録画の端へ動く
+ * unrecorded（設定）なら番組の全体までバーを伸ばし、録っていない部分は再生できない色にする。そこを押すと録画の端へ動く
  */
-const fileBar = (
-  duration: number,
-  current: number,
-  program: ProgramSpan | undefined,
-  cm: readonly Span[] | undefined,
-  storyboard: ReturnType<typeof useStoryboard>,
-  videoFileId: number | undefined,
-  seekTo: (sec: number) => void,
-): Bar => {
-  const span = recordedBarSpan(duration, program, true);
+const fileBar = ({
+  duration,
+  current,
+  program,
+  unrecorded,
+  cm,
+  storyboard,
+  videoFileId,
+  seekTo,
+}: {
+  duration: number;
+  current: number;
+  program: ProgramSpan | undefined;
+  unrecorded: boolean;
+  cm: readonly Span[] | undefined;
+  storyboard: ReturnType<typeof useStoryboard>;
+  videoFileId: number | undefined;
+  seekTo: (sec: number) => void;
+}): Bar => {
+  const span = recordedBarSpan(duration, program, unrecorded);
   const length = span.to - span.from;
   const ratio = (sec: number) => clamp01((sec - span.from) / length);
   const secAt = (r: number) => span.from + r * length;
