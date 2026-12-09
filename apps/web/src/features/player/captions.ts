@@ -4,6 +4,7 @@
  */
 import { t } from '../../i18n/index.ts';
 import { attachNativeCaptions } from './nativeCaptions.ts';
+import { VIDEO_OVERLAY_ATTR } from './videoOverlay.ts';
 
 export type Captions = {
   setVisible: (visible: boolean) => void;
@@ -22,13 +23,18 @@ const attachLayers = async (
 ): Promise<Captions> => {
   // aribb24.js は大きいので、字幕を出すときだけ読み込む
   const aribb24 = await import('aribb24.js');
+  // canvas は video に重ねる層にまとめて置く（データ放送で映像を縮めるとき、一緒に動かせるように）
+  const overlay = document.createElement('div');
+  overlay.setAttribute(VIDEO_OVERLAY_ATTR, '');
+  overlay.style.cssText = 'position: absolute; inset: 0; pointer-events: none;';
+  video.parentElement?.append(overlay);
   const layers = (['Caption', 'Superimpose'] as const).map((type) => {
     const controller = new aribb24.Controller();
     const feeder = makeFeeder(aribb24, type);
     const renderer = new aribb24.CanvasMainThreadRenderer();
     controller.attachFeeder(feeder);
     controller.attachRenderer(renderer);
-    controller.attachMedia(video);
+    controller.attachMedia(video, overlay);
     // HLS の feeder は video の textTracks から自分で拾う（元の順番どおり、controller の後に付ける）
     if (feeder instanceof aribb24.HLSFeeder) feeder.attachMedia(video);
     return { controller, feeder, renderer };
@@ -57,6 +63,7 @@ const attachLayers = async (
         controller.detachRenderer(renderer);
         renderer.destroy();
       }
+      overlay.remove();
     },
   };
 };

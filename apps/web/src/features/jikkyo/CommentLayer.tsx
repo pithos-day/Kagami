@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { usePlayerView } from '../player/pip.tsx';
+import { VIDEO_OVERLAY_ATTR } from '../player/videoOverlay.ts';
 import type { CommentPosition, CommentSize } from './command.ts';
 import { getCommentAppearance, useCommentAppearance } from './commentStyle.ts';
 import type { JikkyoComment } from './socket.ts';
@@ -221,6 +222,8 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
     <div
       ref={rootRef}
       aria-hidden
+      // データ放送で映像を縮めたとき、映像と一緒に動かす
+      {...{ [VIDEO_OVERLAY_ATTR]: '' }}
       className="pointer-events-none absolute inset-0 overflow-hidden"
       style={{ opacity }}
     />

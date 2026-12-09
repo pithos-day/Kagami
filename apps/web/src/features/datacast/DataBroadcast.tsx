@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { type AribKeyCode, BMLBrowser, keyCodeToAribKey } from 'web-bml';
+import { VIDEO_OVERLAY_ATTR } from '../player/videoOverlay.ts';
 import { createAutoDataButton } from './autoDataButton.ts';
 import { type DatacastStatus, hasDataBroadcast } from './availability.ts';
 import { registerBmlFonts } from './bmlFonts.ts';
@@ -27,6 +28,7 @@ const DATA_BUTTON = keyCodeToAribKey('d') as AribKeyCode;
  *
  * web-bml は映像を文書の中に置こうとするが、video は React が持っているので動画像プレーンモードにして、
  * 文書が映像を置く場所（videochanged）に合わせて video を transform で縮めて動かす。
+ * 映像に重ねる層（字幕・実況コメント）も同じように動かし、映像の枠の中に収める。
  * 操作（リモコン）はまだないので、文書の上のクリックは操作部に通す
  */
 export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
@@ -67,6 +69,19 @@ export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
     let plane: PlaneRect | undefined;
     let invisible = true;
 
+    // video と、video に重ねる層（字幕・実況コメント）。層は付け外しされるので、そのつど探す
+    const planeTargets = () => [
+      video,
+      ...(video.parentElement?.querySelectorAll<HTMLElement>(`:scope > [${VIDEO_OVERLAY_ATTR}]`) ??
+        []),
+    ];
+    const resetTargets = () => {
+      for (const target of planeTargets()) {
+        target.style.transform = '';
+        target.style.transformOrigin = '';
+      }
+    };
+
     // 層と video を、いまの video の大きさ・文書の大きさ・映像の置き場所に合わせる
     const layout = () => {
       if (disposed) return;
@@ -80,11 +95,19 @@ export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
       host.style.transform = `scale(${picture.width / resolution.width}, ${picture.height / resolution.height})`;
       host.style.visibility = invisible ? 'hidden' : '';
       const transform = invisible ? undefined : planeTransform(picture, resolution, plane);
-      video.style.transformOrigin = transform ? `${picture.left}px ${picture.top}px` : '';
-      video.style.transform = transform ?? '';
+      // 起点は映像の左上。重ねる層は video と位置がずれていても、同じ点を起点にする
+      for (const target of planeTargets()) {
+        target.style.transformOrigin = transform
+          ? `${video.offsetLeft + picture.left - target.offsetLeft}px ${video.offsetTop + picture.top - target.offsetTop}px`
+          : '';
+        target.style.transform = transform ?? '';
+      }
     };
     const resize = new ResizeObserver(layout);
     resize.observe(video);
+    // 字幕や実況コメントを出したら、その層も動かす
+    const overlays = new MutationObserver(layout);
+    if (video.parentElement) overlays.observe(video.parentElement, { childList: true });
     layout();
 
     const press = () => {
@@ -138,6 +161,7 @@ export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
       auto.dispose();
       worker.terminate();
       resize.disconnect();
+      overlays.disconnect();
       // 文書を閉じて、文書のタイマー（setInterval）を止めてから片付ける。destroy はタイマーを止めない
       void bml.content.exitDocument().finally(() => {
         bml.destroy();
@@ -145,8 +169,7 @@ export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
       });
       gainRef.current = undefined;
       host.remove();
-      video.style.transform = '';
-      video.style.transformOrigin = '';
+      resetTargets();
     };
   }, [url, video]);
 
