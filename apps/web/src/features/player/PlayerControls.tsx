@@ -69,6 +69,7 @@ import {
   isPlayingRecording,
   type LiveProgram,
   type LiveRecording,
+  type Range,
   resolveLiveSeekBy,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
@@ -115,7 +116,13 @@ export type Timeline =
       /** 録画ファイル。カーソルを合わせた位置の画像に使う */
       videoFileId?: number;
     }
-  | { kind: 'file'; program?: ProgramSpan; videoFileId?: number };
+  | {
+      kind: 'file';
+      program?: ProgramSpan;
+      videoFileId?: number;
+      /** 受信の途切れを黒で埋めた区間（ファイルの先頭からの秒）。再生バーでは再生できない色にする */
+      gaps?: readonly Range[];
+    };
 
 /** 録画の中の番組。start はファイルの先頭から番組の開始までの秒（途中から録画したときはマイナス）、duration は番組の長さ（秒） */
 export type ProgramSpan = { start: number; duration: number };

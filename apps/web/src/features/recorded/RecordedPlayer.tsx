@@ -23,7 +23,7 @@ import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { SpeedSetting } from '../player/SettingsMenu.tsx';
 import { seekRecorded } from '../player/seek.ts';
 import type { AudioTrack } from '../player/session.ts';
-import { recordedBarSpan } from '../player/timeline.ts';
+import { type Range, recordedBarSpan } from '../player/timeline.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import type { MediaInfo } from '../player/useMediaSession.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
@@ -211,6 +211,7 @@ export const RecordedPlayer = ({
         subAudioUrl={
           archived && archive.subAudio ? `/api/kagami/recorded/${recorded.id}/sub-audio` : undefined
         }
+        gaps={archived ? archive.gaps?.map(([from, to]) => ({ from, to })) : undefined}
       />
     ) : (
       <TsPlayer
@@ -270,6 +271,7 @@ const EncodedPlayer = ({
   playback,
   fileStart,
   cm,
+  gaps,
 }: {
   clip: ClipControl;
   cm?: readonly Span[];
@@ -283,6 +285,8 @@ const EncodedPlayer = ({
   subAudioUrl?: string;
   playback?: RefObject<PlaybackHandle | undefined>;
   fileStart: number;
+  /** 受信の途切れを黒で埋めた区間（秒） */
+  gaps?: readonly Range[];
 }) => {
   const positionRef = useRef(start);
   return (
@@ -292,6 +296,7 @@ const EncodedPlayer = ({
       captionsUrl={captionsUrl}
       subAudioUrl={subAudioUrl}
       program={program}
+      gaps={gaps}
       start={start}
       {...extras}
       onTimeUpdate={(position) => {

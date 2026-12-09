@@ -99,9 +99,13 @@ func TestJoinEarlier(t *testing.T) {
 	}
 	main := makePiece(dir, 20, 8)
 
-	n, duration, err := m.joinEarlier(t.Context(), dir, before, main, true)
+	n, duration, gaps, err := m.joinEarlier(t.Context(), dir, before, main, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// 黒い画面は 4〜8 秒と 12〜18 秒（つなげた mp4 の先頭からの秒）
+	if len(gaps) != 2 || math.Abs(gaps[0][0]-4) > 0.2 || math.Abs(gaps[0][1]-8) > 0.2 || math.Abs(gaps[1][0]-12) > 0.2 || math.Abs(gaps[1][1]-18) > 0.2 {
+		t.Errorf("黒い画面の区間 = %v", gaps)
 	}
 	// 最初の受信の始まり（2 秒）から録画の終わり（28 秒）まで
 	if math.Abs(duration-26) > 0.5 {

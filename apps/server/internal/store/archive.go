@@ -38,6 +38,8 @@ type Archive struct {
 	// 番組の途中から始まった録画に視聴した分を足すと、mp4 の先頭は TS より前になる
 	TSStartAt      int64 `json:"tsStartAt,omitempty"`
 	EncodedStartAt int64 `json:"encodedStartAt,omitempty"`
+	// Gaps は mp4 の中で、受信の途切れを黒い画面と無音で埋めた区間（mp4 の先頭からの秒）
+	Gaps [][2]float64 `json:"gaps,omitempty"`
 }
 
 // ArchiveSourceRawTS は、終わった番組を視聴したときに受信した TS から保存した記録

@@ -131,9 +131,13 @@ func TestAssembleFillsGapsWithBlack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := m.assemble(t.Context(), dir, pieces, params, true)
+	n, gaps, err := m.assemble(t.Context(), dir, pieces, params, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// 黒い画面は 1 本目の終わり（6 秒）から 2 本目の始まり（12 秒）まで
+	if len(gaps) != 1 || math.Abs(gaps[0][0]-6) > 0.2 || math.Abs(gaps[0][1]-12) > 0.2 {
+		t.Errorf("黒い画面の区間 = %v", gaps)
 	}
 	probe, err := m.probe(t.Context(), filepath.Join(dir, videoFile))
 	if err != nil {

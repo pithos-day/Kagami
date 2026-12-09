@@ -12,8 +12,10 @@ import {
   programBoundaries,
   rangesFrom,
   recordedBarSpan,
+  recordedRanges,
   resolveLiveSeek,
   resolveLiveSeekBy,
+  skipGap,
   timedFragments,
   wallTimeAt,
 } from './timeline.ts';
@@ -325,5 +327,38 @@ describe('recordedBarSpan', () => {
   it('出さない設定や、番組が分からなければファイルの全体', () => {
     expect(recordedBarSpan(1620, program(-180), false)).toEqual({ from: 0, to: 1620 });
     expect(recordedBarSpan(1620, undefined, true)).toEqual({ from: 0, to: 1620 });
+  });
+});
+
+describe('recordedRanges', () => {
+  it('黒で埋めた区間を除いた、再生できる区間', () => {
+    expect(
+      recordedRanges(362, [
+        { from: 16, to: 143 },
+        { from: 4, to: 8 },
+      ]),
+    ).toEqual([
+      { from: 0, to: 4 },
+      { from: 8, to: 16 },
+      { from: 143, to: 362 },
+    ]);
+  });
+
+  it('黒がなければファイルの全体', () => {
+    expect(recordedRanges(100, undefined)).toEqual([{ from: 0, to: 100 }]);
+    expect(recordedRanges(100, [])).toEqual([{ from: 0, to: 100 }]);
+  });
+});
+
+describe('skipGap', () => {
+  const gaps = [{ from: 16, to: 143 }];
+  it('黒の中なら次の録れている部分の先頭へ', () => {
+    expect(skipGap(50, gaps)).toBe(143);
+    expect(skipGap(16, gaps)).toBe(143);
+  });
+  it('録れている部分ならそのまま', () => {
+    expect(skipGap(10, gaps)).toBe(10);
+    expect(skipGap(143, gaps)).toBe(143);
+    expect(skipGap(50, undefined)).toBe(50);
   });
 });

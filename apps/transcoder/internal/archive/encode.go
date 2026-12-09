@@ -37,6 +37,8 @@ type result struct {
 	duration float64
 	// mp4 の先頭の放送時刻（ミリ秒）。分からなければ 0
 	videoStartAt int64
+	// 途切れを埋めた黒い画面の区間（mp4 の先頭からの秒）
+	gaps [][2]float64
 }
 
 // encode は TS を読みながら、mp4（映像と主音声）、副音声、字幕のデータを同時に作り、確かめてから EPGStation に登録する
@@ -169,14 +171,15 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		return result{}, err
 	}
 	captions, duration := len(mainCaptions), probe.duration
+	var gaps [][2]float64
 	videoStart := mainStart
 	joined := false
 	if len(earlierPieces) > 0 {
 		main := encodedPiece{start: mainStart, dir: dir, duration: probe.duration, captions: mainCaptions}
-		n, d, err := m.joinEarlier(ctx, dir, earlierPieces, main, subAudio)
+		n, d, g, err := m.joinEarlier(ctx, dir, earlierPieces, main, subAudio)
 		switch {
 		case err == nil:
-			captions, duration, videoStart, joined = n, d, earlierPieces[0].start, true
+			captions, duration, gaps, videoStart, joined = n, d, g, earlierPieces[0].start, true
 		case ctx.Err() != nil:
 			return result{}, ctx.Err()
 		default:
@@ -196,7 +199,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 			return result{}, uploadError{err}
 		}
 	}
-	return result{captions: captions, subAudio: subAudio, duration: duration, videoStartAt: startMillis(videoStart)}, nil
+	return result{captions: captions, subAudio: subAudio, duration: duration, videoStartAt: startMillis(videoStart), gaps: gaps}, nil
 }
 
 // keepSubAudio は副音声を残すなら長さを確かめ、残さないなら消す

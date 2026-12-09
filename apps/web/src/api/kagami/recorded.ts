@@ -36,6 +36,8 @@ export type RecordedArchive = {
   /** TS と mp4 の先頭の放送時刻（ミリ秒）。分からなければ入らない（番組の時刻と長さから見積もる） */
   tsStartAt?: number;
   encodedStartAt?: number;
+  /** mp4 の中で、受信の途切れを黒で埋めた区間（mp4 の先頭からの秒） */
+  gaps?: [number, number][];
 };
 
 const metaKey = ['recordedMeta'] as const;

@@ -162,7 +162,7 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 	if err != nil {
 		return result{}, err
 	}
-	captions, err := m.assemble(ctx, dir, encoded, params, subAudio)
+	captions, gaps, err := m.assemble(ctx, dir, encoded, params, subAudio)
 	if err != nil {
 		return result{}, err
 	}
@@ -191,7 +191,7 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 			return result{}, uploadError{err}
 		}
 	}
-	return result{captions: captions, subAudio: subAudio, duration: probe.duration, videoStartAt: first.UnixMilli()}, nil
+	return result{captions: captions, subAudio: subAudio, duration: probe.duration, videoStartAt: first.UnixMilli(), gaps: gaps}, nil
 }
 
 // encodePieces は受信ごとの TS を dir/piece0・piece1… に録画と同じ手順でエンコードする。
@@ -247,12 +247,13 @@ func fillerBefore(start, from time.Time, produced float64) float64 {
 }
 
 // assemble は受信ごとの mp4 と副音声の間を黒い画面と無音で埋めてつなげ、dir に video.mp4・sub.m4a・captions.json を書く。
-// mp4 は最初の受信から始まる（前後は埋めない）。字幕の数を返す
-func (m *Manager) assemble(ctx context.Context, dir string, pieces []encodedPiece, params videoParams, subAudio bool) (int, error) {
+// mp4 は最初の受信から始まる（前後は埋めない）。字幕の数と、黒い画面の区間（mp4 の先頭からの秒）を返す
+func (m *Manager) assemble(ctx context.Context, dir string, pieces []encodedPiece, params videoParams, subAudio bool) (int, [][2]float64, error) {
 	from := pieces[0].start
 	var videos, subs []string
 	var captions []Caption
 	produced := 0.0
+	var gaps [][2]float64
 	fillers := 0
 	fill := func(seconds float64) error {
 		name := filepath.Join(dir, "filler"+strconv.Itoa(fillers))
@@ -271,13 +272,14 @@ func (m *Manager) assemble(ctx context.Context, dir string, pieces []encodedPiec
 			}
 			subs = append(subs, name+".m4a")
 		}
+		gaps = append(gaps, [2]float64{math.Round(produced*1000) / 1000, math.Round((produced+probe.duration)*1000) / 1000})
 		produced += probe.duration
 		return nil
 	}
 	for _, p := range pieces {
 		if d := fillerBefore(p.start, from, produced); d > 0 {
 			if err := fill(d); err != nil {
-				return 0, err
+				return 0, nil, err
 			}
 		}
 		for _, c := range p.captions {
@@ -288,17 +290,17 @@ func (m *Manager) assemble(ctx context.Context, dir string, pieces []encodedPiec
 		produced += p.duration
 	}
 	if err := m.concat(ctx, dir, "video", videos, filepath.Join(dir, videoFile)); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if subAudio {
 		if err := m.concat(ctx, dir, "sub", subs, filepath.Join(dir, SubAudioFile)); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	if err := saveCaptions(dir, captions); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return len(captions), nil
+	return len(captions), gaps, nil
 }
 
 // concat は files を順につなげて out に書く（エンコードし直さない）

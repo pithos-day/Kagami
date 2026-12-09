@@ -98,31 +98,31 @@ func (p videoParams) joinable(o videoParams) bool {
 }
 
 // joinEarlier は前の受信（before）と録画の mp4（main）の間を黒い画面と無音で埋めてつなげ、
-// dir の video.mp4・sub.m4a・captions.json を置き換える。字幕の数と、つなげた mp4 の長さを返す
-func (m *Manager) joinEarlier(ctx context.Context, dir string, before []encodedPiece, main encodedPiece, subAudio bool) (int, float64, error) {
+// dir の video.mp4・sub.m4a・captions.json を置き換える。字幕の数と、つなげた mp4 の長さ、黒い画面の区間を返す
+func (m *Manager) joinEarlier(ctx context.Context, dir string, before []encodedPiece, main encodedPiece, subAudio bool) (int, float64, [][2]float64, error) {
 	out := filepath.Join(dir, earlierDir, "joined")
 	if err := os.MkdirAll(out, 0o755); err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	params, err := m.probeVideoParams(ctx, filepath.Join(main.dir, videoFile))
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
-	n, err := m.assemble(ctx, out, append(before[:len(before):len(before)], main), params, subAudio)
+	n, gaps, err := m.assemble(ctx, out, append(before[:len(before):len(before)], main), params, subAudio)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	probe, err := m.probe(ctx, filepath.Join(out, videoFile))
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	want := main.start.Sub(before[0].start).Seconds() + main.duration
 	if !probe.video || !probe.audio || !closeDuration(probe.duration, want) {
-		return 0, 0, fmt.Errorf("つなげた mp4 の長さ（%.0f 秒）が見込み（%.0f 秒）と合いません", probe.duration, want)
+		return 0, 0, nil, fmt.Errorf("つなげた mp4 の長さ（%.0f 秒）が見込み（%.0f 秒）と合いません", probe.duration, want)
 	}
 	if subAudio {
 		if err := m.keepSubAudio(ctx, out, true, probe.duration); err != nil {
-			return 0, 0, err
+			return 0, 0, nil, err
 		}
 	}
 	names := []string{videoFile, CaptionsFile}
@@ -131,8 +131,8 @@ func (m *Manager) joinEarlier(ctx context.Context, dir string, before []encodedP
 	}
 	for _, name := range names {
 		if err := os.Rename(filepath.Join(out, name), filepath.Join(dir, name)); err != nil {
-			return 0, 0, err
+			return 0, 0, nil, err
 		}
 	}
-	return n, probe.duration, nil
+	return n, probe.duration, gaps, nil
 }

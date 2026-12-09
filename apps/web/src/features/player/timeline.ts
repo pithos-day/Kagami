@@ -303,3 +303,20 @@ export const recordedBarSpan = (
         to: Math.max(duration, program.start + program.duration),
       }
     : { from: 0, to: duration };
+
+/** 録画ファイルの中で再生できる区間（秒）。gaps（受信の途切れを黒で埋めた区間）を除く */
+export const recordedRanges = (duration: number, gaps: readonly Range[] | undefined): Range[] => {
+  const ranges: Range[] = [];
+  let cursor = 0;
+  for (const gap of [...(gaps ?? [])].sort((a, b) => a.from - b.from)) {
+    const from = Math.max(cursor, Math.min(gap.from, duration));
+    if (from > cursor) ranges.push({ from: cursor, to: from });
+    cursor = Math.max(cursor, Math.min(gap.to, duration));
+  }
+  if (cursor < duration) ranges.push({ from: cursor, to: duration });
+  return ranges;
+};
+
+/** 黒で埋めた区間の中の位置なら、その区間の終わり（次の録れている部分の先頭）にする */
+export const skipGap = (sec: number, gaps: readonly Range[] | undefined) =>
+  gaps?.find((g) => sec >= g.from && sec < g.to)?.to ?? sec;

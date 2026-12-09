@@ -53,6 +53,8 @@ type archiveJob struct {
 	// TS と mp4 の先頭の放送時刻（ミリ秒）。分からなければ 0
 	TSStartAt    int64 `json:"tsStartAt"`
 	VideoStartAt int64 `json:"videoStartAt"`
+	// 途切れを黒い画面で埋めた区間（mp4 の先頭からの秒）
+	Gaps [][2]float64 `json:"gaps"`
 }
 
 type archiveVideoFile struct {
@@ -285,6 +287,7 @@ func (srv *Server) collectArchive(ctx context.Context, job archiveJob, a *store.
 	}
 	// 前に何も足していなければ、mp4 の先頭は TS の先頭と同じ
 	a.EncodedStartAt = cmp.Or(job.VideoStartAt, a.TSStartAt)
+	a.Gaps = job.Gaps
 	// TS から保存した録画は EPGStation がサムネイルを作らないので、作らせる
 	if a.Source == store.ArchiveSourceRawTS {
 		if err := srv.epgDo(ctx, http.MethodPost, "/api/thumbnails/videos/"+strconv.FormatInt(encoded.ID, 10)); err != nil {

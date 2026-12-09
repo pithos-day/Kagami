@@ -4,6 +4,7 @@ import type { Media } from './HlsVideo.tsx';
 import { PlayerControls, type ProgramSpan } from './PlayerControls.tsx';
 import { PlayerFrame } from './pip.tsx';
 import type { AudioTrack } from './session.ts';
+import type { Range } from './timeline.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 import { useCaptionsSetting } from './useCaptionsSetting.ts';
 
@@ -30,6 +31,8 @@ type Props = {
   program?: ProgramSpan;
   /** EPGStation の録画ファイル。再生バーにカーソルを合わせた位置の画像に使う */
   videoFileId?: number;
+  /** 受信の途切れを黒で埋めた区間（秒） */
+  gaps?: readonly Range[];
   clip?: ComponentProps<typeof PlayerControls>['clip'];
 };
 
@@ -53,6 +56,7 @@ export const VideoFilePlayer = ({
   subAudioUrl,
   program,
   videoFileId,
+  gaps,
   clip,
 }: Props) => {
   const playerRef = useRef<HTMLDivElement>(null);
@@ -98,7 +102,7 @@ export const VideoFilePlayer = ({
       {media && (
         <PlayerControls
           media={media}
-          timeline={{ kind: 'file', program, videoFileId }}
+          timeline={{ kind: 'file', program, videoFileId, gaps }}
           fullscreenTarget={playerRef}
           captions={captionsUrl ? { value: captions, onChange: setCaptions } : undefined}
           comments={comments}

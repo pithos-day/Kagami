@@ -78,6 +78,8 @@ type Status struct {
 	TSStartAt int64 `json:"tsStartAt,omitempty"`
 	// VideoStartAt は mp4 の先頭の放送時刻（ミリ秒）。分からなければ 0
 	VideoStartAt int64 `json:"videoStartAt,omitempty"`
+	// Gaps は途切れを黒い画面と無音で埋めた区間（mp4 の先頭からの秒）
+	Gaps [][2]float64 `json:"gaps,omitempty"`
 	// Follow は録画中のファイルを追いかけているジョブ
 	Follow bool `json:"follow"`
 }
@@ -208,6 +210,7 @@ func (m *Manager) Start(req Request) error {
 		j.status.SubAudio = result.subAudio
 		j.status.Duration = result.duration
 		j.status.VideoStartAt = result.videoStartAt
+		j.status.Gaps = result.gaps
 		m.logger.Info("録画をエンコードしました", "recordedId", req.RecordedID, "duration", result.duration,
 			"captions", result.captions, "subAudio", result.subAudio)
 	}()

@@ -25,6 +25,8 @@ import {
   programBoundaries,
   type Range,
   recordedBarSpan,
+  recordedRanges,
+  skipGap,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
 import { useTick } from './useTick.ts';
@@ -143,6 +145,7 @@ const useBar = (
     cm,
     storyboard,
     videoFileId: timeline.videoFileId,
+    gaps: timeline.gaps,
     seekTo: (sec) => {
       video.currentTime = sec;
     },
@@ -164,6 +167,7 @@ const fileBar = ({
   cm,
   storyboard,
   videoFileId,
+  gaps,
   seekTo,
 }: {
   duration: number;
@@ -173,6 +177,8 @@ const fileBar = ({
   cm: readonly Span[] | undefined;
   storyboard: ReturnType<typeof useStoryboard>;
   videoFileId: number | undefined;
+  /** 受信の途切れを黒で埋めた区間（秒）。再生できない色にし、押したら次の録れている部分へ動く */
+  gaps?: readonly Range[];
   seekTo: (sec: number) => void;
 }): Bar => {
   const span = recordedBarSpan(duration, program, unrecorded);
@@ -181,18 +187,23 @@ const fileBar = ({
   const secAt = (r: number) => span.from + r * length;
   return {
     position: ratio(current),
-    ranges: [{ from: ratio(0), to: ratio(duration) }],
+    ranges: recordedRanges(duration, gaps).map((r) => ({ from: ratio(r.from), to: ratio(r.to) })),
     maxSeekable: 1,
     cm: cmRatios(cm, ratio),
-    // 録っていない部分を押したら録画の端へ。右の端（途中で止まった・録画中）は、終わってしまわないよう少し手前にする
+    // 録っていない部分を押したら録画の端へ（黒で埋めた区間なら次の録れている部分へ）。右の端（途中で止まった・録画中）は、終わってしまわないよう少し手前にする
     seek: (r) => {
       const sec = secAt(r);
-      seekTo(sec > duration ? Math.max(0, duration - UNRECORDED_END_MARGIN_SEC) : Math.max(0, sec));
+      seekTo(
+        sec > duration
+          ? Math.max(0, duration - UNRECORDED_END_MARGIN_SEC)
+          : Math.max(0, skipGap(sec, gaps)),
+      );
     },
     label: (r) => formatProgramTime(secAt(r) - (program?.start ?? 0)),
     preview: (r) => {
       const sec = secAt(r);
-      if (videoFileId === undefined || sec < 0 || sec > duration) return undefined;
+      if (videoFileId === undefined || sec < 0 || sec > duration || skipGap(sec, gaps) !== sec)
+        return undefined;
       return recordedPreview(videoFileId, sec, duration, storyboard);
     },
   };

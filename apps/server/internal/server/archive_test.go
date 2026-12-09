@@ -386,12 +386,12 @@ func TestArchiveKeepsRecordingStart(t *testing.T) {
 	// 前に視聴した分を足した mp4 は、TS より前から始まる
 	f.recorded[5].IsRecording = false
 	f.recorded[5].VideoFiles = append(f.recorded[5].VideoFiles, archiveVideoFile{ID: 52, Type: "encoded", Name: archiveViewName})
-	f.follow[5] = &archiveJob{RecordedID: 5, State: "done", Follow: true, TSStartAt: 90_000, VideoStartAt: 60_000}
+	f.follow[5] = &archiveJob{RecordedID: 5, State: "done", Follow: true, TSStartAt: 90_000, VideoStartAt: 60_000, Gaps: [][2]float64{{4, 25}}}
 	if err := srv.stepArchive(ctx); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := s.Archive(5)
-	if a.State != store.ArchiveDone || a.TSStartAt != 90_000 || a.EncodedStartAt != 60_000 {
+	if a.State != store.ArchiveDone || a.TSStartAt != 90_000 || a.EncodedStartAt != 60_000 || len(a.Gaps) != 1 || a.Gaps[0] != [2]float64{4, 25} {
 		t.Fatalf("終わった記録: %+v", a)
 	}
 
