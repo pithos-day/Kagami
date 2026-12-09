@@ -59,7 +59,7 @@ export const createCueSlot = <Cue>(
 };
 
 /** aribb24.js が描くのと同じ字幕を文字にする。行ごとに前後の空白を落とし、空の行は詰める */
-export const captionText = (renderer: TextRenderer, content: Content) => {
+const captionText = (renderer: TextRenderer, content: Content) => {
   renderer.clear();
   // 中の画像（Bitmap）は描いたあとに閉じられるので、canvas の層が使う元のデータは渡さない
   renderer.render(
