@@ -69,6 +69,8 @@ type Options struct {
 	// Threads が 0 より大きければ、ffmpeg のスレッドをこの数までにする（裏で CM を集めるときに CPU を使いすぎないように）。
 	// 0 なら ffmpeg に任せる（録画を開いて待っている人がいるとき）
 	Threads int
+	// Stdin があれば ffmpeg の標準入力に流し込む（input は pipe:0 を読む。巻き戻し用のセグメントをつなげた TS）
+	Stdin io.Reader
 }
 
 // Args は input（-i まで）から手がかりを取り出す ffmpeg の引数。無音とシーンチェンジは標準エラーに書き（Parse で読む）、
@@ -135,6 +137,7 @@ type Analyzer struct {
 // Run は input（-i まで）の手がかりを取り出す
 func (a Analyzer) Run(ctx context.Context, input []string, opts Options) (Signals, error) {
 	cmd := exec.CommandContext(ctx, a.FFmpeg, Args(input, opts)...)
+	cmd.Stdin = opts.Stdin
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return Signals{}, err

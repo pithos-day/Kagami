@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -332,6 +333,18 @@ func (st *Store) Playlist(key string, skip bool) ([]byte, bool) {
 		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", s.duration, segmentName(s.seq))
 	}
 	return b.Bytes(), true
+}
+
+// Keys はアーカイブの key（チャンネル・画質・音声）
+func (st *Store) Keys() []string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	out := make([]string, 0, len(st.archives))
+	for k := range st.archives {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // LastEnd は key のアーカイブの最後のセグメントの終わりの放送時刻。なければ false

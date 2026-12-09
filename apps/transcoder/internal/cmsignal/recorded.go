@@ -3,6 +3,7 @@ package cmsignal
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"slices"
 	"sync"
@@ -164,6 +165,20 @@ func (r *Recorded) Wait(ctx context.Context, videoFileID, channelID int64, title
 		case <-time.After(recordedPoll):
 		}
 	}
+}
+
+// AnalyzeStream は TS（巻き戻し用のセグメントをつなげたもの）を流し込んで、録画と同じく手がかりを取り出す（覚えておかない）。
+// 時刻は ts の先頭からの秒数。channelID の局のウォーターマークの型があれば使う（ここでは型を覚えない）
+func (r *Recorded) AnalyzeStream(ctx context.Context, ts io.Reader, channelID int64, threads int) (Signals, error) {
+	opts := Options{KeyframesOnly: true, Logo: true, Watermark: r.watermarks.Template(channelID), Threads: threads, Stdin: ts}
+	var signals Signals
+	err := r.gate.Do(ctx, func() error {
+		var err error
+		signals, err = r.run(ctx, []string{"-f", "mpegts", "-i", "pipe:0"}, opts)
+		return err
+	})
+	signals.Samples = nil
+	return signals, err
 }
 
 func (r *Recorded) analyze(videoFileID, channelID int64, title string, threads int) {

@@ -11,6 +11,7 @@
 //	<id>/clip.mp4    映像（前後に Padding 秒の余白）
 //	<id>/thumb.jpg   縮小画像
 //	harvested.json   集め終えた録画（同じ録画から 2 度集めない）
+//	harvested-live.json  巻き戻し用のセグメントから集め終えた番組（番組 ID ごと）
 package cmlibrary
 
 import (
@@ -44,15 +45,18 @@ const (
 
 func (v Verdict) valid() bool { return v == Unjudged || v == IsCM || v == NotCM }
 
-// Origin は CM を最初に切り出した録画
+// Origin は CM を最初に切り出した録画か、ライブの番組
 type Origin struct {
 	RecordedID  int64  `json:"recordedId"`
 	VideoFileID int64  `json:"videoFileId"`
 	ChannelID   int64  `json:"channelId"`
 	ProgramName string `json:"programName"`
-	// Start・End は録画ファイルの先頭からの秒
+	// Start・End は録画ファイルの先頭からの秒（ライブなら番組の始まりからの秒）
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
+	// Live なら巻き戻し用のセグメント（ライブを見た区間）から切り出した。ProgramID はその番組
+	Live      bool  `json:"live,omitempty"`
+	ProgramID int64 `json:"programId,omitempty"`
 }
 
 // Entry は集めた CM 1 本
@@ -90,11 +94,12 @@ type Harvested struct {
 }
 
 const (
-	metaFile      = "meta.json"
-	printFile     = "print.bin"
-	VideoFile     = "clip.mp4"
-	ThumbnailFile = "thumb.jpg"
-	harvestedFile = "harvested.json"
+	metaFile          = "meta.json"
+	printFile         = "print.bin"
+	VideoFile         = "clip.mp4"
+	ThumbnailFile     = "thumb.jpg"
+	harvestedFile     = "harvested.json"
+	liveHarvestedFile = "harvested-live.json"
 )
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -117,6 +122,8 @@ type Library struct {
 	nextKey   uint32
 	index     *cmprint.Index
 	harvested map[int64]Harvested
+	// liveHarvested は巻き戻し用のセグメントから集め終えた番組（番組 ID ごと）
+	liveHarvested map[int64]Harvested
 }
 
 // Open は dir に集めた CM を読む。dir がなければ作る
@@ -125,13 +132,15 @@ func Open(dir string, logger *slog.Logger) (*Library, error) {
 		return nil, err
 	}
 	l := &Library{dir: dir, logger: logger, now: time.Now, items: map[string]*item{}, byKey: map[uint32]string{},
-		index: cmprint.NewIndex(), harvested: map[int64]Harvested{}}
-	if b, err := os.ReadFile(filepath.Join(dir, harvestedFile)); err == nil {
-		if err := json.Unmarshal(b, &l.harvested); err != nil {
-			return nil, fmt.Errorf("%s を読めません: %w", harvestedFile, err)
+		index: cmprint.NewIndex(), harvested: map[int64]Harvested{}, liveHarvested: map[int64]Harvested{}}
+	for name, v := range map[string]*map[int64]Harvested{harvestedFile: &l.harvested, liveHarvestedFile: &l.liveHarvested} {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			if err := json.Unmarshal(b, v); err != nil {
+				return nil, fmt.Errorf("%s を読めません: %w", name, err)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
 		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
 	}
 	dirs, err := os.ReadDir(dir)
 	if err != nil {
@@ -225,6 +234,10 @@ func (l *Library) saveHarvestedLocked() error {
 	return writeJSON(filepath.Join(l.dir, harvestedFile), l.harvested)
 }
 
+func (l *Library) saveLiveHarvestedLocked() error {
+	return writeJSON(filepath.Join(l.dir, liveHarvestedFile), l.liveHarvested)
+}
+
 // Entries は集めた CM（新しく流れた順）
 func (l *Library) Entries() []Entry {
 	l.mu.Lock()
@@ -258,6 +271,17 @@ func (l *Library) HarvestedRecords() map[int64]Harvested {
 	defer l.mu.Unlock()
 	out := make(map[int64]Harvested, len(l.harvested))
 	for k, v := range l.harvested {
+		out[k] = v
+	}
+	return out
+}
+
+// HarvestedPrograms は巻き戻し用のセグメントから集め終えた番組（番組 ID ごと）
+func (l *Library) HarvestedPrograms() map[int64]Harvested {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[int64]Harvested, len(l.liveHarvested))
+	for k, v := range l.liveHarvested {
 		out[k] = v
 	}
 	return out

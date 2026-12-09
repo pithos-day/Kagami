@@ -74,11 +74,14 @@ type Harvester struct {
 	running map[int64]bool
 	// failures は録画ごとの失敗した回数（再起動したら数え直す）
 	failures map[int64]int
+	// live はライブを見た区間から集めるのに使うもの（UseLive）。runningLive は集めている番組
+	live        *liveDeps
+	runningLive map[int64]bool
 }
 
 func NewHarvester(lib *Library, analyzer Analyzer, media Media) *Harvester {
 	return &Harvester{lib: lib, analyzer: analyzer, media: media, sem: make(chan struct{}, MaxParallel),
-		running: map[int64]bool{}, failures: map[int64]int{}}
+		running: map[int64]bool{}, failures: map[int64]int{}, runningLive: map[int64]bool{}}
 }
 
 // ErrBusy はその録画をもう集めているとき
@@ -165,11 +168,45 @@ func (h *Harvester) harvest(ctx context.Context, req Request) (Harvested, error)
 	if float64(len(signals.Logo)) < duration*minLogoCoverage {
 		return Harvested{Skipped: "局ロゴを見分けられない録画です"}, nil
 	}
-	ranges := cmsignal.RecordedCM(signals, duration, false)
-	units := Units(ranges, signals.Silences, duration)
+	src := unitSource{
+		audio: func(ctx context.Context, from, seconds float64) ([]int16, error) {
+			return h.media.Audio(ctx, req.VideoFileID, from, seconds)
+		},
+		clip: func(ctx context.Context, from, seconds float64, dir string) error {
+			return h.media.Clip(ctx, req.VideoFileID, from, seconds, dir, req.Threads)
+		},
+		channelID: req.ChannelID, programName: req.ProgramName, startAt: req.StartAt, duration: duration,
+		sighting: func(u cmsignal.Span) string { return fmt.Sprintf("%d:%.0f", req.RecordedID, u.From) },
+		origin: func(u cmsignal.Span) Origin {
+			return Origin{RecordedID: req.RecordedID, VideoFileID: req.VideoFileID, ChannelID: req.ChannelID,
+				ProgramName: req.ProgramName, Start: u.From, End: u.To}
+		},
+	}
+	units := Units(cmsignal.RecordedCM(signals, duration, false), signals.Silences, duration)
+	return h.addUnits(ctx, src, units)
+}
+
+// unitSource は CM 1 本ずつを集めるときに読むところ（録画ファイルか、巻き戻し用のセグメント）。時刻はその先頭からの秒数
+type unitSource struct {
+	// audio は from 秒から seconds 秒の音（cmprint.SampleRate のモノラル）
+	audio func(ctx context.Context, from, seconds float64) ([]int16, error)
+	// clip は from 秒から seconds 秒の映像（VideoFile）と縮小画像（ThumbnailFile）を dir に作る
+	clip        func(ctx context.Context, from, seconds float64, dir string) error
+	channelID   int64
+	programName string
+	// startAt は先頭の放送時刻（Unix ミリ秒）、duration は長さ（秒）
+	startAt  int64
+	duration float64
+	// sighting は CM の流れたところ（同じところを集め直しても数え直さない）
+	sighting func(u cmsignal.Span) string
+	origin   func(u cmsignal.Span) Origin
+}
+
+// addUnits は CM 1 本ずつを集める
+func (h *Harvester) addUnits(ctx context.Context, src unitSource, units []cmsignal.Span) (Harvested, error) {
 	result := Harvested{Units: len(units)}
 	for _, u := range units {
-		isNew, err := h.addUnit(ctx, req, u, duration)
+		isNew, err := h.addUnit(ctx, src, u)
 		if err != nil {
 			return result, err
 		}
@@ -181,10 +218,10 @@ func (h *Harvester) harvest(ctx context.Context, req Request) (Harvested, error)
 }
 
 // unitPrint は CM 1 本の指紋（時刻は CM の始まりからのコマ）
-func (h *Harvester) unitPrint(ctx context.Context, videoFileID int64, u cmsignal.Span, duration float64) ([]cmprint.Hash, error) {
+func (h *Harvester) unitPrint(ctx context.Context, src unitSource, u cmsignal.Span) ([]cmprint.Hash, error) {
 	from := math.Max(0, u.From-printPadding)
-	to := math.Min(duration, u.To+printPadding)
-	pcm, err := h.media.Audio(ctx, videoFileID, from, to-from)
+	to := math.Min(src.duration, u.To+printPadding)
+	pcm, err := src.audio(ctx, from, to-from)
 	if err != nil {
 		return nil, err
 	}
@@ -200,17 +237,17 @@ func (h *Harvester) unitPrint(ctx context.Context, videoFileID int64, u cmsignal
 }
 
 // addUnit は CM 1 本を集める。集めた CM と同じなら流れた番組を足し、新しければ映像も残す。新しければ true
-func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, duration float64) (bool, error) {
-	print, err := h.unitPrint(ctx, req.VideoFileID, u, duration)
+func (h *Harvester) addUnit(ctx context.Context, src unitSource, u cmsignal.Span) (bool, error) {
+	print, err := h.unitPrint(ctx, src, u)
 	if err != nil {
 		return false, err
 	}
 	l := h.lib
-	airedAt := req.StartAt + int64(math.Round(u.From*1000))
-	program := cmsignal.TitleKey(req.ProgramName)
-	network := req.ChannelID / 100000
+	airedAt := src.startAt + int64(math.Round(u.From*1000))
+	program := cmsignal.TitleKey(src.programName)
+	network := src.channelID / 100000
 	length := u.To - u.From
-	sighting := fmt.Sprintf("%d:%.0f", req.RecordedID, u.From)
+	sighting := src.sighting(u)
 
 	l.mu.Lock()
 	if it := l.sameLocked(print, length); it != nil {
@@ -222,8 +259,7 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 	e := Entry{
 		ID: newID(), PrintVersion: cmprint.Version, Duration: length, Airings: 1,
 		FirstAiredAt: airedAt, LastAiredAt: airedAt, CreatedAt: l.now().UnixMilli(),
-		Origin: Origin{RecordedID: req.RecordedID, VideoFileID: req.VideoFileID, ChannelID: req.ChannelID,
-			ProgramName: req.ProgramName, Start: u.From, End: u.To},
+		Origin:   src.origin(u),
 		Programs: []string{}, Networks: []int64{}, Sightings: []string{sighting},
 	}
 	if program != "" {
@@ -240,14 +276,14 @@ func (h *Harvester) addUnit(ctx context.Context, req Request, u cmsignal.Span, d
 		return false, err
 	}
 	from := math.Max(0, u.From-videoPadding)
-	to := math.Min(duration, u.To+videoPadding)
-	if err := h.media.Clip(ctx, req.VideoFileID, from, to-from, dir, req.Threads); err != nil {
+	to := math.Min(src.duration, u.To+videoPadding)
+	if err := src.clip(ctx, from, to-from, dir); err != nil {
 		if ctx.Err() != nil {
 			_ = os.RemoveAll(dir)
 			return false, ctx.Err()
 		}
 		// 映像がなくても指紋は使える
-		l.logger.Warn("CM の映像を作れません", "id", e.ID, "videoFileId", req.VideoFileID, "err", err)
+		l.logger.Warn("CM の映像を作れません", "id", e.ID, "program", src.programName, "err", err)
 	} else {
 		e.HasVideo = true
 		e.Padding = u.From - from

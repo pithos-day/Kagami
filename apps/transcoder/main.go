@@ -204,7 +204,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmlibrary.FFmpeg{Path: cfg.FFmpeg, EPGStationURL: cfg.EPGStationURL})
+	cmFFmpeg := cmlibrary.FFmpeg{Path: cfg.FFmpeg, EPGStationURL: cfg.EPGStationURL}
+	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmFFmpeg)
+	// ライブを見た区間（巻き戻し用のセグメント）からも集める。セグメントはハードリンクで確保するので、同じ作業場所に置く
+	cmHarvester.UseLive(ts, cmRecorded, cmFFmpeg, cfg.WorkDir)
 	// メソッドを付けずに登録すると "GET /cm/" と衝突して起動時に panic するので、使うメソッドごとに登録する
 	cmLibraryHandler := cmlibrary.Handler(cmLibrary, cmHarvester)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {
