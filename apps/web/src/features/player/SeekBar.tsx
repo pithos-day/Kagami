@@ -1,4 +1,10 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import {
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
@@ -276,7 +282,7 @@ const PREVIEW_HEIGHT = (PREVIEW_WIDTH * 9) / 16;
 const PREVIEW_DELAY = 120;
 
 /**
- * カーソルの位置の時刻と、その位置の画像。画像はバーの端で切れないよう、バーの内側に収める。
+ * カーソルの位置の時刻と、その位置の画像。画像も時刻だけのときも、バーの端で切れないよう、バーの内側に収める。
  * スプライト画像は読み込み済みなので待たずに切り出す。1 枚ずつの画像はカーソルが止まってから読み、
  * 読めない画像（見ていない区間や消えたセグメント）は出さず、時刻だけにする
  */
@@ -299,15 +305,18 @@ const SeekTooltip = ({
     if (single === undefined) setLoaded(undefined);
   }, [single]);
   const showImage = sprite !== undefined || (single !== undefined && loaded !== undefined);
-  const half = PREVIEW_WIDTH / 2;
+  // 時刻だけのときは幅が決まっていないので、描く前に測って端で止める位置を決める
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (ref.current) setWidth(ref.current.offsetWidth);
+  });
+  const half = (showImage ? Math.max(PREVIEW_WIDTH, width) : width) / 2;
   return (
     <div
+      ref={ref}
       className="pointer-events-none absolute bottom-5 flex -translate-x-1/2 flex-col items-center gap-1"
-      style={{
-        left: showImage
-          ? `clamp(${half}px, ${ratio * 100}%, calc(100% - ${half}px))`
-          : `${ratio * 100}%`,
-      }}
+      style={{ left: `clamp(${half}px, ${ratio * 100}%, calc(100% - ${half}px))` }}
     >
       {sprite && (
         <div
