@@ -143,51 +143,20 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 	defer held.Close()
 
 	var pieces []rawts.Piece
-	var total int64
 	for _, p := range held.Pieces {
 		if p.End.Sub(p.Start) >= minPieceLength {
 			pieces = append(pieces, p)
-			total += p.Size()
 		}
 	}
 	if len(pieces) == 0 {
 		return result{}, permanentError{ErrNotCovered.Error()}
 	}
 
-	subAudio := req.DualMono
-	encoded := make([]encodedPiece, 0, len(pieces))
-	var done int64
-	for i, p := range pieces {
-		pdir := filepath.Join(dir, "piece"+strconv.Itoa(i))
-		if err := os.MkdirAll(pdir, 0o755); err != nil {
-			return result{}, err
-		}
-		input, err := p.Open()
-		if err != nil {
-			return result{}, err
-		}
-		stats, err := m.runPipeline(ctx, pdir, input, func(n int64) {
-			progress(0.9 * math.Min(float64(done+n)/float64(max(total, 1)), 1))
-		})
-		input.Close()
-		if err != nil {
-			return result{}, err
-		}
-		done += p.Size()
-		probe, err := m.probe(ctx, filepath.Join(pdir, videoFile))
-		if err != nil {
-			return result{}, err
-		}
-		if !probe.video || !probe.audio {
-			return result{}, permanentError{"mp4 に映像か音声がありません"}
-		}
-		captions, err := loadCaptions(pdir)
-		if err != nil {
-			return result{}, err
-		}
-		subAudio = subAudio || stats.maxAudio >= 2
-		encoded = append(encoded, encodedPiece{start: p.Start, dir: pdir, duration: probe.duration, captions: captions})
+	encoded, multiAudio, err := m.encodePieces(ctx, dir, pieces, func(p float64) { progress(0.9 * p) })
+	if err != nil {
+		return result{}, err
 	}
+	subAudio := req.DualMono || multiAudio
 
 	params, err := m.probeVideoParams(ctx, filepath.Join(encoded[0].dir, videoFile))
 	if err != nil {
@@ -223,6 +192,48 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 		}
 	}
 	return result{captions: captions, subAudio: subAudio, duration: probe.duration, videoStartAt: first.UnixMilli()}, nil
+}
+
+// encodePieces は受信ごとの TS を dir/piece0・piece1… に録画と同じ手順でエンコードする。
+// progress は全体の読んだ割合（0〜1）。副音声を残すべき（音声が 2 つ以上あった）受信があれば multiAudio は true
+func (m *Manager) encodePieces(ctx context.Context, dir string, pieces []rawts.Piece, progress func(float64)) (encoded []encodedPiece, multiAudio bool, err error) {
+	var total, done int64
+	for _, p := range pieces {
+		total += p.Size()
+	}
+	encoded = make([]encodedPiece, 0, len(pieces))
+	for i, p := range pieces {
+		pdir := filepath.Join(dir, "piece"+strconv.Itoa(i))
+		if err := os.MkdirAll(pdir, 0o755); err != nil {
+			return nil, false, err
+		}
+		input, err := p.Open()
+		if err != nil {
+			return nil, false, err
+		}
+		stats, err := m.runPipeline(ctx, pdir, input, func(n int64) {
+			progress(math.Min(float64(done+n)/float64(max(total, 1)), 1))
+		})
+		input.Close()
+		if err != nil {
+			return nil, false, err
+		}
+		done += p.Size()
+		probe, err := m.probe(ctx, filepath.Join(pdir, videoFile))
+		if err != nil {
+			return nil, false, err
+		}
+		if !probe.video || !probe.audio {
+			return nil, false, permanentError{"mp4 に映像か音声がありません"}
+		}
+		captions, err := loadCaptions(pdir)
+		if err != nil {
+			return nil, false, err
+		}
+		multiAudio = multiAudio || stats.maxAudio >= 2
+		encoded = append(encoded, encodedPiece{start: p.Start, dir: pdir, duration: probe.duration, captions: captions})
+	}
+	return encoded, multiAudio, nil
 }
 
 // fillerBefore は start から始まる部分の前に入れる黒い画面の長さ（秒）。from は mp4 の先頭の放送時刻。

@@ -59,23 +59,23 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 	if !fileStart.IsZero() {
 		m.update(req.RecordedID, func(s *Status) { s.TSStartAt = fileStart.UnixMilli() })
 	}
-	res, err := m.encodeWith(ctx, req, dir, videoURL, pre, progress)
-	if err == nil {
-		res.videoStartAt = startMillis(fileStart)
-		if pre.ok() {
-			res.videoStartAt = pre.start.UnixMilli()
-		}
+	mainStart := fileStart
+	if pre.ok() {
+		mainStart = pre.start
 	}
+	// それより前にも視聴した受信があれば、間を黒で埋めて前につなげる
+	before := m.holdEarlier(ctx, req, mainStart)
+	defer before.Close()
+	res, err := m.encodeWith(ctx, req, dir, videoURL, pre, before, mainStart, progress)
 	// 前に足したせいで失敗したかもしれないので、録画だけでもう一度エンコードする（録画の mp4 を失わないように）
 	var upErr uploadError
 	if err != nil && pre.ok() && ctx.Err() == nil && !errors.As(err, &upErr) {
 		m.logger.Warn("視聴した分を前に足したエンコードが失敗したので、録画だけでやり直します", "recordedId", req.RecordedID, "err", err)
 		// ffmpeg は出力があると上書きせずに止まるので、途中までの出力を消しておく
-		for _, name := range []string{pre.path, filepath.Join(dir, videoFile), filepath.Join(dir, SubAudioFile), filepath.Join(dir, captionsTemp)} {
-			_ = os.Remove(name)
+		for _, name := range []string{pre.path, filepath.Join(dir, videoFile), filepath.Join(dir, SubAudioFile), filepath.Join(dir, captionsTemp), filepath.Join(dir, earlierDir)} {
+			_ = os.RemoveAll(name)
 		}
-		res, err = m.encodeWith(ctx, req, dir, videoURL, prefix{}, progress)
-		res.videoStartAt = startMillis(fileStart)
+		res, err = m.encodeWith(ctx, req, dir, videoURL, prefix{}, before, fileStart, progress)
 	}
 	return res, err
 }
@@ -94,8 +94,9 @@ type uploadError struct{ err error }
 func (e uploadError) Error() string { return e.err.Error() }
 func (e uploadError) Unwrap() error { return e.err }
 
-// encodeWith は pre を前に足して（空なら録画だけを）エンコードする
-func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL string, pre prefix, progress func(float64)) (result, error) {
+// encodeWith は pre を前に足して（空なら録画だけを）エンコードする。before があれば、さらにその前につなげる。
+// mainStart は録画（pre があればその先頭）の放送時刻で、分からなければゼロ
+func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL string, pre prefix, before *earlier, mainStart time.Time, progress func(float64)) (result, error) {
 	raw, size, tsDuration, err := m.openInput(ctx, req, videoURL)
 	if err != nil {
 		return result{}, err
@@ -143,15 +144,50 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 		return result{}, permanentError{fmt.Sprintf("mp4 の長さ（%.0f 秒）が TS（%.0f 秒）と合いません", probe.duration, tsDuration)}
 	}
 
+	// 前の受信をエンコードする。うまくいかなければ録画だけを保存する
+	var earlierPieces []encodedPiece
+	earlierMultiAudio := false
+	if before.ok() && !mainStart.IsZero() {
+		earlierPieces, earlierMultiAudio, err = m.encodeEarlier(ctx, dir, before, filepath.Join(dir, videoFile))
+		if err != nil {
+			if ctx.Err() != nil {
+				return result{}, ctx.Err()
+			}
+			m.logger.Warn("録画より前に受信した TS をエンコードできないので、録画だけを保存します", "recordedId", req.RecordedID, "err", err)
+			earlierPieces = nil
+		}
+	}
+
 	// 副音声は、二か国語か音声が 2 つ以上あった番組だけ残す（ほかは主音声の複製）
-	subAudio := req.DualMono || stats.maxAudio >= 2
+	subAudio := req.DualMono || stats.maxAudio >= 2 || (len(earlierPieces) > 0 && earlierMultiAudio)
 	if err := m.keepSubAudio(ctx, dir, subAudio, probe.duration); err != nil {
 		return result{}, err
 	}
 
-	captions, err := convertCaptions(dir)
+	mainCaptions, err := loadCaptions(dir)
 	if err != nil {
 		return result{}, err
+	}
+	captions, duration := len(mainCaptions), probe.duration
+	videoStart := mainStart
+	joined := false
+	if len(earlierPieces) > 0 {
+		main := encodedPiece{start: mainStart, dir: dir, duration: probe.duration, captions: mainCaptions}
+		n, d, err := m.joinEarlier(ctx, dir, earlierPieces, main, subAudio)
+		switch {
+		case err == nil:
+			captions, duration, videoStart, joined = n, d, earlierPieces[0].start, true
+		case ctx.Err() != nil:
+			return result{}, ctx.Err()
+		default:
+			m.logger.Warn("録画より前に受信した TS をつなげられないので、録画だけを保存します", "recordedId", req.RecordedID, "err", err)
+		}
+	}
+	_ = os.RemoveAll(filepath.Join(dir, earlierDir))
+	if !joined {
+		if err := saveCaptions(dir, mainCaptions); err != nil {
+			return result{}, err
+		}
 	}
 
 	if !req.DryRun {
@@ -160,7 +196,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 			return result{}, uploadError{err}
 		}
 	}
-	return result{captions: captions, subAudio: subAudio, duration: probe.duration}, nil
+	return result{captions: captions, subAudio: subAudio, duration: duration, videoStartAt: startMillis(videoStart)}, nil
 }
 
 // keepSubAudio は副音声を残すなら長さを確かめ、残さないなら消す
@@ -354,17 +390,6 @@ func subArgs(dir string, s encoding.Archive) []string {
 		"-movflags", "+faststart",
 		"-f", "mp4", filepath.Join(dir, SubAudioFile),
 	}
-}
-
-func convertCaptions(dir string) (int, error) {
-	captions, err := loadCaptions(dir)
-	if err != nil {
-		return 0, err
-	}
-	if err := saveCaptions(dir, captions); err != nil {
-		return 0, err
-	}
-	return len(captions), nil
 }
 
 // loadCaptions は ffmpeg が書き出した字幕のデータを読み、元の TS を消す
