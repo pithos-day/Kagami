@@ -295,6 +295,17 @@ export const ja = {
   'settings.account': 'アカウント',
   'settings.appearance': '外観',
   'settings.antenna': 'アンテナ',
+  'settings.experimental': '試験的な機能',
+  'settings.experimental.general': '全般',
+  'experimental.description': '開発中の機能です。動作が不安定なことがあります。',
+  'experimental.display': '表示',
+  'experimental.show': '試験的な機能を表示する',
+  'experimental.show.description': '管理者が有効にした試験的な機能を、この画面に表示します。',
+  'experimental.show.disabled': '管理者が試験的な機能を有効にしていません。',
+  'experimental.show.disabledAdmin':
+    '試験的な機能が有効になっていません。下の「管理者向けの設定」で有効にしてください。',
+  'experimental.admin': '管理者向けの設定',
+  'experimental.admin.app': 'アプリ全体',
   'appSettings.users.page': 'ログインできるユーザーと、その権限です。',
   'appSettings.save': '保存する',
   'appSettings.saved': '保存しました',
@@ -335,7 +346,7 @@ export const ja = {
   'appSettings.cm.invalid': '{min}〜{max} の整数を入れてください',
   'appSettings.experimental': '試験的な機能',
   'appSettings.experimental.description':
-    '開発中の機能を Kagami 全体で使えるようにします。各ユーザーは外観の設定で、表示するかを選べます。',
+    '開発中の機能を Kagami 全体で使えるようにします。有効にすると、各ユーザーが上の設定で表示するかを選べます。',
   'appSettings.experimental.enabled': '試験的な機能を有効にする',
   'appSettings.experimental.enabled.description':
     'ライブの CM の解析など、サーバーの負荷が増える機能を含みます。動作が不安定なことがあります。',
@@ -460,12 +471,6 @@ export const ja = {
   'appearance.comments.sizeCommand': 'コメントの大きさの指定を反映する',
   'appearance.comments.sizeCommand.description':
     'オフにすると、大きい・小さいを指定したコメントもすべて標準の大きさで表示します。',
-  'appearance.experimental': '試験的な機能',
-  'appearance.experimental.description': '開発中の機能です。動作が不安定なことがあります。',
-  'appearance.experimental.show': '試験的な機能を表示する',
-  'appearance.experimental.show.description':
-    '管理者が有効にした試験的な機能を、この画面に表示します。',
-  'appearance.experimental.disabled': '管理者が試験的な機能を有効にしていません。',
   'appearance.player': 'プレイヤー',
   'appearance.player.description': '視聴と録画の再生に使うプレイヤーの設定です。',
   'appearance.player.screenshotClipboard': 'スクリーンショットをクリップボードにもコピーする',

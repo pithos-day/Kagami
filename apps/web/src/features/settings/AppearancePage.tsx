@@ -1,8 +1,8 @@
 import { Maximize, MessageSquareText, Pause, Settings, Volume2 } from 'lucide-react';
-import { useExperimentalSettings } from '../../api/kagami/experimental.ts';
 // 見本の背景。Unsplash の写真（Unsplash License、https://unsplash.com/license）を縮小したもの
 // 元: https://images.unsplash.com/photo-1501785888041-af3ef285b470
 import previewImage from '../../assets/preview-landscape.jpg';
+import { CheckboxField } from '../../components/CheckboxField.tsx';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
@@ -10,7 +10,6 @@ import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group.tsx'
 import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
 import { type ThemeSetting, useThemeSetting } from '../../lib/theme.ts';
-import { showExperimentalSetting } from '../experimental/useExperimental.ts';
 import {
   DEFAULT_COMMENT_APPEARANCE,
   setCommentAppearance,
@@ -55,7 +54,6 @@ export const AppearancePage = () => {
       </SettingsPanel>
       <CommentSettings />
       <PlayerSettings />
-      <ExperimentalSettings />
     </SettingsPage>
   );
 };
@@ -120,65 +118,7 @@ const PlayerSettings = () => {
   );
 };
 
-/**
- * 試験的な機能を表示するか。管理者がアプリ全体で有効にしていなければ選べないようにして、理由を出す。
- * アプリの設定がまだ読めていないときは止めない
- */
-const ExperimentalSettings = () => {
-  const settings = useExperimentalSettings();
-  const show = showExperimentalSetting.use();
-  const disabled = settings.data?.enabled === false;
-  return (
-    <SettingsPanel
-      title={t('appearance.experimental')}
-      description={t('appearance.experimental.description')}
-    >
-      <CheckboxField
-        label={t('appearance.experimental.show')}
-        description={
-          disabled
-            ? t('appearance.experimental.disabled')
-            : t('appearance.experimental.show.description')
-        }
-        checked={show && !disabled}
-        disabled={disabled}
-        onChange={showExperimentalSetting.set}
-      />
-    </SettingsPanel>
-  );
-};
-
 const percent = (n: number) => `${Math.round(n * 100)}%`;
-
-const CheckboxField = ({
-  label,
-  description,
-  checked,
-  disabled = false,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (value: boolean) => void;
-}) => (
-  <label
-    className={`flex items-start gap-3 rounded-lg border p-3 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
-  >
-    <input
-      type="checkbox"
-      className="mt-0.5 size-4 accent-primary"
-      checked={checked}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-    />
-    <span>
-      <span className="block text-sm font-medium">{label}</span>
-      <span className="block text-sm text-muted-foreground">{description}</span>
-    </span>
-  </label>
-);
 
 const CommentSettings = () => {
   const { opacity, scale, heatmap, colors, sizes, positions } = useCommentAppearance();

@@ -35,7 +35,17 @@ const GROUPS: Group[] = [
       { to: '/settings/cm', label: 'appSettings.cm', icon: Megaphone },
       { to: '/settings/users', label: 'appSettings.users', icon: Users },
       { to: '/settings/antenna', label: 'settings.antenna', icon: RadioTower },
-      { to: '/settings/experimental', label: 'appSettings.experimental', icon: FlaskConical },
+    ],
+  },
+  {
+    // 試験的な機能は、ユーザーごとの設定と管理者の設定を同じページにまとめる（管理者の設定はページの中で出し分ける）
+    label: 'settings.experimental',
+    items: [
+      {
+        to: '/settings/experimental',
+        label: 'settings.experimental.general',
+        icon: FlaskConical,
+      },
     ],
   },
 ];

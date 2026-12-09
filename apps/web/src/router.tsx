@@ -23,12 +23,12 @@ import { RulesPage } from './features/rules/RulesPage.tsx';
 import {
   CmSettingsPage,
   EncodingPage,
-  ExperimentalPage,
   HistorySettingsPage,
   StoragePage,
   UsersPage,
 } from './features/settings/AdminSettingsPages.tsx';
 import { AppearancePage } from './features/settings/AppearancePage.tsx';
+import { ExperimentalPage } from './features/settings/ExperimentalPage.tsx';
 import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
 
 export const router = createBrowserRouter([
@@ -138,11 +138,7 @@ export const router = createBrowserRouter([
           },
           {
             path: 'experimental',
-            element: (
-              <AdminOnly>
-                <ExperimentalPage />
-              </AdminOnly>
-            ),
+            element: <ExperimentalPage />,
           },
         ],
       },
