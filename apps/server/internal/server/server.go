@@ -167,7 +167,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail-scene", srv.requireUser(http.HandlerFunc(srv.thumbnailScene)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail.jpg", srv.requireUser(http.HandlerFunc(srv.thumbnailImage)))
 	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireUser(http.HandlerFunc(srv.recordedCMSignals)))
-	mux.Handle("GET /api/kagami/live/{channelId}/cm-signals", srv.requireUser(http.HandlerFunc(srv.liveCMSignals)))
+	mux.Handle("GET /api/kagami/live/{channelId}/cm", srv.requireUser(http.HandlerFunc(srv.liveCM)))
 	mux.Handle("GET /api/kagami/cm-library", srv.requireAdmin(http.HandlerFunc(srv.cmLibraryEntries)))
 	mux.Handle("PUT /api/kagami/cm-library/{id}/verdict", srv.requireAdmin(http.HandlerFunc(srv.putCMLibraryVerdict)))
 	mux.Handle("GET /api/kagami/cm-library/{id}/video", srv.requireAdmin(srv.serveCMLibraryFile("clip.mp4")))

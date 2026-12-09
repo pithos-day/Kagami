@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
 // TestCMSignals は、録画のファイルの手がかりはいつも、ライブの手がかりは試験的な機能を有効にしたときだけ、
@@ -42,9 +44,9 @@ func TestCMSignals(t *testing.T) {
 		http.NotFound(w, r)
 	})
 	var liveQuery string
-	backend.HandleFunc("GET /cm/live/3", func(w http.ResponseWriter, r *http.Request) {
+	backend.HandleFunc("GET /cm/live/3/ranges", func(w http.ResponseWriter, r *http.Request) {
 		liveQuery = r.URL.RawQuery
-		_, _ = w.Write([]byte(`{"silences":[],"cuts":[],"covered":[],"pending":true}`))
+		_, _ = w.Write([]byte(`{"ranges":[],"covered":[],"pending":true}`))
 	})
 	fake := httptest.NewServer(backend)
 	t.Cleanup(fake.Close)
@@ -62,10 +64,13 @@ func TestCMSignals(t *testing.T) {
 	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 200 {
 		t.Fatalf("録画は試験的な機能がオフでも返す: %d", code)
 	}
-	if code, _ := e.do(admin, "GET", "/api/kagami/live/3/cm-signals?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
+	if code, _ := e.do(admin, "GET", "/api/kagami/live/3/cm?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
 		t.Fatalf("試験的な機能がオフなら断る（ライブ）: %d", code)
 	}
 	if err := s.SetExperimental(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCMSettings(store.CMSettings{UseUnjudged: false, MinPrograms: 3, HarvestParallel: 1, HarvestThreads: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 200 || !strings.Contains(body, `"silences":[[1,2]]`) {
@@ -74,10 +79,11 @@ func TestCMSignals(t *testing.T) {
 	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=10", ""); code != 400 {
 		t.Fatalf("ほかの録画のファイルは断る: %d", code)
 	}
-	if code, body := e.do(admin, "GET", "/api/kagami/live/3/cm-signals?quality=720p&audio=main&from=1&to=2&x=y", ""); code != 200 || !strings.Contains(body, `"pending":true`) {
-		t.Fatalf("ライブの手がかりを返す: %d %s", code, body)
+	if code, body := e.do(admin, "GET", "/api/kagami/live/3/cm?quality=720p&audio=main&from=1&to=2&x=y", ""); code != 200 || !strings.Contains(body, `"pending":true`) {
+		t.Fatalf("ライブの CM の区間を返す: %d %s", code, body)
 	}
-	if liveQuery != "audio=main&from=1&quality=720p&to=2" {
+	// CM の設定は server が足す（クライアントの x=y や設定は渡さない）
+	if liveQuery != "audio=main&from=1&minPrograms=3&quality=720p&to=2&useUnjudged=false" {
 		t.Fatalf("transcoder に渡すクエリ: %s", liveQuery)
 	}
 
@@ -85,7 +91,7 @@ func TestCMSignals(t *testing.T) {
 	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/6/cm-signals?videoFileId=11", ""); code != 404 {
 		t.Fatalf("NHK の録画は断る: %d", code)
 	}
-	if code, _ := e.do(admin, "GET", "/api/kagami/live/3259310248/cm-signals?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
+	if code, _ := e.do(admin, "GET", "/api/kagami/live/3259310248/cm?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
 		t.Fatalf("NHK のライブは断る: %d", code)
 	}
 	if len(analyzed) != 0 {

@@ -8,8 +8,9 @@ import (
 	"strconv"
 )
 
-// CM を見分けるための手がかり。transcoder が無音・シーンチェンジ・局ロゴを取り出し、画面がそこから CM の区間を決める。
-// 録画は見分け方 E で決める。ライブは試験的な機能で、ここで有効にしているかを確かめてから transcoder の /cm/ に転送する
+// CM を見分けるための手がかり。録画は transcoder が無音・シーンチェンジ・局ロゴを取り出し、画面が見分け方 E で CM の区間を決める。
+// ライブは試験的な機能で、transcoder が集めた CM の音の指紋で CM の区間を見つける。ここで有効にしているかを確かめてから
+// transcoder の /cm/ に転送する
 
 // cmSignalsMaxBytes は transcoder の返事の上限（3 時間分の無音とシーンチェンジでも数百 KB）
 const cmSignalsMaxBytes = 8 << 20
@@ -65,8 +66,9 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 	srv.forwardCMSignals(w, r, u)
 }
 
-// liveCMSignals はライブで見た区間の手がかり。クエリ（quality・audio・from・to）は transcoder が確かめる
-func (srv *Server) liveCMSignals(w http.ResponseWriter, r *http.Request) {
+// liveCM はライブで見た区間の CM の区間（集めた CM の指紋で見つける）。クエリ（quality・audio・from・to）は transcoder が確かめる。
+// どの集めた CM を使うかは CM の設定で決める（クライアントからは受け取らない）
+func (srv *Server) liveCM(w http.ResponseWriter, r *http.Request) {
 	if !srv.store.Experimental() {
 		writeError(w, http.StatusNotFound, "試験的な機能は有効になっていません")
 		return
@@ -80,8 +82,10 @@ func (srv *Server) liveCMSignals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u := srv.cfg.TranscoderURL.JoinPath("/cm/live", strconv.FormatInt(channelID, 10))
-	u.RawQuery = url.Values{"quality": {q.Get("quality")}, "audio": {q.Get("audio")}, "from": {q.Get("from")}, "to": {q.Get("to")}}.Encode()
+	settings := srv.store.CMSettings()
+	u := srv.cfg.TranscoderURL.JoinPath("/cm/live", strconv.FormatInt(channelID, 10), "ranges")
+	u.RawQuery = url.Values{"quality": {q.Get("quality")}, "audio": {q.Get("audio")}, "from": {q.Get("from")}, "to": {q.Get("to")},
+		"useUnjudged": {strconv.FormatBool(settings.UseUnjudged)}, "minPrograms": {strconv.Itoa(settings.MinPrograms)}}.Encode()
 	srv.forwardCMSignals(w, r, u)
 }
 
