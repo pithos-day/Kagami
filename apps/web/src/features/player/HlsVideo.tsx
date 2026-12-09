@@ -1,6 +1,7 @@
 import type Hls from 'hls.js';
 import { useEffect, useRef } from 'react';
 import { attachCaptions } from './captions.ts';
+import { liveStartPosition } from './liveStart.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 
 type Props = {
@@ -59,7 +60,25 @@ export const HlsVideo = ({
         return;
       }
       // ライブは巻き戻せる区間が長くなるので、再生位置より前のバッファは 2 分だけ持つ
-      const hls = new Hls(fromStart ? { startPosition: 0 } : { backBufferLength: 120 });
+      // ライブは前に見た区間がプレイリストに残っているので、読み込みを始める位置を自分で決める（liveStartPosition）
+      const hls = new Hls(
+        fromStart ? { startPosition: 0 } : { backBufferLength: 120, autoStartLoad: false },
+      );
+      if (!fromStart) {
+        // セグメントだけのプレイリストなので、MANIFEST_LOADED にセグメントの一覧が入っている
+        hls.once(Hls.Events.MANIFEST_LOADED, (_, data) => {
+          const details = data.levels[0]?.details;
+          hls.startLoad(
+            details?.live
+              ? liveStartPosition(
+                  details.fragments,
+                  details.targetduration,
+                  hls.config.liveSyncDurationCount,
+                )
+              : -1,
+          );
+        });
+      }
       hls.loadSource(src);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
