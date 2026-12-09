@@ -3,6 +3,7 @@ import { usePlayerView } from '../player/pip.tsx';
 import type { CommentPosition, CommentSize } from './command.ts';
 import { getCommentAppearance, useCommentAppearance } from './commentStyle.ts';
 import type { JikkyoComment } from './socket.ts';
+import { wallStep } from './wallStep.ts';
 
 type Props = {
   video: HTMLVideoElement;
@@ -23,8 +24,6 @@ const DEFAULT_COLOR = '#ffffff';
 const SIZE_SCALE: Record<CommentSize, number> = { big: 1.4, medium: 1, small: 0.7 };
 /** 一度に出すコメントの上限（多すぎると映像が見えなくなり、描画も重くなる） */
 const MAX_ON_SCREEN = 120;
-/** 再生位置がこれ以上飛んだら、シークとみなして間のコメントを出さない */
-const JUMP_MS = 5000;
 
 type Lane = {
   /** 流れるコメント: 最後のコメントの出始めの時刻・幅・速さ */
@@ -178,13 +177,15 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
 
       const wall = wallTimeRef.current();
       if (wall === undefined) return;
-      if (lastWall === undefined || wall < lastWall || wall - lastWall > JUMP_MS) {
+      const step = wallStep(lastWall, wall);
+      if (step === 'start') {
         // 最初とシークしたあとは、その時点で画面を流れている途中のはずのコメントを途中から出す
         if (lastWall !== undefined) clear();
         showInFlight(wall);
         lastWall = wall;
         return;
       }
+      if (step === 'hold' || lastWall === undefined) return;
       // 前の描画からこの描画までに投稿されたコメントを出す。
       // タブを隠していると描画が止まり、戻ったときに数秒分がまとめて来るので、
       // 投稿からの経過の分だけ進めて出し、一斉に右端から流れないようにする
