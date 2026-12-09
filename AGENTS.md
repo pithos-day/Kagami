@@ -9,3 +9,8 @@
 - 判定に要るデータがまだ取れていないときは止めず、API に任せる
 - フロントエンドの判定は使い勝手のためのもの。権限や入力の検証は server でも必ず行う（API は直接呼べる）
 - 判定のロジックは画面から分けて `lib/` などに置き、テストを書く
+
+## アカウントに保存する設定を足すとき
+
+`createStoredFlag` / `createStoredStore` に `{ sync: true }` を付けた設定は、server が保存してよい項目にも足す（`apps/server/internal/store/preferences.go` の `preferenceValidators`）。
+足し忘れると、設定を変えるたびに「設定の値が正しくありません」で断られる。`apps/web/src/lib/storedStore.sync.test.ts` がこの足し忘れを見つける
