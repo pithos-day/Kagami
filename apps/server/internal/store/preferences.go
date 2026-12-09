@@ -40,6 +40,11 @@ var preferenceValidators = map[string]func(string) bool{
 		"badge":  isBool,
 		"time":   isBool,
 	}),
+	// CM の区間を再生している間の音量と映像の明るさ（試験的な機能。0〜100 %）
+	"kagami.player.cmEffect": jsonObject(map[string]func(any) bool{
+		"volume":     numberIn(0, 100),
+		"brightness": numberIn(0, 100),
+	}),
 	"kagami.screenshot.overlay": jsonObject(map[string]func(any) bool{
 		"captions": isBool,
 		"comments": isBool,

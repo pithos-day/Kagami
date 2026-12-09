@@ -18,6 +18,7 @@ func TestPreferences(t *testing.T) {
 		"kagami.screenshot.overlay":  `{"clock":false}`,
 		"kagami.commentList.open":    "on",
 		"kagami.commentList.columns": `{"no":true,"badge":false}`,
+		"kagami.player.cmEffect":     `{"volume":20,"brightness":0}`,
 	} {
 		if err := s.SetPreference(u.ID, key, value); err != nil {
 			t.Fatalf("%s: %v", key, err)
@@ -28,7 +29,7 @@ func TestPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reopened.Preferences(u.ID)
-	if len(got) != 6 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
+	if len(got) != 7 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
 		t.Fatalf("保存した設定: %v", got)
 	}
 	// 項目ごとに上書きする
@@ -50,6 +51,8 @@ func TestPreferenceRejectsInvalid(t *testing.T) {
 		{"kagami.commentAppearance", `{} {}`},
 		{"kagami.screenshot.overlay", `{"clock":"on"}`},
 		{"kagami.commentList.columns", `{"text":false}`},
+		{"kagami.player.cmEffect", `{"volume":101}`},
+		{"kagami.player.cmEffect", `{"brightness":-1}`},
 	} {
 		if err := s.SetPreference(u.ID, c[0], c[1]); !errors.Is(err, ErrInvalidPreference) {
 			t.Fatalf("%s=%s は断る: %v", c[0], c[1], err)
