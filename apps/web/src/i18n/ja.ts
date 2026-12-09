@@ -159,6 +159,8 @@ export const ja = {
   'cmLibrary.order': '並び順',
   'cmLibrary.order.frequent': '流れた番組の多い順',
   'cmLibrary.order.recent': '最近流れた順',
+  'cmLibrary.order.longest': '長い順',
+  'cmLibrary.order.shortest': '短い順',
   'cmLibrary.verdict.unjudged': '未判定',
   'cmLibrary.verdict.cm': 'CM',
   'cmLibrary.verdict.notCm': 'CM じゃない',

@@ -100,6 +100,8 @@ export const CmLibraryPage = () => {
         >
           <option value="frequent">{t('cmLibrary.order.frequent')}</option>
           <option value="recent">{t('cmLibrary.order.recent')}</option>
+          <option value="longest">{t('cmLibrary.order.longest')}</option>
+          <option value="shortest">{t('cmLibrary.order.shortest')}</option>
         </select>
       </div>
       {library.error && <p className="error">{library.error.message}</p>}

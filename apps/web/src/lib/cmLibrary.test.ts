@@ -8,9 +8,10 @@ const entry = (
   airings: number,
   lastAiredAt: number,
   verdict: CmLibraryEntry['verdict'] = '',
+  duration = 15,
 ): CmLibraryEntry => ({
   id,
-  duration: 15,
+  duration,
   programs: Array.from({ length: programs }, (_, i) => `番組${i}`),
   networks: [32694],
   airings,
@@ -48,6 +49,30 @@ describe('arrangeCmLibrary', () => {
       'a',
       'd',
       'c',
+      'b',
+    ]);
+  });
+
+  it('長い順・短い順に並べ、同じ長さなら最後に流れた新しい順にする', () => {
+    const mixed = [
+      entry('a', 1, 1, 100, '', 30),
+      entry('b', 1, 1, 200, '', 120.1),
+      entry('c', 1, 1, 300, '', 15),
+      entry('d', 1, 1, 400, '', 2.5),
+      entry('e', 1, 1, 500, '', 15),
+    ];
+    expect(arrangeCmLibrary(mixed, 'all', 'longest').map((e) => e.id)).toEqual([
+      'b',
+      'a',
+      'e',
+      'c',
+      'd',
+    ]);
+    expect(arrangeCmLibrary(mixed, 'all', 'shortest').map((e) => e.id)).toEqual([
+      'd',
+      'e',
+      'c',
+      'a',
       'b',
     ]);
   });
