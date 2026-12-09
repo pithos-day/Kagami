@@ -9,6 +9,7 @@ export const ja = {
   'common.loading': '読み込み中…',
   'common.delete': '削除',
   'common.close': '閉じる',
+  'common.about': '説明',
   'common.cancel': 'やめる',
   'common.prev': '前へ',
   'common.next': '次へ',

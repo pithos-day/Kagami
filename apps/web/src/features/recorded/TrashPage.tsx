@@ -14,6 +14,7 @@ import {
   useTrash,
 } from '../../api/kagami/trash.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { InfoTip } from '../../components/InfoTip.tsx';
 import { t } from '../../i18n/index.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { DAY_MS, formatDate, formatRange, formatTime } from '../../lib/time.ts';
@@ -47,11 +48,13 @@ export const TrashPage = () => {
     <section className="page">
       <RecordedTabs />
       <div className="page-header">
-        <h1>
-          {t('trash.title')} {count === undefined ? '' : t('recorded.count', { count })}
-        </h1>
+        <div className="flex items-center gap-1">
+          <h1>
+            {t('trash.title')} {count === undefined ? '' : t('recorded.count', { count })}
+          </h1>
+          <InfoTip label={t('common.about')}>{t('trash.description', { days })}</InfoTip>
+        </div>
       </div>
-      <p className="muted">{t('trash.description', { days })}</p>
 
       {error && <p className="error">{error.message}</p>}
       {purging && (

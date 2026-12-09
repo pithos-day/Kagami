@@ -9,6 +9,7 @@ import {
   useCmLibrary,
   useJudgeCm,
 } from '../../api/kagami/cmLibrary.ts';
+import { InfoTip } from '../../components/InfoTip.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   arrangeCmLibrary,
@@ -49,7 +50,10 @@ export const CmLibraryPage = () => {
     <section className="page">
       <RecordedTabs />
       <div className="page-header">
-        <h1>{t('cmLibrary.title', { count: library.data ? list.length : '' })}</h1>
+        <div className="flex items-center gap-1">
+          <h1>{t('cmLibrary.title', { count: library.data ? list.length : '' })}</h1>
+          <InfoTip label={t('common.about')}>{t('cmLibrary.description')}</InfoTip>
+        </div>
         {library.data && (
           <span className="list-meta">
             {t('cmLibrary.counts', {
@@ -60,7 +64,6 @@ export const CmLibraryPage = () => {
           </span>
         )}
       </div>
-      <p className="muted mb-4">{t('cmLibrary.description')}</p>
       {selected && (
         <CmReview
           entry={selected}
