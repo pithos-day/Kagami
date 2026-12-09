@@ -9,7 +9,7 @@ import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
-import type { Timeline } from './PlayerControls.tsx';
+import type { ProgramSpan, Timeline } from './PlayerControls.tsx';
 import { beforeProgramSetting } from './playerPrefs.ts';
 import { livePreviewUrl, type PreviewImage, recordedPreview } from './preview.ts';
 import { liveWallTime, seekLive, seekRecorded } from './seek.ts';
@@ -24,6 +24,7 @@ import {
   liveTimeLabel,
   programBoundaries,
   type Range,
+  recordedBarSpan,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
 import { useTick } from './useTick.ts';
@@ -116,39 +117,64 @@ const useBar = (
   if (timeline.kind === 'recorded') {
     const { duration, offset } = timeline;
     if (!duration) return undefined;
-    const position = clamp01((offset + video.currentTime) / duration);
-    return {
-      position,
-      // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、全体を再生できる範囲にする
-      ranges: [{ from: 0, to: 1 }],
-      maxSeekable: 1,
-      cm: cmRatios(cm, (sec) => clamp01(sec / duration)),
-      seek: (r) => seekRecorded(video, timeline, r * duration),
-      label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
-      preview: (r) =>
-        timeline.videoFileId === undefined
-          ? undefined
-          : recordedPreview(timeline.videoFileId, r * duration, duration, storyboard),
-    };
+    // 録画はどこへでも動ける（変換済みでないところは変換し直す）ので、録画の全体を再生できる範囲にする
+    return fileBar(
+      duration,
+      offset + video.currentTime,
+      timeline.program,
+      cm,
+      storyboard,
+      timeline.videoFileId,
+      (sec) => seekRecorded(video, timeline, sec),
+    );
   }
 
+  // ファイルは Range で読めるのでどこへでも動ける。読み込み済みの範囲だけにすると、
+  // シークした先より左が再生済みの色にならない
   const duration = video.duration;
   if (!Number.isFinite(duration) || duration <= 0) return undefined;
-  return {
-    position: video.currentTime / duration,
-    // ファイルは Range で読めるのでどこへでも動ける。読み込み済みの範囲だけにすると、
-    // シークした先より左が再生済みの色にならない
-    ranges: [{ from: 0, to: 1 }],
-    maxSeekable: 1,
-    cm: cmRatios(cm, (sec) => clamp01(sec / duration)),
-    seek: (r) => {
-      video.currentTime = r * duration;
+  return fileBar(
+    duration,
+    video.currentTime,
+    timeline.program,
+    cm,
+    storyboard,
+    timeline.videoFileId,
+    (sec) => {
+      video.currentTime = sec;
     },
-    label: (r) => formatProgramTime(r * duration - (timeline.program?.start ?? 0)),
-    preview: (r) =>
-      timeline.videoFileId === undefined
-        ? undefined
-        : recordedPreview(timeline.videoFileId, r * duration, duration, storyboard),
+  );
+};
+
+/**
+ * 録画の再生バー。位置はファイルの先頭からの秒（current）。番組の途中から録った・途中で止まった録画は、
+ * 番組の全体までバーを伸ばし、録っていない部分は再生できない色にする。そこを押すと録画の端へ動く
+ */
+const fileBar = (
+  duration: number,
+  current: number,
+  program: ProgramSpan | undefined,
+  cm: readonly Span[] | undefined,
+  storyboard: ReturnType<typeof useStoryboard>,
+  videoFileId: number | undefined,
+  seekTo: (sec: number) => void,
+): Bar => {
+  const span = recordedBarSpan(duration, program, true);
+  const length = span.to - span.from;
+  const ratio = (sec: number) => clamp01((sec - span.from) / length);
+  const secAt = (r: number) => span.from + r * length;
+  return {
+    position: ratio(current),
+    ranges: [{ from: ratio(0), to: ratio(duration) }],
+    maxSeekable: 1,
+    cm: cmRatios(cm, ratio),
+    seek: (r) => seekTo(Math.max(0, Math.min(duration, secAt(r)))),
+    label: (r) => formatProgramTime(secAt(r) - (program?.start ?? 0)),
+    preview: (r) => {
+      const sec = secAt(r);
+      if (videoFileId === undefined || sec < 0 || sec > duration) return undefined;
+      return recordedPreview(videoFileId, sec, duration, storyboard);
+    },
   };
 };
 

@@ -286,3 +286,20 @@ export const formatClock = (ms: number) => {
   const d = new Date(ms);
   return `${formatTime(ms)}:${pad2(d.getSeconds())}`;
 };
+
+/**
+ * 録画の再生バーの範囲（ファイルの先頭からの秒）。番組の途中から録った・途中で止まった録画は、
+ * unrecorded なら番組の全体まで伸ばして、録っていない部分も出す（ライブの見ていない区間と同じく、再生できない色にする）。
+ * program は録画の中の番組の位置（PlayerControls の ProgramSpan）
+ */
+export const recordedBarSpan = (
+  duration: number,
+  program: { start: number; duration: number } | undefined,
+  unrecorded: boolean,
+): Range =>
+  unrecorded && program
+    ? {
+        from: Math.min(0, program.start),
+        to: Math.max(duration, program.start + program.duration),
+      }
+    : { from: 0, to: duration };

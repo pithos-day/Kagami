@@ -11,6 +11,7 @@ import {
   programAt,
   programBoundaries,
   rangesFrom,
+  recordedBarSpan,
   resolveLiveSeek,
   resolveLiveSeekBy,
   timedFragments,
@@ -302,5 +303,27 @@ describe('rangesFrom', () => {
       { from: T, to: T + 500 },
       { from: T + 1000, to: T + 2000 },
     ]);
+  });
+});
+
+describe('recordedBarSpan', () => {
+  // 30 分（1800 秒）の番組
+  const program = (start: number) => ({ start, duration: 1800 });
+
+  it('番組の 3 分後から録った録画は、番組の開始までバーを伸ばす', () => {
+    expect(recordedBarSpan(1620, program(-180), true)).toEqual({ from: -180, to: 1620 });
+  });
+
+  it('途中で止まった録画は、番組の終わりまで伸ばす', () => {
+    expect(recordedBarSpan(600, program(-180), true)).toEqual({ from: -180, to: 1620 });
+  });
+
+  it('番組を通して録った録画は、ファイルの全体（前後の余りも含む）', () => {
+    expect(recordedBarSpan(1810, program(5), true)).toEqual({ from: 0, to: 1810 });
+  });
+
+  it('出さない設定や、番組が分からなければファイルの全体', () => {
+    expect(recordedBarSpan(1620, program(-180), false)).toEqual({ from: 0, to: 1620 });
+    expect(recordedBarSpan(1620, undefined, true)).toEqual({ from: 0, to: 1620 });
   });
 });

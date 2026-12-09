@@ -22,6 +22,7 @@ import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import type { SpeedSetting } from '../player/SettingsMenu.tsx';
 import { seekRecorded } from '../player/seek.ts';
 import type { AudioTrack } from '../player/session.ts';
+import { recordedBarSpan } from '../player/timeline.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import type { MediaInfo } from '../player/useMediaSession.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
@@ -56,14 +57,14 @@ type Extras = {
 
 /**
  * 録画の実況コメントの表示と、操作部のボタン。
- * ファイルの先頭の放送時刻は録画の長さから見積もる（数秒ずれることがある）
+ * startOf はファイルの先頭の放送時刻（記録がなければ録画の長さから見積もるので、数秒ずれることがある）
  */
 const useComments = (
-  recordedId: number,
+  recorded: { id: number; startAt: number; endAt: number },
   durationSec: number | undefined,
   startOf: (durationSec?: number) => number,
 ) => {
-  const saved = useRecordedComments(recordedId);
+  const saved = useRecordedComments(recorded.id);
   const [enabled, setEnabled] = useCommentsSetting();
   const { heatmap: showHeatmap } = useCommentAppearance();
   const controls = commentsControl(enabled, setEnabled, saved);
@@ -81,19 +82,23 @@ const useComments = (
       />
     ) : null;
   /** 再生バーの上に出す勢いのグラフ。外観設定で消せる */
+  // 再生バーと同じく、録っていない部分まで含めた範囲で数える
   const savedComments = saved.available ? saved.comments : undefined;
-  const heatmap = useMemo(
-    () =>
-      showHeatmap && savedComments && durationSec
-        ? commentHeatmap(savedComments, startOf(durationSec), durationSec)
-        : undefined,
-    [showHeatmap, savedComments, durationSec, startOf],
-  );
+  const { startAt, endAt } = recorded;
+  const heatmap = useMemo(() => {
+    if (!showHeatmap || !savedComments || !durationSec) return undefined;
+    const fileStart = startOf(durationSec);
+    const span = recordedBarSpan(durationSec, programSpan({ startAt, endAt }, fileStart), true);
+    return commentHeatmap(savedComments, fileStart + span.from * 1000, span.to - span.from);
+  }, [showHeatmap, savedComments, durationSec, startOf, startAt, endAt]);
   return { controls, layer, heatmap };
 };
 
 /** ファイルの中の番組の位置。fileStart はファイルの先頭の放送時刻 */
-const programSpan = (recorded: Recorded, fileStart: number): ProgramSpan => ({
+const programSpan = (
+  recorded: { startAt: number; endAt: number },
+  fileStart: number,
+): ProgramSpan => ({
   start: (recorded.startAt - fileStart) / 1000,
   duration: (recorded.endAt - recorded.startAt) / 1000,
 });
@@ -128,7 +133,7 @@ export const RecordedPlayer = ({
   );
   /** ファイルの先頭の放送時刻 */
   const fileStart = startOf(duration.data);
-  const comments = useComments(recorded.id, duration.data, startOf);
+  const comments = useComments(recorded, duration.data, startOf);
   const report = useWatchProgress(recorded.id);
   // 再生速度は画質や音声を変えて操作部を作り直しても保つ
   const [rate, setRate] = useState(1);
