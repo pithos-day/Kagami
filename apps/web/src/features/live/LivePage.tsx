@@ -11,6 +11,7 @@ import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
 import { ClipCreatedNotice, leaveFullscreen, MuteWhile, useClipParam } from '../clips/clipHost.tsx';
 import { LiveClipEditor } from '../clips/clipSources.tsx';
+import { DataRemote } from '../datacast/DataRemote.tsx';
 import { useDataBroadcast } from '../datacast/useDataBroadcast.tsx';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { commentsControl } from '../jikkyo/commentsControl.ts';
@@ -163,7 +164,7 @@ export const LivePage = () => {
               onError={() => setChase(undefined)}
               ref={playerRef}
               renderControls={(media, startPosition, datacastUrl) => {
-                const datacast = dataBroadcast(datacastUrl, program?.id);
+                const datacast = dataBroadcast.session(datacastUrl, program?.id);
                 const timeline: Extract<Timeline, { kind: 'live' }> = {
                   kind: 'live',
                   programStart: program?.startAt,
@@ -321,6 +322,12 @@ export const LivePage = () => {
       <aside className="min-w-0 max-sm:px-4">
         {/* 右上は CM の区間を見つけている状態（試験的な機能を出しているときだけ） */}
         <LiveCmNote marks={cm} />
+        {/* データ放送を出しているあいだは、リモコンをコメントリストの上に置く */}
+        {dataBroadcast.remote && (
+          <div className="mb-4">
+            <DataRemote remote={dataBroadcast.remote} />
+          </div>
+        )}
         {feed && (
           <div className="mb-4">
             <CommentList

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { type AribKeyCode, BMLBrowser, keyCodeToAribKey } from 'web-bml';
+import { type AribKeyCode, BMLBrowser } from 'web-bml';
 import { VIDEO_OVERLAY_ATTR } from '../player/videoOverlay.ts';
 import { createAutoDataButton } from './autoDataButton.ts';
 import { type DatacastStatus, hasDataBroadcast } from './availability.ts';
 import { registerBmlFonts } from './bmlFonts.ts';
+import { type KeyGroup, RemoteKey, type RemoteState } from './remote.ts';
 import { type PlaneRect, pictureRect, planeTransform, type Resolution } from './videoPlane.ts';
 import type { WorkerRequest, WorkerResponse } from './workerProtocol.ts';
 
@@ -14,14 +15,18 @@ type Props = {
   /** 音を出している要素。データ放送の効果音の音量をこれに合わせる */
   sound: HTMLMediaElement;
   onStatus: (status: DatacastStatus) => void;
+  /** リモコンで操作できる状態が変わった。外したら undefined */
+  onRemote: (remote: Remote | undefined) => void;
+};
+
+/** リモコンで操作するためのもの */
+export type Remote = RemoteState & {
+  /** キーを押す（RemoteKey）。押すと、d ボタンを自動で押すのはやめる */
+  press: (key: number) => void;
 };
 
 /** BML の文書の既定の大きさ（load で文書の大きさが分かるまで） */
 const DEFAULT_RESOLUTION: Resolution = { width: 960, height: 540 };
-
-/** リモコンの d ボタン */
-// AribKeyCode は型だけが公開されているので、キーの名前から引く
-const DATA_BUTTON = keyCodeToAribKey('d') as AribKeyCode;
 
 /**
  * データ放送（BML）を映像に重ねて表示する。出しているあいだだけ置く（置くと受信を始め、外すと止める）。
@@ -29,13 +34,15 @@ const DATA_BUTTON = keyCodeToAribKey('d') as AribKeyCode;
  * web-bml は映像を文書の中に置こうとするが、video は React が持っているので動画像プレーンモードにして、
  * 文書が映像を置く場所（videochanged）に合わせて video を transform で縮めて動かす。
  * 映像に重ねる層（字幕・実況コメント）も同じように動かし、映像の枠の中に収める。
- * 操作（リモコン）はまだないので、文書の上のクリックは操作部に通す
+ * BML はクリックで操作するものではないので、文書の上のクリックは操作部に通す。操作はリモコン（onRemote の press）で行う
  */
-export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
+export const DataBroadcast = ({ url, video, sound, onStatus, onRemote }: Props) => {
   const layerRef = useRef<HTMLDivElement>(null);
   const gainRef = useRef<GainNode>(undefined);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
+  const onRemoteRef = useRef(onRemote);
+  onRemoteRef.current = onRemote;
 
   useEffect(() => {
     const layer = layerRef.current;
@@ -110,21 +117,43 @@ export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
     if (video.parentElement) overlays.observe(video.parentElement, { childList: true });
     layout();
 
-    const press = () => {
-      bml.content.processKeyDown(DATA_BUTTON);
-      bml.content.processKeyUp(DATA_BUTTON);
+    const pressKey = (key: number) => {
+      bml.content.processKeyDown(key as AribKeyCode);
+      bml.content.processKeyUp(key as AribKeyCode);
     };
-    // 開いたらデータ放送が見えるように、d ボタンを 1 回押す（どの文書で押すかは autoDataButton.ts）
-    const auto = createAutoDataButton(press);
+    // 開いたらデータ放送が見えるように、d ボタンを押す（どの文書で押すかは autoDataButton.ts）
+    const auto = createAutoDataButton(() => pressKey(RemoteKey.Data));
+
+    // リモコンの状態を知らせる
+    let loaded = false;
+    let usedKeys: ReadonlySet<KeyGroup> = new Set();
+    const press = (key: number) => {
+      if (disposed) return;
+      // 人が操作したら、自動で押すのはやめる（隠したのに出し直さないように）
+      auto.dispose();
+      pressKey(key);
+    };
+    const notifyRemote = () => {
+      if (disposed) return;
+      onRemoteRef.current({ loaded, visible: !invisible, usedKeys, press });
+    };
+
     bml.addEventListener('load', (event) => {
       resolution = event.detail.resolution;
+      loaded = true;
       layout();
       auto.onLoad();
+      notifyRemote();
     });
     bml.addEventListener('invisible', (event) => {
       invisible = event.detail;
       auto.onInvisible(invisible);
       layout();
+      notifyRemote();
+    });
+    bml.addEventListener('usedkeylistchanged', (event) => {
+      usedKeys = event.detail.usedKeyList;
+      notifyRemote();
     });
     bml.addEventListener('videochanged', (event) => {
       plane = event.detail.clientRect;
@@ -155,9 +184,12 @@ export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
     };
     worker.postMessage({ type: 'start', url } satisfies WorkerRequest);
     onStatusRef.current({ kind: 'waiting' });
+    // 文書を開くまでは、リモコンを出して押せないようにしておく
+    notifyRemote();
 
     return () => {
       disposed = true;
+      onRemoteRef.current(undefined);
       auto.dispose();
       worker.terminate();
       resize.disconnect();

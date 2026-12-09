@@ -578,6 +578,23 @@ export const ja = {
   'datacast.hide': 'データ放送を消す',
   'datacast.unavailable.notLive': '録画から再生しているあいだは、データ放送を出せません',
   'datacast.unavailable.noData': 'この番組にはデータ放送がありません',
+  'datacast.remote.title': 'リモコン',
+  'datacast.remote.loading': 'データ放送を読み込んでいます',
+  'datacast.remote.hidden': 'データ放送が隠れています。d ボタンで出すと使えます',
+  'datacast.remote.unused': 'この画面では使いません',
+  'datacast.remote.keyboard':
+    'プレイヤーを選んでいれば、キーボードの矢印・Enter・Backspace・数字・B / R / G / Y でも操作できます',
+  'datacast.remote.up': '上',
+  'datacast.remote.down': '下',
+  'datacast.remote.left': '左',
+  'datacast.remote.right': '右',
+  'datacast.remote.enter': '決定',
+  'datacast.remote.back': '戻る',
+  'datacast.remote.data': 'd ボタン',
+  'datacast.remote.blue': '青',
+  'datacast.remote.red': '赤',
+  'datacast.remote.green': '緑',
+  'datacast.remote.yellow': '黄',
 
   // 実況コメント
   'comments.show': 'コメントを流す',
