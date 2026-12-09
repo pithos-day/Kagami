@@ -155,13 +155,11 @@ type Props = {
   /** 再生バーに黄色で出す CM の区間（試験的な機能）。単位は SeekBar の cm と同じ */
   cm?: readonly Span[];
   /** データ放送（ライブだけ）。出せないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
-  dataBroadcast?: {
-    value: boolean;
-    onChange: (value: boolean) => void;
-    disabledReason?: string;
-    /** 押したキーをデータ放送に渡したら true（そのキーはプレイヤーの操作に使わない） */
-    onKey?: (key: string, onButton: boolean) => boolean;
-  };
+  /**
+   * データ放送が出ているあいだの、キーボードの操作。押したキーをデータ放送に渡したら true（そのキーはプレイヤーの操作に使わない）。
+   * データ放送の出し入れは、プレイヤーの外のリモコンで行う
+   */
+  dataBroadcastKey?: (key: string, onButton: boolean) => boolean;
   /** クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
   /** onStart は始められないときにその理由を返す（その場の再生位置で決まるもの） */
   clip?: { onStart: () => string | undefined; disabledReason?: string };
@@ -188,7 +186,7 @@ export const PlayerControls = ({
   heatmap,
   cm,
   clip,
-  dataBroadcast,
+  dataBroadcastKey,
 }: Props) => {
   const { video, hls } = media;
   // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
@@ -420,7 +418,7 @@ export const PlayerControls = ({
     // データ放送が出ているあいだは、矢印・Enter・数字などをデータ放送の操作に使う。
     // 映像の部分もボタンだが、そこにフォーカスがあるときの Enter はデータ放送に渡す
     const onButton = target.tagName === 'BUTTON' && target !== tapAreaRef.current;
-    if (dataBroadcast?.onKey?.(e.key, onButton)) {
+    if (dataBroadcastKey?.(e.key, onButton)) {
       e.preventDefault();
       return;
     }
@@ -590,25 +588,6 @@ export const PlayerControls = ({
               ) : (
                 <MessageSquareOff className="size-5" />
               )}
-            </IconButton>
-          )}
-          {dataBroadcast && (
-            <IconButton
-              label={
-                dataBroadcast.disabledReason ??
-                (dataBroadcast.value ? t('datacast.hide') : t('datacast.show'))
-              }
-              pressed={dataBroadcast.disabledReason ? undefined : dataBroadcast.value}
-              disabled={dataBroadcast.disabledReason !== undefined}
-              onClick={() => {
-                if (dataBroadcast.disabledReason) flash(dataBroadcast.disabledReason);
-                else dataBroadcast.onChange(!dataBroadcast.value);
-              }}
-            >
-              {/* リモコンの d ボタンに似せる */}
-              <span className="grid size-5 place-items-center rounded border-2 border-current text-xs leading-none font-bold">
-                d
-              </span>
             </IconButton>
           )}
           {(audio || quality || speed || wallClock || timeline.kind === 'live') && (

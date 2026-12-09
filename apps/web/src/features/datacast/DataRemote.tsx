@@ -4,10 +4,16 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../i18n/index.ts';
 import { createStoredFlag } from '../../lib/storedStore.ts';
 import type { Remote } from './DataBroadcast.tsx';
-import { digitKey, REMOTE_LABELS, RemoteKey, remoteKeyDisabledReason } from './remote.ts';
+import {
+  dataButtonAction,
+  digitKey,
+  REMOTE_LABELS,
+  RemoteKey,
+  remoteKeyDisabledReason,
+} from './remote.ts';
 
-/** リモコンを開いているか。最初は開いておく（この端末だけに覚える） */
-const openSetting = createStoredFlag('kagami.datacast.remoteOpen', true);
+/** リモコンのボタンを並べているか。最初はたたんでおく（この端末だけに覚える） */
+const expandedSetting = createStoredFlag('kagami.datacast.remoteExpanded', false);
 
 /** 押せない理由を出しておく時間 */
 const NOTICE_MS = 3000;
@@ -22,11 +28,22 @@ const COLORS = [
 const DIGITS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 /**
- * データ放送のリモコン。データ放送を出しているあいだ、コメントリストの上（スマホでは番組情報の下）に置く。
- * 今の文書が使わないキーは押せなくし、押したら理由を出す
+ * データ放送のリモコン。ライブを見ているあいだ、コメントリストの上（スマホでは番組情報の下）に置く。
+ * データ放送の出し入れも、見出しの行の d ボタンで行う（dataButtonAction）。
+ * 押せないボタン（データ放送のない番組の d、今の文書が使わないキーなど）は薄くし、押したら理由を出す
+ * - remote: データ放送を出しているあいだの文書の状態と、キーを押す関数。出していなければ undefined
+ * - disabledReason: データ放送を出せない理由
  */
-export const DataRemote = ({ remote }: { remote: Remote }) => {
-  const open = openSetting.use();
+export const DataRemote = ({
+  remote,
+  disabledReason,
+  onOpenChange,
+}: {
+  remote: Remote | undefined;
+  disabledReason: string | undefined;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  const expanded = expandedSetting.use();
   const [notice, setNotice] = useState<string>();
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
@@ -55,7 +72,7 @@ export const DataRemote = ({ remote }: { remote: Remote }) => {
         )}
         onClick={() => {
           if (reason !== undefined) flash(reason);
-          else remote.press(code);
+          else remote?.press(code);
         }}
       >
         {content}
@@ -63,42 +80,87 @@ export const DataRemote = ({ remote }: { remote: Remote }) => {
     );
   };
 
+  const dataAction = dataButtonAction(remote);
+  const pressData = () => {
+    if (disabledReason !== undefined) return flash(disabledReason);
+    switch (dataAction) {
+      case 'open':
+        onOpenChange(true);
+        expandedSetting.set(true);
+        break;
+      case 'close':
+        onOpenChange(false);
+        break;
+      case 'press':
+        remote?.press(RemoteKey.Data);
+        break;
+    }
+  };
+  const dataLabel =
+    disabledReason ??
+    (dataAction === 'open'
+      ? t('datacast.show')
+      : dataAction === 'close'
+        ? t('datacast.hide')
+        : t('datacast.remote.hidden'));
+
   const status =
     notice ??
-    (!remote.loaded
-      ? t('datacast.remote.loading')
-      : !remote.visible
-        ? t('datacast.remote.hidden')
-        : undefined);
+    disabledReason ??
+    (!remote
+      ? undefined
+      : !remote.loaded
+        ? t('datacast.remote.loading')
+        : !remote.visible
+          ? t('datacast.remote.hidden')
+          : undefined);
 
   return (
     <section className="overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10">
-      <button
-        type="button"
-        className="flex w-full items-center gap-2 border-0 bg-transparent px-3 py-2.5 text-left"
-        aria-expanded={open}
-        onClick={() => openSetting.set(!open)}
-      >
-        <ChevronDown
-          className={cn('size-5 shrink-0 transition-transform', open && 'rotate-180')}
-          aria-hidden
-        />
-        <h2 className="m-0 shrink-0 text-base font-bold">{t('datacast.remote.title')}</h2>
-        <span className="min-w-0 truncate text-xs text-muted-foreground" aria-live="polite">
-          {status}
-        </span>
-      </button>
-      {open && (
+      <div className="flex items-center gap-1 py-1.5 pr-2 pl-3">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 py-1 text-left"
+          aria-expanded={expanded}
+          title={expanded ? t('datacast.remote.collapse') : t('datacast.remote.expand')}
+          onClick={() => expandedSetting.set(!expanded)}
+        >
+          <ChevronDown
+            className={cn('size-5 shrink-0 transition-transform', expanded && 'rotate-180')}
+            aria-hidden
+          />
+          <h2 className="m-0 shrink-0 text-base font-bold">{t('datacast.remote.title')}</h2>
+          <span className="min-w-0 truncate text-xs text-muted-foreground" aria-live="polite">
+            {status}
+          </span>
+        </button>
+        {/* d ボタン。出しているあいだは押した見た目にする */}
+        <button
+          type="button"
+          aria-label={dataLabel}
+          aria-pressed={disabledReason === undefined ? remote !== undefined : undefined}
+          aria-disabled={disabledReason !== undefined}
+          title={dataLabel}
+          className={cn(
+            'grid h-8 shrink-0 place-items-center rounded-lg border-0 px-3 font-mono text-base font-bold transition-opacity active:translate-y-px',
+            remote
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-secondary text-secondary-foreground',
+            disabledReason !== undefined && 'opacity-35',
+          )}
+          onClick={pressData}
+        >
+          d
+        </button>
+      </div>
+      {expanded && (
         <div className="flex flex-col items-center gap-2 px-3 pb-3">
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-3">
-            {/* d・戻る と十字キー */}
-            <div className="grid grid-cols-3 gap-1.5">
-              {key(RemoteKey.Data, 'd', 'font-mono text-base')}
-              <span />
-              {key(RemoteKey.Back, t('datacast.remote.back'), 'text-xs')}
+            {/* 十字キーと戻る */}
+            <div className="grid grid-cols-3 content-center gap-1.5">
               <span />
               {key(RemoteKey.Up, <ChevronUp className="size-5" aria-hidden />)}
-              <span />
+              {key(RemoteKey.Back, t('datacast.remote.back'), 'text-xs')}
               {key(RemoteKey.Left, <ChevronLeft className="size-5" aria-hidden />)}
               {key(RemoteKey.Enter, t('datacast.remote.enter'), 'text-xs')}
               {key(RemoteKey.Right, <ChevronRight className="size-5" aria-hidden />)}

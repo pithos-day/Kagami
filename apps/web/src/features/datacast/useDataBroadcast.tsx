@@ -1,6 +1,8 @@
 import { lazy, Suspense, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { type DatacastStatus, datacastDisabledReason } from './availability.ts';
 import type { Remote } from './DataBroadcast.tsx';
+import { DataRemote } from './DataRemote.tsx';
 import { keyboardToRemote } from './remote.ts';
 
 // web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
@@ -12,10 +14,10 @@ const IDLE: DatacastStatus = { kind: 'idle' };
 
 /**
  * データ放送を出すかと、受信の状態を持つ。データ放送の URL はセッションができてから分かるので、
- * session に操作部を作るときの URL を渡し、ボタンの設定と映像に重ねる層を受け取る。
+ * session に操作部を作るときの URL を渡し、映像に重ねる層とリモコンを受け取る。
  * 受信の状態はセッションと番組ごと。チャンネルや番組が変わると調べ直す
  * （データ放送のない番組では層を外すので、次の番組の PMT を受け取れない）。
- * remote は、データ放送を出しているあいだのリモコン（プレイヤーの外に置く）。出していなければ undefined
+ * データ放送の出し入れはリモコンの d ボタンで行う（プレイヤーの操作部には置かない）
  */
 export const useDataBroadcast = () => {
   const [open, setOpen] = useState(false);
@@ -28,22 +30,18 @@ export const useDataBroadcast = () => {
     const current = url !== undefined && status?.key === key ? status.value : IDLE;
     const disabledReason = datacastDisabledReason(url, current);
     const active = open && disabledReason === undefined && url !== undefined;
+    const activeRemote = active ? remote : undefined;
     return {
-      control: {
-        value: active,
-        onChange: setOpen,
-        disabledReason,
-        /**
-         * プレイヤーで押したキーを、データ放送が見えていれば渡す。渡したら true
-         * - onButton: ボタンにフォーカスがある（Enter はそのボタンを押すのに使う）
-         */
-        onKey: (key: string, onButton: boolean) => {
-          if (!active || !remote) return false;
-          const remoteKey = keyboardToRemote(key, onButton, remote);
-          if (remoteKey === undefined) return false;
-          remote.press(remoteKey);
-          return true;
-        },
+      /**
+       * プレイヤーで押したキーを、データ放送が見えていれば渡す。渡したら true
+       * - onButton: ボタンにフォーカスがある（Enter はそのボタンを押すのに使う）
+       */
+      onKey: (key: string, onButton: boolean) => {
+        if (!activeRemote) return false;
+        const remoteKey = keyboardToRemote(key, onButton, activeRemote);
+        if (remoteKey === undefined) return false;
+        activeRemote.press(remoteKey);
+        return true;
       },
       layer: (video: HTMLVideoElement, sound: HTMLMediaElement) =>
         active && (
@@ -58,8 +56,19 @@ export const useDataBroadcast = () => {
             />
           </Suspense>
         ),
+      /** リモコンを slot（プレイヤーの外）に置く */
+      remote: (slot: HTMLElement | null) =>
+        slot &&
+        createPortal(
+          <DataRemote
+            remote={activeRemote}
+            disabledReason={disabledReason}
+            onOpenChange={setOpen}
+          />,
+          slot,
+        ),
     };
   };
 
-  return { session, remote };
+  return session;
 };

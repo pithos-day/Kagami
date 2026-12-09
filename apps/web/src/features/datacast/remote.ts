@@ -49,19 +49,33 @@ export type RemoteState = {
 };
 
 /**
- * キーを押せない理由。押せるなら undefined。
- * 隠れているデータ放送は、テレビと同じく d ボタンしか受けない
+ * d 以外のキーを押せない理由。押せるなら undefined。
+ * 隠れているデータ放送は、テレビと同じく d ボタンしか受けない。
+ * state が undefined なのはデータ放送を出していないとき
  */
 export const remoteKeyDisabledReason = (
   key: number,
   state: RemoteState | undefined,
 ): string | undefined => {
-  if (!state?.loaded) return t('datacast.remote.loading');
+  if (!state) return t('datacast.remote.closed');
+  if (!state.loaded) return t('datacast.remote.loading');
   if (key === RemoteKey.Data) return undefined;
   if (!state.visible) return t('datacast.remote.hidden');
   const group = keyGroup(key);
   if (group && !state.usedKeys.has(group)) return t('datacast.remote.unused');
   return undefined;
+};
+
+/**
+ * リモコンの d ボタンで何をするか。テレビの d ボタンと同じく、1 つのボタンで出し入れする
+ * - open: 受信を始めて出す（出るまで d を自動で押す）
+ * - close: 閉じて受信をやめる（出ているとき、読み込みを待っているとき）
+ * - press: 文書に d を送る（開いているのに隠れているとき。自動で出しきれなかった局や、番組が変わって最初の文書に戻ったとき）
+ */
+export const dataButtonAction = (state: RemoteState | undefined): 'open' | 'close' | 'press' => {
+  if (!state) return 'open';
+  if (state.loaded && !state.visible) return 'press';
+  return 'close';
 };
 
 /** キーボードのキー（KeyboardEvent.key）から、リモコンのキー。d はプレイヤーの実況コメントの切り替えに使うので割り当てない */
@@ -121,7 +135,6 @@ export const REMOTE_LABELS: Record<number, { label: MessageKey; keyboard?: strin
   [RemoteKey.Right]: { label: 'datacast.remote.right', keyboard: '→' },
   [RemoteKey.Enter]: { label: 'datacast.remote.enter', keyboard: 'Enter' },
   [RemoteKey.Back]: { label: 'datacast.remote.back', keyboard: 'Backspace' },
-  [RemoteKey.Data]: { label: 'datacast.remote.data' },
   [RemoteKey.Blue]: { label: 'datacast.remote.blue', keyboard: 'B' },
   [RemoteKey.Red]: { label: 'datacast.remote.red', keyboard: 'R' },
   [RemoteKey.Green]: { label: 'datacast.remote.green', keyboard: 'G' },

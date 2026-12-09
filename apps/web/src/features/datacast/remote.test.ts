@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dataButtonAction,
   digitKey,
   type KeyGroup,
   keyboardToRemote,
@@ -16,9 +17,9 @@ const state = (patch: Partial<RemoteState> = {}): RemoteState => ({
 });
 
 describe('remoteKeyDisabledReason', () => {
-  it('文書を開くまでは、d ボタンも押せない', () => {
-    expect(remoteKeyDisabledReason(RemoteKey.Data, undefined)).toBeDefined();
-    expect(remoteKeyDisabledReason(RemoteKey.Data, state({ loaded: false }))).toBeDefined();
+  it('出していない・文書を開くまでは押せない', () => {
+    expect(remoteKeyDisabledReason(RemoteKey.Enter, undefined)).toBeDefined();
+    expect(remoteKeyDisabledReason(RemoteKey.Enter, state({ loaded: false }))).toBeDefined();
   });
 
   it('隠れているあいだは d ボタンだけ押せる', () => {
@@ -74,5 +75,20 @@ describe('keyboardToRemote', () => {
     expect(keyboardToRemote('1', false, state({ usedKeys: new Set(['numeric-tuning']) }))).toBe(
       digitKey(1),
     );
+  });
+});
+
+describe('dataButtonAction', () => {
+  it('出していなければ出す', () => {
+    expect(dataButtonAction(undefined)).toBe('open');
+  });
+
+  it('出ているとき・読み込みを待っているときは閉じる', () => {
+    expect(dataButtonAction(state())).toBe('close');
+    expect(dataButtonAction(state({ loaded: false, visible: false }))).toBe('close');
+  });
+
+  it('開いているのに隠れていれば、文書に d を送る', () => {
+    expect(dataButtonAction(state({ visible: false }))).toBe('press');
   });
 });
