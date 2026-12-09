@@ -22,6 +22,7 @@ var preferenceValidators = map[string]func(string) bool{
 	"kagami.showSubChannels":      oneOf("on", "off"),
 	"kagami.player.clock":         oneOf("on", "off"),
 	"kagami.player.beforeProgram": oneOf("on", "off"),
+	"kagami.player.unrecorded":    oneOf("on", "off"),
 	"kagami.experimental.show":    oneOf("on", "off"),
 	"kagami.commentAppearance": jsonObject(map[string]func(any) bool{
 		"opacity":   numberIn(0.1, 1),
