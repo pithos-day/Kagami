@@ -185,10 +185,12 @@ export const CommentLayer = ({ video, comments, wallTime }: Props) => {
         lastWall = wall;
         return;
       }
-      // 前の描画からこの描画までに投稿されたコメントを出す
+      // 前の描画からこの描画までに投稿されたコメントを出す。
+      // タブを隠していると描画が止まり、戻ったときに数秒分がまとめて来るので、
+      // 投稿からの経過の分だけ進めて出し、一斉に右端から流れないようにする
       for (let i = firstAfter(comments, lastWall); i < comments.length; i++) {
         if (comments[i].at > wall) break;
-        show(comments[i]);
+        show(comments[i], wall - comments[i].at);
       }
       lastWall = wall;
     };
