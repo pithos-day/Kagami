@@ -561,6 +561,12 @@ export const ja = {
     'HTTPS で開いていないので、ブラウザがピクチャー イン ピクチャーを許可しません',
   'player.pip.failed': 'ピクチャー イン ピクチャーを開けません: {reason}',
 
+  // データ放送
+  'datacast.show': 'データ放送を出す',
+  'datacast.hide': 'データ放送を消す',
+  'datacast.unavailable.notLive': '録画から再生しているあいだは、データ放送を出せません',
+  'datacast.unavailable.noData': 'この番組にはデータ放送がありません',
+
   // 実況コメント
   'comments.show': 'コメントを流す',
   'comments.hide': 'コメントを消す',

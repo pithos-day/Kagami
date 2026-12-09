@@ -17,8 +17,8 @@ type Props = {
   onSignal?: (signal: Signal) => void;
   /** 音を消して再生する */
   muted?: boolean;
-  /** 再生中に重ねる操作部 */
-  renderControls?: (media: Media, startPosition: number) => ReactNode;
+  /** 再生中に重ねる操作部。datacastUrl はライブのデータ放送のパケットを流す URL */
+  renderControls?: (media: Media, startPosition: number, datacastUrl?: string) => ReactNode;
   /** 開始に失敗したか、再生中に止まったとき */
   onError?: (error: Error) => void;
   /** プレイヤーの枠。全画面にするときに使う */
@@ -66,7 +66,9 @@ export const SessionPlayer = ({
           )}
         </div>
       )}
-      {session.status === 'ready' && media && renderControls?.(media, session.startPosition)}
+      {session.status === 'ready' &&
+        media &&
+        renderControls?.(media, session.startPosition, session.datacastUrl)}
     </PlayerFrame>
   );
 };

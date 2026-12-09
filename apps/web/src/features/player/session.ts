@@ -36,6 +36,8 @@ export type PlaybackSession = {
   playlistUrl: string;
   /** 録画の実際の開始位置（秒）。バイト位置で読み始めるので、指定した位置と少しずれる */
   startPosition: number;
+  /** データ放送（BML）の表示に要るパケットを流す URL。ライブだけ */
+  datacastUrl?: string;
   stop: () => Promise<void>;
 };
 

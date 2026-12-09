@@ -11,6 +11,7 @@ import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { OnAirList } from '../channels/OnAirList.tsx';
 import { ClipCreatedNotice, leaveFullscreen, MuteWhile, useClipParam } from '../clips/clipHost.tsx';
 import { LiveClipEditor } from '../clips/clipSources.tsx';
+import { useDataBroadcast } from '../datacast/useDataBroadcast.tsx';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { commentsControl } from '../jikkyo/commentsControl.ts';
 import { LiveComments } from '../jikkyo/LiveComments.tsx';
@@ -66,6 +67,7 @@ export const LivePage = () => {
   const quality = selected ?? qualities.defaultName;
   const [captions, setCaptions] = useCaptionsSetting();
   const [comments, setComments] = useCommentsSetting();
+  const dataBroadcast = useDataBroadcast();
   const playerRef = useRef<HTMLDivElement>(null);
   const [audio, setAudio] = useState<AudioTrack>('main');
   const [signal, setSignal] = useState<{ key: string; value: Signal }>();
@@ -160,7 +162,8 @@ export const LivePage = () => {
               // 録画から再生できなくなったら（録画を消したなど）、ライブに戻る
               onError={() => setChase(undefined)}
               ref={playerRef}
-              renderControls={(media, startPosition) => {
+              renderControls={(media, startPosition, datacastUrl) => {
+                const datacast = dataBroadcast(datacastUrl, program?.id);
                 const timeline: Extract<Timeline, { kind: 'live' }> = {
                   kind: 'live',
                   programStart: program?.startAt,
@@ -185,6 +188,7 @@ export const LivePage = () => {
                 };
                 return (
                   <>
+                    {datacast.layer(media.video)}
                     {comments && feed && (
                       <LiveComments
                         key={jikkyoId}
@@ -227,6 +231,7 @@ export const LivePage = () => {
                       }
                       captions={{ value: captions, onChange: setCaptions }}
                       comments={commentsControl(comments, setComments, jikkyo)}
+                      dataBroadcast={datacast.control}
                       clip={{
                         onStart: () => {
                           leaveFullscreen();

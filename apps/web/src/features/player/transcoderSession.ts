@@ -56,6 +56,7 @@ export const startTranscoderSession: StartSession = async ({
   const session: PlaybackSession = {
     playlistUrl: created.playlistUrl,
     startPosition: 0,
+    datacastUrl: source.kind === 'live' ? `${BASE}/sessions/${id}/datacast` : undefined,
     stop: async () => {
       clearInterval(timer);
       removePageHide();

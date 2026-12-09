@@ -8,3 +8,8 @@ verifyDepsBeforeRun: false
 peerDependencyRules:
   allowedVersions:
     openapi-typescript>typescript: "6"
+
+# web-bml の css は GitHub の tarball（reworkcss/css のフォーク）を URL で指定していて、pnpm 11 はサブ依存の URL を拒否する。
+# 同じ API の保守されているフォークで、空の宣言（color:;）も同じく通す @adobe/css-tools に差し替える
+overrides:
+  web-bml>css: npm:@adobe/css-tools@5.0.0

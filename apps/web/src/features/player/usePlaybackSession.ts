@@ -4,7 +4,7 @@ import type { PlaybackSource, Signal } from './session.ts';
 
 type State =
   | { status: 'starting' }
-  | { status: 'ready'; playlistUrl: string; startPosition: number }
+  | { status: 'ready'; playlistUrl: string; startPosition: number; datacastUrl?: string }
   | { status: 'error'; error: Error };
 
 const toError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)));
@@ -51,6 +51,7 @@ export const usePlaybackSession = (
           status: 'ready',
           playlistUrl: session.playlistUrl,
           startPosition: session.startPosition,
+          datacastUrl: session.datacastUrl,
         });
       },
       (error: unknown) => {

@@ -131,6 +131,8 @@ type Props = {
   heatmap?: readonly number[];
   /** 再生バーに黄色で出す CM の区間（試験的な機能）。単位は SeekBar の cm と同じ */
   cm?: readonly Span[];
+  /** データ放送（ライブだけ）。出せないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
+  dataBroadcast?: { value: boolean; onChange: (value: boolean) => void; disabledReason?: string };
   /** クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
   /** onStart は始められないときにその理由を返す（その場の再生位置で決まるもの） */
   clip?: { onStart: () => string | undefined; disabledReason?: string };
@@ -157,6 +159,7 @@ export const PlayerControls = ({
   heatmap,
   cm,
   clip,
+  dataBroadcast,
 }: Props) => {
   const { video, hls } = media;
   // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
@@ -542,6 +545,25 @@ export const PlayerControls = ({
               ) : (
                 <MessageSquareOff className="size-5" />
               )}
+            </IconButton>
+          )}
+          {dataBroadcast && (
+            <IconButton
+              label={
+                dataBroadcast.disabledReason ??
+                (dataBroadcast.value ? t('datacast.hide') : t('datacast.show'))
+              }
+              pressed={dataBroadcast.disabledReason ? undefined : dataBroadcast.value}
+              disabled={dataBroadcast.disabledReason !== undefined}
+              onClick={() => {
+                if (dataBroadcast.disabledReason) flash(dataBroadcast.disabledReason);
+                else dataBroadcast.onChange(!dataBroadcast.value);
+              }}
+            >
+              {/* リモコンの d ボタンに似せる */}
+              <span className="grid size-5 place-items-center rounded border-2 border-current text-xs leading-none font-bold">
+                d
+              </span>
             </IconButton>
           )}
           {(audio || quality || speed || wallClock || timeline.kind === 'live') && (
