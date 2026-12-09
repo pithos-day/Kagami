@@ -149,6 +149,9 @@ const useBar = (
   });
 };
 
+/** 録画の終わりより右の録っていない部分を押したときに、終わりからどれだけ手前へ動くか（秒） */
+const UNRECORDED_END_MARGIN_SEC = 3;
+
 /**
  * 録画の再生バー。位置はファイルの先頭からの秒（current）。番組の途中から録った・途中で止まった録画は、
  * unrecorded（設定）なら番組の全体までバーを伸ばし、録っていない部分は再生できない色にする。そこを押すと録画の端へ動く
@@ -181,7 +184,11 @@ const fileBar = ({
     ranges: [{ from: ratio(0), to: ratio(duration) }],
     maxSeekable: 1,
     cm: cmRatios(cm, ratio),
-    seek: (r) => seekTo(Math.max(0, Math.min(duration, secAt(r)))),
+    // 録っていない部分を押したら録画の端へ。右の端（途中で止まった・録画中）は、終わってしまわないよう少し手前にする
+    seek: (r) => {
+      const sec = secAt(r);
+      seekTo(sec > duration ? Math.max(0, duration - UNRECORDED_END_MARGIN_SEC) : Math.max(0, sec));
+    },
     label: (r) => formatProgramTime(secAt(r) - (program?.start ?? 0)),
     preview: (r) => {
       const sec = secAt(r);
