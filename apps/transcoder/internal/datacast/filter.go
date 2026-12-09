@@ -29,10 +29,11 @@ func isDataStream(streamType byte) bool {
 // Filter は TS を受け取り、データ放送に要るパケットを emit に渡す。Write の区切りはパケットにそろっていなくてよい。
 // 1 本の入力ごとに作る（途中から読み始めた入力の続きとして扱わない）
 type Filter struct {
-	emit func([]byte)
+	emit Emit
 
 	rest []byte
 	out  []byte
+	keep []byte
 
 	// PAT に載った PMT の PID
 	pmtPIDs map[int]bool
@@ -44,8 +45,13 @@ type Filter struct {
 	sections map[int]*sectionReader
 }
 
-// NewFilter は抜き出したパケットを emit に渡す Filter を作る。emit に渡したスライスは呼び出しのあと使い回す
-func NewFilter(emit func([]byte)) *Filter {
+// Emit は抜き出したパケットを受け取る。out はすべて、keep はそのうち後からつないだ人に渡し直してよいもの
+// （時刻の TOT と PCR を除く。古い時刻を渡すと、データ放送の時計が戻る）。
+// 渡したスライスは呼び出しのあと使い回す
+type Emit func(out, keep []byte)
+
+// NewFilter は抜き出したパケットを emit に渡す Filter を作る
+func NewFilter(emit Emit) *Filter {
 	return &Filter{
 		emit:     emit,
 		pmtPIDs:  map[int]bool{},
@@ -80,8 +86,9 @@ func (f *Filter) Write(b []byte) (int, error) {
 	}
 	f.rest = append(f.rest, b...)
 	if len(f.out) > 0 {
-		f.emit(f.out)
+		f.emit(f.out, f.keep)
 		f.out = f.out[:0]
+		f.keep = f.keep[:0]
 	}
 	return n, nil
 }
@@ -95,9 +102,13 @@ func (f *Filter) packet(p []byte) {
 	case pid == patPID || f.pmtPIDs[pid]:
 		// 先に通してから読む（PMT が変わったパケットも、web-bml が同じ順で受け取れるように）
 		f.out = append(f.out, p...)
+		f.keep = append(f.keep, p...)
 		f.readSections(pid, p)
-	case pid == nitPID || pid == sdtPID || pid == eitPID || pid == totPID || pid == bitPID || pid == sitPID || f.dataPIDs[pid]:
+	case pid == totPID:
 		f.out = append(f.out, p...)
+	case pid == nitPID || pid == sdtPID || pid == eitPID || pid == bitPID || pid == sitPID || f.dataPIDs[pid]:
+		f.out = append(f.out, p...)
+		f.keep = append(f.keep, p...)
 	case pid == f.pcrPID:
 		if pcr := pcrOnly(p); pcr != nil {
 			f.out = append(f.out, pcr...)

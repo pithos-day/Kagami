@@ -94,7 +94,7 @@ func pids(b []byte) []int {
 func run(t *testing.T, packets [][]byte, chunk int) []byte {
 	t.Helper()
 	var out []byte
-	f := NewFilter(func(b []byte) { out = append(out, b...) })
+	f := NewFilter(func(b, _ []byte) { out = append(out, b...) })
 	all := bytes.Join(packets, nil)
 	for len(all) > 0 {
 		n := min(chunk, len(all))
@@ -214,4 +214,25 @@ func equal(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+func TestFilterKeepsNoTimeForReplay(t *testing.T) {
+	var cc0, cc1 byte
+	var packets [][]byte
+	packets = append(packets, sectionPackets(0, patSection(0x1f0), &cc0)...)
+	packets = append(packets, sectionPackets(0x1f0, pmtSection(0x1ff, []es{{0x0d, 0x140, 0}}), &cc1)...)
+	packets = append(packets, payloadPacket(0x140, 1), payloadPacket(0x014, 2), pcrPacket(0x1ff), payloadPacket(0x012, 3))
+	var out, keep []byte
+	f := NewFilter(func(o, k []byte) {
+		out = append(out, o...)
+		keep = append(keep, k...)
+	})
+	f.Write(bytes.Join(packets, nil))
+	if got, want := pids(out), []int{0, 0x1f0, 0x140, 0x014, 0x1ff, 0x012}; !equal(got, want) {
+		t.Fatalf("out の PID が %x、want %x", got, want)
+	}
+	// 渡し直すと時計が戻るので、TOT と PCR は除く
+	if got, want := pids(keep), []int{0, 0x1f0, 0x140, 0x012}; !equal(got, want) {
+		t.Fatalf("keep の PID が %x、want %x", got, want)
+	}
 }
