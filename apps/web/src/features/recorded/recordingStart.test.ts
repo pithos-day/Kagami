@@ -13,6 +13,13 @@ describe('recordingStartAt', () => {
   it('途中から録ったなら、番組の終わりから長さを引く', () => {
     expect(recordingStartAt(start, end, 1200)).toBe(end - 1_200_000);
   });
+
+  it('録画中なら、長さを測った時刻から長さを引く', () => {
+    // 15:30 に測って 5 分。番組の開始から録っているなら番組の開始時刻
+    const at = start + 1_200_000;
+    expect(recordingStartAt(start, end, 300, at)).toBe(at - 300_000);
+    expect(recordingStartAt(start, end, 1195, at)).toBe(start);
+  });
 });
 
 describe('fileStartAt', () => {

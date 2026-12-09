@@ -396,13 +396,13 @@ func TestArchiveKeepsRecordingStart(t *testing.T) {
 	}
 
 	// 再生するファイルごとに先頭の時刻を選ぶ。記録がなければ番組の時刻と長さから見積もる
-	if got := srv.fileStartAt(5, 51, 0, 3_600_000, 3000); got != 90_000 {
+	if got := srv.fileStartAt(5, 51, 0, 3_600_000, 3000, 0); got != 90_000 {
 		t.Errorf("TS: %d", got)
 	}
-	if got := srv.fileStartAt(5, 52, 0, 3_600_000, 3000); got != 60_000 {
+	if got := srv.fileStartAt(5, 52, 0, 3_600_000, 3000, 0); got != 60_000 {
 		t.Errorf("mp4: %d", got)
 	}
-	if got := srv.fileStartAt(9, 91, 0, 3_600_000, 3000); got != 600_000 {
+	if got := srv.fileStartAt(9, 91, 0, 3_600_000, 3000, 0); got != 600_000 {
 		t.Errorf("記録のない録画: %d", got)
 	}
 }

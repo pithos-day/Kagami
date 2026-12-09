@@ -377,7 +377,12 @@ func (srv *Server) pickThumbnail(ctx context.Context, recordedID, videoFileID in
 	if d.Duration <= 0 {
 		return scene, "", errors.New("録画の長さが分かりません")
 	}
-	fileStart := srv.fileStartAt(recordedID, videoFileID, rec.StartAt, rec.EndAt, d.Duration)
+	// 録画中なら、いま測った長さで見積もる
+	var recordingAt int64
+	if rec.IsRecording {
+		recordingAt = time.Now().UnixMilli()
+	}
+	fileStart := srv.fileStartAt(recordedID, videoFileID, rec.StartAt, rec.EndAt, d.Duration, recordingAt)
 	span := spanOf(rec.StartAt, rec.EndAt, fileStart, d.Duration)
 	var cm [][2]float64
 	if avoidCM {

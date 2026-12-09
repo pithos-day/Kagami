@@ -27,14 +27,22 @@ func TestRecordingStartAt(t *testing.T) {
 	// web の recordingStart.test.ts と同じ例
 	start := time.Date(2026, 12, 4, 15, 10, 0, 0, time.UTC).UnixMilli()
 	end := time.Date(2026, 12, 4, 16, 0, 0, 0, time.UTC).UnixMilli()
-	if got := recordingStartAt(start, end, 3006.9); got != start {
+	if got := recordingStartAt(start, end, 3006.9, 0); got != start {
 		t.Errorf("番組を通して録ったなら、番組の開始時刻: %d", got)
 	}
-	if got := recordingStartAt(start, end, 0); got != start {
+	if got := recordingStartAt(start, end, 0, 0); got != start {
 		t.Errorf("長さが分からなければ、番組の開始時刻: %d", got)
 	}
-	if got := recordingStartAt(start, end, 1200); got != end-1_200_000 {
+	if got := recordingStartAt(start, end, 1200, 0); got != end-1_200_000 {
 		t.Errorf("途中から録ったなら、番組の終わりから長さを引く: %d", got)
+	}
+	// 録画中なら、長さを測った時刻から長さを引く
+	at := start + 1_200_000
+	if got := recordingStartAt(start, end, 300, at); got != at-300_000 {
+		t.Errorf("途中から録っている録画中: %d", got)
+	}
+	if got := recordingStartAt(start, end, 1195, at); got != start {
+		t.Errorf("番組の開始から録っている録画中: %d", got)
 	}
 }
 

@@ -67,7 +67,9 @@ export const RecordedDetailPage = () => {
     files?.find((file) => file.type === 'encoded') ??
     files?.find((file) => file.type === 'ts');
   // CM の区間。mp4 にエンコードしてから 1 回だけ検出し、その mp4 を再生しているときに出す。NHK では出さない
-  const playingDuration = useVideoDuration(playingFile?.id).data;
+  const playingDurationQuery = useVideoDuration(playingFile?.id);
+  const playingDuration = playingDurationQuery.data;
+  const playingDurationAt = playingDurationQuery.dataUpdatedAt;
   const cm = useRecordedCm({
     recordedId,
     targetFileId: cmTargetFile(files, archive?.encodedVideoFileId)?.id,
@@ -79,7 +81,13 @@ export const RecordedDetailPage = () => {
       recorded.data !== undefined &&
       startedLate(
         recorded.data.startAt,
-        fileStartAt(recorded.data, playingFile?.id, archive, playingDuration),
+        fileStartAt(
+          recorded.data,
+          playingFile?.id,
+          archive,
+          playingDuration,
+          recorded.data.isRecording ? playingDurationAt : undefined,
+        ),
       ),
     noCm: hasNoCm(channel),
   });

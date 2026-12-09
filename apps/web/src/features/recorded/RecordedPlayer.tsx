@@ -35,6 +35,7 @@ type Recorded = {
   id: number;
   startAt: number;
   endAt: number;
+  isRecording?: boolean;
   name: string;
   channelId?: number;
   thumbnails?: number[];
@@ -133,9 +134,15 @@ export const RecordedPlayer = ({
   const archive = meta.data?.archives[recorded.id];
   /** 再生するファイルの先頭の放送時刻。録画中は長さが伸びるので、長さから求め直せるようにする */
   const { startAt, endAt } = recorded;
+  // 録画中は、長さを測ったときが録画の終わり。長さは伸びていくので、測ったときの長さで見積もる
+  const recordingAt = recorded.isRecording ? duration.dataUpdatedAt : undefined;
+  const measured = duration.data;
   const startOf = useCallback(
-    (durationSec?: number) => fileStartAt({ startAt, endAt }, file.id, archive, durationSec),
-    [startAt, endAt, file.id, archive],
+    (durationSec?: number) =>
+      recordingAt !== undefined
+        ? fileStartAt({ startAt, endAt }, file.id, archive, measured, recordingAt)
+        : fileStartAt({ startAt, endAt }, file.id, archive, durationSec),
+    [startAt, endAt, file.id, archive, recordingAt, measured],
   );
   /** ファイルの先頭の放送時刻 */
   const fileStart = startOf(duration.data);

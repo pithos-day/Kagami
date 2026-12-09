@@ -7,12 +7,22 @@ const LATE_START_MS = MINUTE_MS;
 /**
  * 録画ファイルの先頭の放送時刻（ミリ秒）の見積もり。
  * 普通は番組の開始時刻（ファイルは番組より数秒長いだけ）。番組の途中から録画したときは、
- * 番組の終わりまで録ったとみなして、終わりから長さを引く
+ * 番組の終わりまで録ったとみなして、終わりから長さを引く。
+ * 録画中なら recordingAt（長さを測った時刻）が録画の終わりなので、そこから長さを引く
  */
-export const recordingStartAt = (startAt: number, endAt: number, durationSec?: number) => {
+export const recordingStartAt = (
+  startAt: number,
+  endAt: number,
+  durationSec?: number,
+  recordingAt?: number,
+) => {
   if (durationSec === undefined || !Number.isFinite(durationSec) || durationSec <= 0)
     return startAt;
   const fileMs = durationSec * 1000;
+  if (recordingAt !== undefined) {
+    const start = recordingAt - fileMs;
+    return start - startAt < LATE_START_MS ? startAt : start;
+  }
   return fileMs < endAt - startAt - LATE_START_MS ? endAt - fileMs : startAt;
 };
 
@@ -28,13 +38,15 @@ export const fileStartAt = (
     | Pick<RecordedArchive, 'tsVideoFileId' | 'encodedVideoFileId' | 'tsStartAt' | 'encodedStartAt'>
     | undefined,
   durationSec?: number,
+  /** 録画中なら、長さを測った時刻（ミリ秒） */
+  recordingAt?: number,
 ) => {
   if (archive && fileId !== undefined) {
     if (fileId === archive.encodedVideoFileId && archive.encodedStartAt)
       return archive.encodedStartAt;
     if (fileId === archive.tsVideoFileId && archive.tsStartAt) return archive.tsStartAt;
   }
-  return recordingStartAt(recorded.startAt, recorded.endAt, durationSec);
+  return recordingStartAt(recorded.startAt, recorded.endAt, durationSec, recordingAt);
 };
 
 /** 番組の途中から録れた録画ファイルか（server の startedLate と同じ） */

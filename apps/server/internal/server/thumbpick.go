@@ -12,12 +12,19 @@ import (
 const lateStartMs = 60_000
 
 // recordingStartAt は録画ファイルの先頭の放送時刻（ミリ秒）。web の recordingStartAt と同じ見積もり。
-// 普通は番組の開始時刻。番組の途中から録画したときは、終わりまで録ったとみなして終わりから長さを引く
-func recordingStartAt(startAt, endAt int64, durationSec float64) int64 {
+// 普通は番組の開始時刻。番組の途中から録画したときは、終わりまで録ったとみなして終わりから長さを引く。
+// 録画中なら recordingAt（長さを測った時刻、ミリ秒）が録画の終わりなので、そこから長さを引く。録画中でなければ 0
+func recordingStartAt(startAt, endAt int64, durationSec float64, recordingAt int64) int64 {
 	if durationSec <= 0 || math.IsNaN(durationSec) || math.IsInf(durationSec, 0) {
 		return startAt
 	}
 	fileMs := int64(durationSec * 1000)
+	if recordingAt > 0 {
+		if start := recordingAt - fileMs; start-startAt >= lateStartMs {
+			return start
+		}
+		return startAt
+	}
 	if fileMs < endAt-startAt-lateStartMs {
 		return endAt - fileMs
 	}
@@ -26,7 +33,7 @@ func recordingStartAt(startAt, endAt int64, durationSec float64) int64 {
 
 // fileStartAt は録画ファイルの先頭の放送時刻（ミリ秒）。web の fileStartAt と同じ決め方。
 // エンコードのときに記録した時刻があればそれを、なければ recordingStartAt の見積もりを使う
-func (srv *Server) fileStartAt(recordedID, videoFileID, startAt, endAt int64, durationSec float64) int64 {
+func (srv *Server) fileStartAt(recordedID, videoFileID, startAt, endAt int64, durationSec float64, recordingAt int64) int64 {
 	if a, ok := srv.store.Archive(recordedID); ok {
 		switch {
 		case videoFileID == a.EncodedVideoFileID && a.EncodedStartAt != 0:
@@ -35,7 +42,7 @@ func (srv *Server) fileStartAt(recordedID, videoFileID, startAt, endAt int64, du
 			return a.TSStartAt
 		}
 	}
-	return recordingStartAt(startAt, endAt, durationSec)
+	return recordingStartAt(startAt, endAt, durationSec, recordingAt)
 }
 
 // startedLate は番組の途中から録れた録画ファイルか（web の startedLate と同じ）
