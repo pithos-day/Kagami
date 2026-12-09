@@ -28,12 +28,12 @@ export type CmSignals = {
   watermark?: readonly number[];
 };
 
-/** 見分け方。画面はこの順に A, B, C... と並べる */
-export const CM_LOGICS = ['silence', 'extended', 'logo', 'combined', 'combinedEdges'] as const;
+/**
+ * 見分け方（A: 無音、B: A を広げる、C: 局ロゴ、D: C と A、E: D と録画の先頭）。
+ * 録画は E を使う。ほかは E を作る段階で、見比べるためにテストに残す
+ */
+const CM_LOGICS = ['silence', 'extended', 'logo', 'combined', 'combinedEdges'] as const;
 export type CmLogic = (typeof CM_LOGICS)[number];
-
-/** 局ロゴの有無を使う見分け方か（ロゴが見つからない録画とライブでは使えない） */
-export const usesLogo = (logic: CmLogic) => logic !== 'silence' && logic !== 'extended';
 
 /** CM の切れ目とみなす無音の長さ（秒） */
 const BOUNDARY_MIN = 0.3;

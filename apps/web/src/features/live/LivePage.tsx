@@ -18,8 +18,8 @@ import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
-import { CmLogicSwitch } from '../player/CmLogicSwitch.tsx';
 import { useLiveCm } from '../player/cmMarks.ts';
+import { LiveCmNote } from '../player/LiveCmNote.tsx';
 import { PlayerControls, type Timeline } from '../player/PlayerControls.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
@@ -314,8 +314,8 @@ export const LivePage = () => {
 
       {/* スマホでは番組情報の下に、コメントリスト・放送中の一覧の順に並ぶ */}
       <aside className="min-w-0 max-sm:px-4">
-        {/* 右上は CM の見分け方の切り替え（試験的な機能を出しているときだけ） */}
-        <CmLogicSwitch marks={cm} />
+        {/* 右上は CM の区間を見つけている状態（試験的な機能を出しているときだけ） */}
+        <LiveCmNote marks={cm} />
         {feed && (
           <div className="mb-4">
             <CommentList

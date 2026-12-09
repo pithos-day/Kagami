@@ -16,26 +16,23 @@ export type RecordedCmSignals =
     };
 
 /**
- * ライブで見た区間の CM の手がかり。時刻は放送時刻（Unix ミリ秒）。covered は解析を終えた区間。
- * logo・watermark は 1 分ほどのまとまりごとの 1 秒おきの値（局ロゴの型ができたまとまりだけ）。前の transcoder は返さない
+ * ライブで見た区間の CM の区間（試験的な機能）。集めた CM の音の指紋で見つける。時刻は放送時刻（Unix ミリ秒）。
+ * covered は照らし合わせを終えた区間、pending はまだ照らし合わせていない区間があるか
  */
-export type LiveCmSignals = {
-  silences: [number, number][];
-  cuts: number[];
+export type LiveCmRanges = {
+  ranges: [number, number][];
   covered: [number, number][];
   pending: boolean;
-  logo?: { from: number; scores: number[] }[];
-  watermark?: { from: number; scores: number[] }[];
 };
 
-/** 解析している途中なら、この間隔で聞き直す */
+/** ライブを照らし合わせている途中なら、この間隔で聞き直す */
 const PENDING_INTERVAL = 5000;
 /** 録画の CM をまだ検出していなければ、この間隔で聞き直す（CM を集めるときに検出するので急がない） */
 const RECORDED_PENDING_INTERVAL = 30 * 1000;
 /** 録画中なら、終わるまでこの間隔で聞き直す */
 const RECORDING_INTERVAL = 60 * 1000;
-/** ライブは見ている間にセグメントが増えるので、解析し終えてもこの間隔で聞き直す */
-const LIVE_INTERVAL = 30 * 1000;
+/** ライブは見ている間にセグメントが増えるので、照らし合わせ終えてもこの間隔で聞き直す（流れ始めた CM を早く出す） */
+const LIVE_INTERVAL = 10 * 1000;
 
 /**
  * 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（CM の流れないチャンネル）。
@@ -62,14 +59,14 @@ export const useRecordedCmSignals = (
     },
   });
 
-/** ライブのチャンネル・画質・音声の、直近 spanMs（巻き戻せる範囲）の手がかり。見た区間だけが解析される */
-export const useLiveCmSignals = (
+/** ライブのチャンネル・画質・音声の、直近 spanMs（巻き戻せる範囲）の CM の区間。見た区間だけが照らし合わされる */
+export const useLiveCmRanges = (
   live: { channelId: number; quality: string; audio: string } | undefined,
   spanMs: number,
   enabled: boolean,
 ) =>
   useQuery({
-    queryKey: ['cmSignals', 'live', live?.channelId, live?.quality, live?.audio],
+    queryKey: ['liveCm', live?.channelId, live?.quality, live?.audio],
     queryFn: () => {
       if (!live) throw new Error('チャンネルがありません');
       const now = Date.now();
@@ -79,7 +76,7 @@ export const useLiveCmSignals = (
         from: String(now - spanMs),
         to: String(now),
       });
-      return request<LiveCmSignals>(`/api/kagami/live/${live.channelId}/cm-signals?${params}`);
+      return request<LiveCmRanges>(`/api/kagami/live/${live.channelId}/cm?${params}`);
     },
     enabled: enabled && live !== undefined,
     refetchInterval: (query) => (query.state.data?.pending ? PENDING_INTERVAL : LIVE_INTERVAL),

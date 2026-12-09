@@ -1,41 +1,16 @@
 import { useMemo } from 'react';
-import { useLiveCmSignals, useRecordedCmSignals } from '../../api/kagami/cmSignals.ts';
+import { useLiveCmRanges, useRecordedCmSignals } from '../../api/kagami/cmSignals.ts';
 import { t } from '../../i18n/index.ts';
-import { CM_LOGICS, type CmLogic, detectCm, type Span, usesLogo } from '../../lib/cmDetect.ts';
-import { detectLiveCm, hasLiveLogo } from '../../lib/liveCm.ts';
+import { type CmLogic, detectCm, type Span } from '../../lib/cmDetect.ts';
 import { type RecordedCmState, recordedCmState } from '../../lib/recordedCm.ts';
-import { createStoredStore } from '../../lib/storedStore.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
-
-const isLogic = (value: string | null): value is CmLogic =>
-  (CM_LOGICS as readonly (string | null)[]).includes(value);
-
-/** 選んでいる CM の見分け方。このブラウザだけに覚えておく */
-export const cmLogicSetting = createStoredStore<CmLogic>(
-  'kagami.player.cmLogic',
-  (stored) => (isLogic(stored) ? stored : 'combined'),
-  (value) => value,
-);
 
 /** 録画の CM の見分け方。見比べた結果、E（combinedEdges）に決めた */
 const RECORDED_CM_LOGIC: CmLogic = 'combinedEdges';
 
-/**
- * ライブの見分け方（試験的な機能）。試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは
- * undefined（CM の区間を出さず、解析も頼まない）
- */
-const useLiveCmLogic = (noCm: boolean): CmLogic | undefined => {
-  const experimental = useExperimental();
-  const logic = cmLogicSetting.use();
-  return experimental && !noCm ? logic : undefined;
-};
-
-/**
- * 再生バーに出す CM の区間と、切り替えのボタンの横に出す状態。
- * ranges の単位は、録画はファイルの先頭からの秒数、ライブは放送時刻（Unix ミリ秒）
- */
-export type CmMarks = { logic: CmLogic; ranges: Span[]; note: string };
+/** ライブの再生バーに出す CM の区間（放送時刻のミリ秒）と、プレイヤーの横に出す状態 */
+export type LiveCmMarks = { ranges: Span[]; note: string };
 
 const countNote = (ranges: readonly Span[]) =>
   ranges.length === 0 ? t('cm.note.none') : t('cm.note.count', { count: ranges.length });
@@ -92,32 +67,25 @@ export const useRecordedCm = ({
 };
 
 /**
- * ライブの CM の区間（放送時刻のミリ秒）。巻き戻せる範囲のうち、見た区間だけを見分ける。
- * 試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは undefined
+ * ライブの CM の区間（放送時刻のミリ秒）。巻き戻せる範囲のうち、見た区間の音を集めた CM の指紋と照らし合わせて見つける。
+ * 試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは undefined（照らし合わせも頼まない）
  */
 export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
   noCm: boolean,
-): CmMarks | undefined => {
-  const logic = useLiveCmLogic(noCm);
-  const signals = useLiveCmSignals(live, TIMESHIFT_SPAN_MS, logic !== undefined);
-  const data = signals.data;
+): LiveCmMarks | undefined => {
+  const enabled = useExperimental() && !noCm;
+  const query = useLiveCmRanges(live, TIMESHIFT_SPAN_MS, enabled);
+  const data = query.data;
   return useMemo(() => {
-    if (logic === undefined) return undefined;
-    if (signals.isError) return { logic, ranges: [], note: t('cm.note.failed') };
-    if (!data) return { logic, ranges: [], note: t('cm.note.pending') };
+    if (!enabled) return undefined;
+    if (query.isError) return { ranges: [], note: t('cm.note.failed') };
+    if (!data) return { ranges: [], note: t('cm.note.pending') };
     if (data.covered.length === 0)
-      return {
-        logic,
-        ranges: [],
-        note: data.pending ? t('cm.note.pending') : t('cm.note.notWatched'),
-      };
-    // 局ロゴの型は、見た区間の前後のコマから作る。5 分ほど見るまではできない
-    if (usesLogo(logic) && !hasLiveLogo(data))
-      return { logic, ranges: [], note: t('cm.note.liveLogoPending') };
-    const ranges = detectLiveCm(logic, data);
+      return { ranges: [], note: data.pending ? t('cm.note.pending') : t('cm.note.notWatched') };
+    const ranges = data.ranges.map(([from, to]) => ({ from, to }));
     const note = countNote(ranges);
-    // 解析の途中でも、解析できた区間の分は出す
-    return { logic, ranges, note: data.pending ? `${note}・${t('cm.note.pending')}` : note };
-  }, [logic, data, signals.isError]);
+    // 照らし合わせの途中でも、終えた区間の分は出す
+    return { ranges, note: data.pending ? `${note}・${t('cm.note.pending')}` : note };
+  }, [enabled, data, query.isError]);
 };
