@@ -1,0 +1,74 @@
+import type { Span } from './cmDetect.ts';
+
+/**
+ * CM の区間を再生している間の音量と映像の明るさ（試験的な機能。0〜100 %）。
+ * 再生バーに黄色で出している CM の区間に入ったら下げ、出たら戻す。既定はどちらも 100 %（変えない）
+ */
+export type CmEffect = { volume: number; brightness: number };
+
+export const DEFAULT_CM_EFFECT: CmEffect = { volume: 100, brightness: 100 };
+
+const percentOr = (value: unknown, fallback: number) =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(100, Math.round(value)))
+    : fallback;
+
+/** 保存された値を読む。壊れていたり欠けていたりすれば、その項目は既定にする */
+export const parseCmEffect = (stored: string | null): CmEffect => {
+  let value: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = stored ? JSON.parse(stored) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      value = parsed as Record<string, unknown>;
+  } catch {
+    // 既定を使う
+  }
+  return {
+    volume: percentOr(value.volume, DEFAULT_CM_EFFECT.volume),
+    brightness: percentOr(value.brightness, DEFAULT_CM_EFFECT.brightness),
+  };
+};
+
+/** at（再生バーの CM の区間と同じ単位）が CM の区間に入っているか。終わりちょうどは CM の外 */
+export const isInCm = (cm: readonly Span[] | undefined, at: number | undefined) =>
+  at !== undefined && (cm?.some((r) => r.from <= at && at < r.to) ?? false);
+
+/** いまの再生位置で映像と音に掛ける倍率（0〜1）。CM の外なら 1 */
+export const cmFactors = (effect: CmEffect, inCm: boolean) =>
+  inCm
+    ? { volume: effect.volume / 100, brightness: effect.brightness / 100 }
+    : { volume: 1, brightness: 1 };
+
+/**
+ * CM の間だけ音量に倍率を掛ける。ユーザーが選んだ音量（base）は別に持ち、音量のスライダーには base を出して、
+ * 動かしたら base を変える（CM の間に動かしても、CM が終われば動かした音量になる）
+ */
+export class ScaledVolume {
+  private readonly element: { volume: number };
+  private base: number;
+  private factor = 1;
+
+  constructor(element: { volume: number }) {
+    this.element = element;
+    this.base = element.volume;
+  }
+
+  /** 倍率を変える。倍率が 1 の間は、要素の音量をそのまま base とみなす（ほかで変えた音量を拾う） */
+  setFactor(factor: number) {
+    if (this.factor === 1) this.base = this.element.volume;
+    if (factor === this.factor) return;
+    this.factor = factor;
+    this.element.volume = this.base * factor;
+  }
+
+  /** ユーザーが選んだ音量 */
+  get userVolume() {
+    return this.factor === 1 ? this.element.volume : this.base;
+  }
+
+  /** ユーザーが音量を選んだ */
+  setUserVolume(volume: number) {
+    this.base = volume;
+    this.element.volume = volume * this.factor;
+  }
+}

@@ -18,11 +18,21 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
+import { type CmEffect, cmFactors, isInCm, ScaledVolume } from '../../lib/cmEffect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
+import { useExperimental } from '../experimental/useExperimental.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
@@ -31,6 +41,7 @@ import { usePip } from './pip.tsx';
 import {
   beforeProgramSetting,
   clockSetting,
+  cmEffectSetting,
   screenshotOverlaySetting,
   unrecordedSetting,
 } from './playerPrefs.ts';
@@ -173,6 +184,19 @@ export const PlayerControls = ({
   useEffect(() => applyPlayerVolume(sound), [sound]);
   const playback = usePlayback(video, sound);
   const fragments = useFragments(hls);
+  // CM の間の音量は倍率を掛けて下げるので、スライダーにはユーザーが選んだ音量を出す
+  const scaled = useMemo(() => new ScaledVolume(sound), [sound]);
+  const experimental = useExperimental();
+  const cmEffect = cmEffectSetting.use();
+  /** 再生している位置（再生バーの CM の区間と同じ単位。ライブは放送時刻のミリ秒、録画はファイルの先頭からの秒） */
+  const cmPosition = useRef<() => number | undefined>(() => undefined);
+  cmPosition.current = () =>
+    timeline.kind === 'live'
+      ? liveWallTime(video, fragments, timeline)
+      : timeline.kind === 'recorded'
+        ? timeline.offset + video.currentTime
+        : video.currentTime;
+  useCmEffect(video, scaled, experimental ? cm : undefined, cmEffect, cmPosition);
   const pip = usePip();
   const clockOn = clockSetting.use();
   const beforeProgramOn = beforeProgramSetting.use();
@@ -271,8 +295,8 @@ export const PlayerControls = ({
   // 音量は操作したときだけ覚える（副音声の切り替えなどでプログラムから消した音は覚えない）
   const toggleMute = () => {
     sound.muted = !sound.muted;
-    if (!sound.muted && sound.volume === 0) sound.volume = 0.5;
-    savePlayerVolume({ volume: sound.volume, muted: sound.muted });
+    if (!sound.muted && scaled.userVolume === 0) scaled.setUserVolume(0.5);
+    savePlayerVolume({ volume: scaled.userVolume, muted: sound.muted });
   };
   // いまのフレームを PNG で保存する。設定でオンにしていれば、クリップボードにもコピーする
   const takeScreenshot = () => {
@@ -499,12 +523,7 @@ export const PlayerControls = ({
           >
             {playback.paused ? <Play className="size-5" /> : <Pause className="size-5" />}
           </IconButton>
-          <Volume
-            sound={sound}
-            muted={playback.muted}
-            volume={playback.volume}
-            onMute={toggleMute}
-          />
+          <Volume sound={sound} scaled={scaled} muted={playback.muted} onMute={toggleMute} />
           <TimeLabel video={video} hls={hls} timeline={timeline} />
           <span className="flex-1" />
           {clip && (
@@ -660,6 +679,39 @@ const IconButton = ({
   </button>
 );
 
+/** CM の区間の音量と明るさを、どれだけの間隔で見直すか（CM に入ってすぐ下げる） */
+const CM_EFFECT_INTERVAL_MS = 250;
+
+/**
+ * CM の区間（試験的な機能）を再生している間、音量と映像の明るさを設定の割合にする。CM を出ると戻す。
+ * cm がない（試験的な機能を出していない・CM の流れないチャンネル）か、どちらも 100 % なら何もしない
+ */
+const useCmEffect = (
+  video: HTMLVideoElement,
+  scaled: ScaledVolume,
+  cm: readonly Span[] | undefined,
+  effect: CmEffect,
+  position: RefObject<() => number | undefined>,
+) => {
+  useEffect(() => {
+    if (!cm?.length || (effect.volume === 100 && effect.brightness === 100)) return;
+    const update = () => {
+      const factors = cmFactors(effect, isInCm(cm, position.current()));
+      scaled.setFactor(factors.volume);
+      video.style.filter = factors.brightness < 1 ? `brightness(${factors.brightness})` : '';
+    };
+    update();
+    const id = setInterval(update, CM_EFFECT_INTERVAL_MS);
+    video.addEventListener('seeked', update);
+    return () => {
+      clearInterval(id);
+      video.removeEventListener('seeked', update);
+      scaled.setFactor(1);
+      video.style.filter = '';
+    };
+  }, [video, scaled, cm, effect, position]);
+};
+
 /** video の状態のうち、操作部の表示に使うもの。音量とミュートは音を出している要素（sound）から読む */
 const usePlayback = (video: HTMLVideoElement, sound: HTMLMediaElement) => {
   const read = () => ({ paused: video.paused, muted: sound.muted, volume: sound.volume });
@@ -681,16 +733,17 @@ const usePlayback = (video: HTMLVideoElement, sound: HTMLMediaElement) => {
 
 const Volume = ({
   sound,
+  scaled,
   muted,
-  volume,
   onMute,
 }: {
   sound: HTMLMediaElement;
+  /** 音量。CM の間は下げているので、スライダーにはユーザーが選んだ音量を出す（音量が変われば操作部ごと描き直す） */
+  scaled: ScaledVolume;
   muted: boolean;
-  volume: number;
   onMute: () => void;
 }) => {
-  const level = muted ? 0 : volume;
+  const level = muted ? 0 : scaled.userVolume;
   return (
     <div className="group/volume flex items-center">
       <IconButton label={muted ? t('player.unmute') : t('player.mute')} onClick={onMute}>
@@ -711,9 +764,10 @@ const Volume = ({
         aria-label={t('player.volume')}
         className="w-0 accent-white opacity-0 transition-all group-hover/volume:w-20 group-hover/volume:opacity-100 focus-visible:w-20 focus-visible:opacity-100"
         onChange={(e) => {
-          sound.volume = Number(e.target.value);
-          sound.muted = sound.volume === 0;
-          savePlayerVolume({ volume: sound.volume, muted: sound.muted });
+          const next = Number(e.target.value);
+          scaled.setUserVolume(next);
+          sound.muted = next === 0;
+          savePlayerVolume({ volume: next, muted: sound.muted });
         }}
       />
     </div>

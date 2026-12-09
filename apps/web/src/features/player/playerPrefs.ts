@@ -1,3 +1,4 @@
+import { parseCmEffect } from '../../lib/cmEffect.ts';
 import { createStoredFlag, createStoredStore } from '../../lib/storedStore.ts';
 
 /** 録画で放送当時の時刻を右上に出すか。既定は出さない */
@@ -10,6 +11,14 @@ export const beforeProgramSetting = createStoredFlag('kagami.player.beforeProgra
 
 /** 録画で、番組の途中から録った・途中で止まったときに、録っていない部分まで再生バーを伸ばすか。既定は出す */
 export const unrecordedSetting = createStoredFlag('kagami.player.unrecorded', true, { sync: true });
+
+/** CM の区間を再生している間の音量と明るさ（試験的な機能）。既定はどちらも 100 % */
+export const cmEffectSetting = createStoredStore(
+  'kagami.player.cmEffect',
+  parseCmEffect,
+  JSON.stringify,
+  { sync: true },
+);
 
 /** スクリーンショットに重ねるもの。どれもプレイヤーで表示しているときだけ重ねる */
 export type ScreenshotOverlay = { captions: boolean; comments: boolean; clock: boolean };

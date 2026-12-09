@@ -304,6 +304,12 @@ export const ja = {
   'experimental.show.disabled': '管理者が試験的な機能を有効にしていません。',
   'experimental.show.disabledAdmin':
     '試験的な機能が有効になっていません。下の「管理者向けの設定」で有効にしてください。',
+  'cmEffect.title': 'CM の間の音量と明るさ',
+  'cmEffect.description':
+    'ライブと録画で、再生バーに黄色で出している CM の区間を再生している間だけ、音量と映像の明るさをこの割合にします。',
+  'cmEffect.disabled': '試験的な機能を表示すると使えます。',
+  'cmEffect.volume': '音量',
+  'cmEffect.brightness': '明るさ',
   'experimental.admin': '管理者向けの設定',
   'experimental.admin.app': 'アプリ全体',
   'appSettings.users.page': 'ログインできるユーザーと、その権限です。',

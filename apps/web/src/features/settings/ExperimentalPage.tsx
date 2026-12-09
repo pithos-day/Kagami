@@ -5,10 +5,11 @@ import { t } from '../../i18n/index.ts';
 import { experimentalShowBlocked } from '../../lib/experimental.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { showExperimentalSetting } from '../experimental/useExperimental.ts';
+import { CmEffectSettings } from './CmEffectSettings.tsx';
 import { ExperimentalSettings } from './ExperimentalSettings.tsx';
 
 /**
- * 試験的な機能の設定。上に全員の設定（自分の画面に表示するか）、
+ * 試験的な機能の設定。上に全員の設定（自分の画面に表示するか、CM の間の音量と明るさ）、
  * 下に見出しを分けて管理者向けの設定（アプリ全体で有効にするか）を出す
  */
 export const ExperimentalPage = () => {
@@ -16,6 +17,7 @@ export const ExperimentalPage = () => {
   return (
     <SettingsPage title={t('settings.experimental')} description={t('experimental.description')}>
       <ShowSetting isAdmin={isAdmin} />
+      <CmEffectSettings />
       {isAdmin && (
         <>
           <h2 className="m-0 mt-2 text-lg font-semibold">{t('experimental.admin')}</h2>
