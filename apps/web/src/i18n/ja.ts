@@ -79,7 +79,7 @@ export const ja = {
   'recorded.tabs': '録画の表示',
   'recorded.tabs.list': '録画一覧',
   'recorded.tabs.clips': 'クリップ',
-  'recorded.tabs.cm': '集めた CM',
+  'recorded.tabs.cm': 'CM',
   'recorded.badge.recording': '録画中',
   'recorded.badge.encoding': 'エンコード中',
   'recorded.badge.protected': '保護',
@@ -146,11 +146,11 @@ export const ja = {
   'clip.rename.submit': '変える',
   'clip.favorite.add': 'お気に入りに追加',
   'clip.favorite.remove': 'お気に入りから外す',
-  'cmLibrary.title': '集めた CM {count} 本',
+  'cmLibrary.title': 'CM {count} 本',
   'cmLibrary.counts': '未判定 {unjudged}・CM {cm}・CM じゃない {notCm}',
   'cmLibrary.description':
     '録画から集めた CM 1 本ずつの映像です。見て確かめて、CM か CM じゃないかを決めると、次の CM に移ります。判定は、ライブで CM を見分けるのに使います。',
-  'cmLibrary.unavailable': '集めた CM は管理者だけが見られます。',
+  'cmLibrary.unavailable': 'CM の一覧は管理者だけが見られます。',
   'cmLibrary.empty':
     'まだ CM を集めていません。録画から 1 本ずつ集めます（エンコードした録画だけ）。',
   'cmLibrary.empty.filtered': '条件に合う CM はありません',
