@@ -5,7 +5,7 @@ import { request } from './request.ts';
  * server が選んだ、録画のサムネイルにする場面。
  * - pending: 選んでいる
  * - waitingCm: CM を検出し終えるのを待っている（CM の場面を選ばないように）
- * - ready: videoFileId のファイルの scene.position 秒。コマを読めなければ position がない
+ * - ready: videoFileId のファイルの scene.position 秒と、その画像（image）。コマを読めなければどちらもない
  */
 export type ThumbnailScene =
   | { state: 'pending' }
@@ -16,6 +16,8 @@ export type ThumbnailScene =
       source: 'storyboard' | 'preview';
       videoFileId: number;
       scene: { position?: number; wallTime?: number; score?: number; scored?: number };
+      /** server が残した画像（場面が変われば URL も変わる）。残せなければ再生バーの画像 */
+      image?: string;
     };
 
 /** 選んでいる途中なら、この間隔で聞き直す */

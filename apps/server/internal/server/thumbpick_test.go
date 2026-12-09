@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,6 +127,7 @@ func TestThumbnailSceneAPI(t *testing.T) {
 	scene, dark := jpegBytes(t, textured(false)), jpegBytes(t, solid(color.Black))
 	var mu sync.Mutex
 	var peeked []string
+	previews := 0
 	cmState := "pending"
 	tr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -140,6 +143,7 @@ func TestThumbnailSceneAPI(t *testing.T) {
 			io.WriteString(w, `{"records":{}}`)
 		case strings.HasPrefix(r.URL.Path, "/api/play/preview/recorded/"):
 			// 番組の 60% より前は暗いコマ
+			previews++
 			pos, _ := strconv.ParseFloat(r.URL.Query().Get("position"), 64)
 			w.Header().Set("Content-Type", "image/jpeg")
 			if pos < 1080 {
@@ -157,7 +161,8 @@ func TestThumbnailSceneAPI(t *testing.T) {
 	trURL, _ := url.Parse(tr.URL)
 	s := newTestStore(t)
 	e := &env{t: t, store: s}
-	e.srv = serveTest(t, Config{EPGStationURL: epgURL, TranscoderURL: trURL, Logger: slog.New(slog.DiscardHandler)}, s)
+	cfg := Config{EPGStationURL: epgURL, TranscoderURL: trURL, ThumbnailsDir: t.TempDir(), Logger: slog.New(slog.DiscardHandler)}
+	e.srv = serveTest(t, cfg, s)
 	admin := e.client()
 	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/thumbnail-scene", ""); code != http.StatusUnauthorized {
 		t.Fatalf("ログインしていなければ 401: %d %s", code, body)
@@ -171,6 +176,7 @@ func TestThumbnailSceneAPI(t *testing.T) {
 		Source      string     `json:"source"`
 		VideoFileID int64      `json:"videoFileId"`
 		Scene       thumbScene `json:"scene"`
+		Image       string     `json:"image"`
 	}
 	get := func(id int) sceneBody {
 		t.Helper()
@@ -220,6 +226,33 @@ func TestThumbnailSceneAPI(t *testing.T) {
 	if got := get(7); got.State != "ready" || got.VideoFileID != 12 {
 		t.Errorf("NHK: %+v", got)
 	}
+
+	// 選んだ場面と画像は残り、再起動しても選び直さない
+	got = get(6)
+	if !strings.HasPrefix(got.Image, "/api/kagami/recorded/6/thumbnail.jpg?v=11-") {
+		t.Fatalf("残した画像の URL: %+v", got)
+	}
+	res, err := admin.Get(e.srv.URL + got.Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !bytes.Equal(img, scene) || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("残した画像: %d %s %d バイト", res.StatusCode, res.Header.Get("Cache-Control"), len(img))
+	}
+	mu.Lock()
+	before := previews
+	mu.Unlock()
+	e.srv = serveTest(t, cfg, s)
+	if again := get(6); again.State != "ready" || again.Image != got.Image || *again.Scene.Position != *got.Scene.Position {
+		t.Errorf("再起動したあと: %+v、%+v のはず", again, got)
+	}
+	mu.Lock()
+	if previews != before {
+		t.Errorf("再起動したあとに選び直した: コマを %d 回読んだ", previews-before)
+	}
+	mu.Unlock()
 }
 
 func TestFrameSourceStoryboard(t *testing.T) {
@@ -361,5 +394,31 @@ func TestSceneFileWait(t *testing.T) {
 	}
 	if _, _, wait := srv.sceneFile(t.Context(), 6, sceneRecorded{ChannelID: 1, VideoFiles: mp4(22)}); wait {
 		t.Error("CM を集めない設定でも待った")
+	}
+}
+
+// TestPruneScenes は、残した場面が上限を超えたら、古いものから画像ごと消すことを確かめる
+func TestPruneScenes(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for i := range 3 {
+		for _, ext := range []string{".json", ".jpg"} {
+			name := filepath.Join(dir, strconv.Itoa(i)+ext)
+			if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			at := now.Add(time.Duration(i) * time.Minute)
+			if err := os.Chtimes(name, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	pruneScenes(dir, 2)
+	for i, want := range []bool{false, true, true} {
+		for _, ext := range []string{".json", ".jpg"} {
+			if got := exists(filepath.Join(dir, strconv.Itoa(i)+ext)); got != want {
+				t.Errorf("%d%s: 残っている %v、%v のはず", i, ext, got, want)
+			}
+		}
 	}
 }

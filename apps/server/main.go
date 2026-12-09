@@ -115,6 +115,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		HistoryDir:         filepath.Join(dataDir, "history"),
 		CommentsDir:        filepath.Join(dataDir, "comments"),
 		ClipsDir:           filepath.Join(dataDir, "clips"),
+		ThumbnailsDir:      filepath.Join(dataDir, "thumbnails"),
 		AppName:            env("APP_NAME", ""),
 		AppIcon:            appIcon,
 		HideAbout:          about == "off",

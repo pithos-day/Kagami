@@ -52,6 +52,8 @@ type Config struct {
 	CommentsDir string
 	// ClipsDir はクリップの mp4・縮小画像・実況コメントの置き場所（空ならクリップを作れない）
 	ClipsDir string
+	// ThumbnailsDir は録画のサムネイルに選んだ場面と画像の置き場所（空なら再起動したら選び直す）
+	ThumbnailsDir string
 	// AppName・AppIcon は画面に出すアプリ名とアイコンの画像（空なら Kagami のまま）
 	AppName string
 	AppIcon string
@@ -163,6 +165,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/recorded/{id}/related", srv.requireUser(http.HandlerFunc(srv.relatedRecordings)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail-scene", srv.requireUser(http.HandlerFunc(srv.thumbnailScene)))
+	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail.jpg", srv.requireUser(http.HandlerFunc(srv.thumbnailImage)))
 	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireUser(http.HandlerFunc(srv.recordedCMSignals)))
 	mux.Handle("GET /api/kagami/live/{channelId}/cm-signals", srv.requireUser(http.HandlerFunc(srv.liveCMSignals)))
 	mux.Handle("GET /api/kagami/cm-library", srv.requireAdmin(http.HandlerFunc(srv.cmLibraryEntries)))

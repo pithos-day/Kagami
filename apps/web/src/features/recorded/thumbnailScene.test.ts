@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { sceneImageUrl } from './thumbnailScene.ts';
 
 describe('sceneImageUrl', () => {
-  it('選んだ場面の、そのファイルの再生バーの画像', () => {
+  it('server が残した場面の画像', () => {
     expect(
       sceneImageUrl({
         state: 'ready',
         source: 'preview',
         videoFileId: 86,
         scene: { position: 1446.5, score: 40 },
+        image: '/api/kagami/recorded/46/thumbnail.jpg?v=86-1446.5',
       }),
-    ).toBe('/api/play/preview/recorded/86?position=1446.5');
+    ).toBe('/api/kagami/recorded/46/thumbnail.jpg?v=86-1446.5');
   });
 
   it('選べていなければ EPGStation のサムネイルにする', () => {

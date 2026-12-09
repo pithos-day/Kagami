@@ -11,8 +11,11 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +28,8 @@ import (
 // 場面は CM を検出する録画ファイル（Kagami がエンコードした mp4）から選び、CM を検出し終えるまでは選ばない
 // （画面は EPGStation のサムネイルを出して待つ）。CM を検出しない録画（NHK、mp4 のない録画など）は、待たずに選ぶ。
 // 一覧の録画ごとに何枚も読むので、作り始めたら pending を返し、画面はできるまで聞き直す。
-// 結果はしばらくメモリに覚えておき、聞き直しでは選び直さない
+// 選んだ場面とその画像は ThumbnailsDir に残し、再起動しても選び直さない（録画ファイルか CM の検出の状態が変われば選び直す）。
+// 録画中の録画はファイルが伸びるので残さず、しばらくメモリに覚えておくだけにする
 
 const (
 	// 選んだ結果を覚えておく時間。録画中はファイルが伸びるので短くする
@@ -56,7 +60,20 @@ type thumbPickJob struct {
 	ttl    time.Duration
 	source string
 	scene  thumbScene
+	// image は場面の画像を残したか
+	image bool
 }
+
+// savedScene は ThumbnailsDir に残す、選んだ場面（画像は <録画 ID>.jpg）
+type savedScene struct {
+	VideoFileID int64      `json:"videoFileId"`
+	CMState     string     `json:"cmState"`
+	Source      string     `json:"source"`
+	Scene       thumbScene `json:"scene"`
+}
+
+// thumbnailsKeep は残しておく場面の数（古いものから消す。1 枚 20KB ほど）
+const thumbnailsKeep = 5000
 
 // thumbScene は選んだ場面
 type thumbScene struct {
@@ -108,10 +125,23 @@ func (srv *Server) thumbnailScene(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"state": "waitingCm"})
 		return
 	}
+	ready := func(source string, scene thumbScene, image bool) {
+		res := map[string]any{"state": "ready", "source": source, "videoFileId": file, "scene": scene}
+		if scene.Position != nil {
+			res["image"] = srv.sceneImageURL(id, file, *scene.Position, image)
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+	if !rec.IsRecording {
+		if saved, ok := srv.savedScene(id); ok && saved.VideoFileID == file && saved.CMState == cmState {
+			ready(saved.Source, saved.Scene, true)
+			return
+		}
+	}
 	// CM を検出し終えたら選び直す（CM の場面を外す）
 	key := fmt.Sprintf("%d:%d:cm-%s", id, file, cmState)
 	job := srv.thumbPicks.job(key, time.Now(), func(job *thumbPickJob) {
-		srv.runThumbPick(job, file, rec, cmState == "ready")
+		srv.runThumbPick(job, id, file, cmState, rec)
 	})
 	srv.thumbPicks.mu.Lock()
 	defer srv.thumbPicks.mu.Unlock()
@@ -121,8 +151,113 @@ func (srv *Server) thumbnailScene(w http.ResponseWriter, r *http.Request) {
 	case job.err != "":
 		writeJSON(w, http.StatusOK, map[string]any{"state": "failed", "error": job.err})
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"state": "ready", "source": job.source, "videoFileId": file, "scene": job.scene})
+		ready(job.source, job.scene, job.image)
 	}
+}
+
+// sceneImageURL は場面の画像の URL。残した画像があればそれ（場面が変われば URL も変わるので、ブラウザに覚えさせる）、
+// なければ transcoder の再生バーの画像
+func (srv *Server) sceneImageURL(id, videoFileID int64, position float64, saved bool) string {
+	pos := strconv.FormatFloat(position, 'f', -1, 64)
+	if saved {
+		return fmt.Sprintf("/api/kagami/recorded/%d/thumbnail.jpg?v=%d-%s", id, videoFileID, pos)
+	}
+	return fmt.Sprintf("/api/play/preview/recorded/%d?position=%s", videoFileID, pos)
+}
+
+func (srv *Server) scenePath(id int64, ext string) string {
+	return filepath.Join(srv.cfg.ThumbnailsDir, strconv.FormatInt(id, 10)+ext)
+}
+
+// savedScene は残した場面。画像もなければ false
+func (srv *Server) savedScene(id int64) (savedScene, bool) {
+	var saved savedScene
+	if srv.cfg.ThumbnailsDir == "" || readJSONFile(srv.scenePath(id, ".json"), &saved) != nil || !exists(srv.scenePath(id, ".jpg")) {
+		return saved, false
+	}
+	return saved, true
+}
+
+// saveScene は選んだ場面と、その画像（transcoder の再生バーの画像）を残す。古いものは消す
+func (srv *Server) saveScene(ctx context.Context, id int64, saved savedScene) error {
+	if saved.Scene.Position == nil {
+		return errors.New("場面がありません")
+	}
+	u := srv.cfg.TranscoderURL.JoinPath("/api/play/preview/recorded", strconv.FormatInt(saved.VideoFileID, 10))
+	u.RawQuery = "position=" + strconv.FormatFloat(*saved.Scene.Position, 'f', 1, 64)
+	ctx, cancel := context.WithTimeout(ctx, thumbPickFrameTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := srv.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("場面の画像: %s", res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(srv.cfg.ThumbnailsDir, 0o755); err != nil {
+		return err
+	}
+	// 画像を先に置く（場面だけ残って画像がない、を作らない）
+	if err := writeFileAtomic(srv.scenePath(id, ".jpg"), b); err != nil {
+		return err
+	}
+	if err := writeJSONFile(srv.scenePath(id, ".json"), saved); err != nil {
+		return err
+	}
+	pruneScenes(srv.cfg.ThumbnailsDir, thumbnailsKeep)
+	return nil
+}
+
+// pruneScenes は残した場面が keep を超えたら、古いものから消す
+func pruneScenes(dir string, keep int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type scene struct {
+		name string
+		at   time.Time
+	}
+	var scenes []scene
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok {
+			if info, err := e.Info(); err == nil {
+				scenes = append(scenes, scene{name, info.ModTime()})
+			}
+		}
+	}
+	if len(scenes) <= keep {
+		return
+	}
+	slices.SortFunc(scenes, func(a, b scene) int { return a.at.Compare(b.at) })
+	for _, s := range scenes[:len(scenes)-keep] {
+		_ = os.Remove(filepath.Join(dir, s.name+".json"))
+		_ = os.Remove(filepath.Join(dir, s.name+".jpg"))
+	}
+}
+
+// thumbnailImage は残した場面の画像。URL に場面を入れているので、ブラウザに長く覚えさせる
+func (srv *Server) thumbnailImage(w http.ResponseWriter, r *http.Request) {
+	id, ok := recordedID(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := srv.savedScene(id); !ok {
+		writeError(w, http.StatusNotFound, "サムネイルがありません")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("Content-Type", "image/jpeg")
+	http.ServeFile(w, r, srv.scenePath(id, ".jpg"))
 }
 
 // job は key のジョブ。なければ（古くなっていれば）作って start を裏で動かす
@@ -203,12 +338,20 @@ func (srv *Server) cmHarvestGaveUp(ctx context.Context, id int64) bool {
 	return harvested.Records[strconv.FormatInt(id, 10)].Skipped != ""
 }
 
-func (srv *Server) runThumbPick(job *thumbPickJob, videoFileID int64, rec sceneRecorded, avoidCM bool) {
+func (srv *Server) runThumbPick(job *thumbPickJob, id, videoFileID int64, cmState string, rec sceneRecorded) {
 	srv.thumbPicks.running.Lock()
 	defer srv.thumbPicks.running.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), thumbPickTimeout)
 	defer cancel()
-	scene, source, err := srv.pickThumbnail(ctx, videoFileID, rec, avoidCM)
+	scene, source, err := srv.pickThumbnail(ctx, videoFileID, rec, cmState == "ready")
+	image := false
+	if err == nil && !rec.IsRecording && srv.cfg.ThumbnailsDir != "" {
+		if err := srv.saveScene(ctx, id, savedScene{VideoFileID: videoFileID, CMState: cmState, Source: source, Scene: scene}); err != nil {
+			srv.cfg.Logger.Warn("サムネイルの場面を残せません", "recordedId", id, "err", err)
+		} else {
+			image = true
+		}
+	}
 	srv.thumbPicks.mu.Lock()
 	defer srv.thumbPicks.mu.Unlock()
 	job.done, job.at = true, time.Now()
@@ -217,7 +360,7 @@ func (srv *Server) runThumbPick(job *thumbPickJob, videoFileID int64, rec sceneR
 		job.err = err.Error()
 		return
 	}
-	job.scene, job.source = scene, source
+	job.scene, job.source, job.image = scene, source, image
 	if rec.IsRecording {
 		job.ttl = thumbPickRecordingTTL
 	}
