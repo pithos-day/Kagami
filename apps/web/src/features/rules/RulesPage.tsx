@@ -119,13 +119,11 @@ export const RulesPage = () => {
         </ConfirmDialog>
       )}
       {shown.length > 1 && (
-        <div className="rule-order-bar" data-unsaved={unsaved || undefined}>
+        <div className="rule-order-bar">
           <p className="min-w-0 flex-1 text-sm">
             {saveOrder.isPending
               ? '保存しています…'
-              : unsaved
-                ? (saveBlock ?? '並べ替えを保存していません。')
-                : '並べ替えると、ここから保存できます。'}
+              : unsaved && (saveBlock ?? '並べ替えを保存していません。')}
           </p>
           <button type="button" disabled={!unsaved || saveOrder.isPending} onClick={discard}>
             破棄

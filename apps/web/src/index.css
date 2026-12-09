@@ -931,15 +931,8 @@
     align-items: center;
     gap: 0.5rem;
     margin-bottom: 0.75rem;
-    padding: 0.5rem 0.75rem;
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    color: var(--muted-foreground);
-  }
-
-  .rule-order-bar[data-unsaved] {
-    border-color: var(--primary);
+    padding-block: 0.25rem;
+    background: var(--background);
     color: var(--foreground);
   }
 
