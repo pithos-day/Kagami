@@ -2,6 +2,7 @@ package cmsignal
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -182,5 +183,58 @@ func TestRecordedPeek(t *testing.T) {
 	}
 	if runs.Load() != 1 {
 		t.Fatalf("解析した回数: %d", runs.Load())
+	}
+}
+
+// makeSegments は ffmpeg で、9.5〜10.5 秒が無音の 16 秒の映像を、ライブと同じく 2 秒ずつの TS（キーフレームはセグメントの先頭だけ）に切る
+func makeSegments(t *testing.T, ffmpeg string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-f", "lavfi", "-i", "color=red:s=320x180:r=30:d=16",
+		"-f", "lavfi", "-i", "sine=f=440:d=9.5",
+		"-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=1",
+		"-f", "lavfi", "-i", "sine=f=440:d=5.5",
+		"-filter_complex", "[1][2][3]concat=n=3:v=0:a=1[a]",
+		"-map", "0:v", "-map", "[a]", "-c:v", "mpeg2video", "-g", "60", "-c:a", "aac",
+		"-f", "segment", "-segment_time", "2", "-segment_format", "mpegts", filepath.Join(dir, "%d.ts")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var paths []string
+	for i := range 8 {
+		paths = append(paths, filepath.Join(dir, strconv.Itoa(i)+".ts"))
+	}
+	return paths
+}
+
+// TestAnalyzerStreamSegments は、2 秒ずつの TS をつなげて標準入力に流し込み、キーフレームだけで解析する（巻き戻し用のセグメントから CM を集めるとき）。
+// セグメントの切れ目（10 秒）をまたぐ無音を、つないだ先頭からの時刻で取り出し、局ロゴを見るコマがほぼ 1 秒ごとにあることを確かめる
+func TestAnalyzerStreamSegments(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg がありません")
+	}
+	var readers []io.Reader
+	for _, p := range makeSegments(t, ffmpeg) {
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		readers = append(readers, f)
+	}
+	s, err := Analyzer{FFmpeg: ffmpeg}.Run(context.Background(), []string{"-f", "mpegts", "-i", "pipe:0"},
+		Options{KeyframesOnly: true, Logo: true, Stdin: io.MultiReader(readers...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Silences) != 1 || math.Abs(s.Silences[0][0]-9.5) > 0.2 || math.Abs(s.Silences[0][1]-10.5) > 0.2 {
+		t.Errorf("無音 %v、9.5〜10.5 秒のはず", s.Silences)
+	}
+	// キーフレームはセグメントの先頭（2 秒おき）だけなので、最後のキーフレーム（14 秒）より後のコマはない。
+	// i 番目のコマが i 秒なのは変わらない（局ロゴの度合いの時刻がずれない）
+	if s.Frames < 14 || s.Frames > 16 {
+		t.Errorf("局ロゴを見たコマ %d、14〜16 のはず", s.Frames)
 	}
 }

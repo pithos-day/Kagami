@@ -4,7 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"reflect"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,4 +164,129 @@ func nearRanges(rs [][2]int64, start time.Time, want [][2]float64) bool {
 		}
 	}
 	return true
+}
+
+func segName(seq int64) string { return strconv.FormatInt(seq, 10) + ".ts" }
+
+func TestLiveChunks(t *testing.T) {
+	base := time.UnixMilli(1_000_000)
+	var segs []timeshift.Segment
+	// 28〜33 番。30 番で区切り、33 番は 5 秒あいているのでつながらない
+	for i, seq := range []int64{28, 29, 30, 31, 32} {
+		segs = append(segs, timeshift.Segment{Name: segName(seq), Start: base.Add(time.Duration(i*2) * time.Second), Duration: 2})
+	}
+	segs = append(segs, timeshift.Segment{Name: segName(33), Start: base.Add(15 * time.Second), Duration: 2})
+	var got [][]string
+	for _, g := range liveChunks(segs) {
+		var names []string
+		for _, s := range g {
+			names = append(names, s.Name)
+		}
+		got = append(got, names)
+	}
+	want := [][]string{{"28.ts", "29.ts"}, {"30.ts", "31.ts", "32.ts"}, {"33.ts"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// growingSegments は、テストの途中でセグメントを足したり、古いものを消したりできる LiveSegments
+type growingSegments struct {
+	mu   sync.Mutex
+	segs []timeshift.Segment
+}
+
+func (g *growingSegments) Window(_ string, from, to time.Time) []timeshift.Segment {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []timeshift.Segment
+	for _, s := range g.segs {
+		if s.End().After(from) && s.Start.Before(to) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (g *growingSegments) SegmentPath(_, name string) (string, bool) { return "/seg/" + name, true }
+
+// countingAudio は音を読んだ回数を数え、無音を返す
+type countingAudio struct{ n atomic.Int32 }
+
+func (c *countingAudio) SegmentsAudio(_ context.Context, _ []string, _, seconds float64) ([]int16, error) {
+	c.n.Add(1)
+	return make([]int16, int(seconds*cmprint.SampleRate)), nil
+}
+
+// TestLiveDetectorEdgeAndWindowShift は、受信しているまとまりが少し伸びただけでは指紋を作り直さず、
+// 巻き戻せる範囲の端で古いセグメントが消えてまとまりの先頭がずれても作り直さないことを確かめる
+func TestLiveDetectorEdgeAndWindowShift(t *testing.T) {
+	base := time.Now().Add(-time.Hour).Truncate(time.Second)
+	win := &growingSegments{}
+	add := func(seq int64) {
+		win.mu.Lock()
+		defer win.mu.Unlock()
+		win.segs = append(win.segs, timeshift.Segment{Name: segName(seq), Start: base.Add(time.Duration(seq*2) * time.Second), Duration: 2})
+	}
+	for i := range int64(35) {
+		add(i)
+	}
+	lib, err := Open(t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := &countingAudio{}
+	d := NewLiveDetector(lib, win, audio, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	get := func(from time.Time) LiveCM { return d.Get("k", from, base.Add(time.Hour), LiveFilter{}) }
+	settle := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for get(base).Pending {
+			if time.Now().After(deadline) {
+				t.Fatal("指紋にし終えません")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitRuns := func(want int32) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for audio.n.Load() < want && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if n := audio.n.Load(); n != want {
+			t.Fatalf("音を読んだ回数 %d、%d のはず", n, want)
+		}
+	}
+
+	settle()
+	waitRuns(2) // 0〜29 番と 30〜34 番
+
+	// 2 本伸びただけ: 作り直さず、待たせない
+	add(35)
+	add(36)
+	if get(base).Pending {
+		t.Fatal("少し伸びただけで照らし合わせ中にしない")
+	}
+	waitRuns(2)
+
+	// 古いセグメントが消えて 0〜29 番のまとまりが 3 番から始まる: 前の指紋を使う
+	win.mu.Lock()
+	win.segs = win.segs[3:]
+	win.mu.Unlock()
+	if get(base.Add(6 * time.Second)).Pending {
+		t.Fatal("先頭がずれても照らし合わせ中にしない")
+	}
+	waitRuns(2)
+
+	// liveEdgeRegrow 本伸びたら作り直す（待たせはしない）
+	add(37)
+	if got := get(base); got.Pending || len(got.Covered) != 1 {
+		t.Fatalf("作り直す間も、前の結果を出して待たせない: %+v", got)
+	}
+	waitRuns(3)
 }
