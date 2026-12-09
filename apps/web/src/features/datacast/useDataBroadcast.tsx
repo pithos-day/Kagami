@@ -26,13 +26,14 @@ export const useDataBroadcast = () => {
     const active = open && disabledReason === undefined && url !== undefined;
     return {
       control: { value: active, onChange: setOpen, disabledReason },
-      layer: (video: HTMLVideoElement) =>
+      layer: (video: HTMLVideoElement, sound: HTMLMediaElement) =>
         active && (
           <Suspense fallback={null}>
             <DataBroadcast
               key={url}
               url={url}
               video={video}
+              sound={sound}
               onStatus={(value) => setStatus({ key, value })}
             />
           </Suspense>

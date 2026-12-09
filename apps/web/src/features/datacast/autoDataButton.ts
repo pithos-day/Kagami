@@ -14,7 +14,7 @@
  */
 export const SETTLE_MS = 1000;
 export const RESETTLE_MS = 3000;
-export const COOLDOWN_MS = 5000;
+export const COOLDOWN_MS = 3000;
 export const MAX_PRESSES = 4;
 
 type Clock = {

@@ -10,6 +10,8 @@ type Props = {
   /** データ放送のパケットを流す URL（セッションごと） */
   url: string;
   video: HTMLVideoElement;
+  /** 音を出している要素。データ放送の効果音の音量をこれに合わせる */
+  sound: HTMLMediaElement;
   onStatus: (status: DatacastStatus) => void;
 };
 
@@ -27,8 +29,9 @@ const DATA_BUTTON = keyCodeToAribKey('d') as AribKeyCode;
  * 文書が映像を置く場所（videochanged）に合わせて video を transform で縮めて動かす。
  * 操作（リモコン）はまだないので、文書の上のクリックは操作部に通す
  */
-export const DataBroadcast = ({ url, video, onStatus }: Props) => {
+export const DataBroadcast = ({ url, video, sound, onStatus }: Props) => {
   const layerRef = useRef<HTMLDivElement>(null);
+  const gainRef = useRef<GainNode>(undefined);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
 
@@ -41,11 +44,18 @@ export const DataBroadcast = ({ url, video, onStatus }: Props) => {
     const host = document.createElement('div');
     host.style.transformOrigin = '0 0';
     layer.append(host);
+    // 効果音（ボタンの音など）は web-bml が AudioContext で鳴らす。そのままでは最大の音量で鳴るので、
+    // プレイヤーの音量とミュートに合わせる gain を通す
+    const audio = new AudioContext();
+    const gain = audio.createGain();
+    gain.connect(audio.destination);
+    gainRef.current = gain;
     const bml = new BMLBrowser({
       containerElement: host,
       // 動画像プレーンモードでは映像の場所の目印になるだけ
       mediaElement: document.createElement('div'),
       videoPlaneModeEnabled: true,
+      audioNodeProvider: { getAudioDestinationNode: () => gain },
       storagePrefix: 'kagami.bml.',
       showErrorMessage: (title, message, code) =>
         console.warn('データ放送のエラー', title, message, code),
@@ -129,12 +139,27 @@ export const DataBroadcast = ({ url, video, onStatus }: Props) => {
       worker.terminate();
       resize.disconnect();
       // 文書を閉じて、文書のタイマー（setInterval）を止めてから片付ける。destroy はタイマーを止めない
-      void bml.content.exitDocument().finally(() => bml.destroy());
+      void bml.content.exitDocument().finally(() => {
+        bml.destroy();
+        void audio.close();
+      });
+      gainRef.current = undefined;
       host.remove();
       video.style.transform = '';
       video.style.transformOrigin = '';
     };
   }, [url, video]);
+
+  // 音量とミュートに合わせる。副音声に切り替えると音を出す要素が変わるので、BML を作り直さずに付け替える
+  // biome-ignore lint/correctness/useExhaustiveDependencies: url と video で gain を作り直したときも合わせ直す
+  useEffect(() => {
+    const update = () => {
+      if (gainRef.current) gainRef.current.gain.value = sound.muted ? 0 : sound.volume;
+    };
+    update();
+    sound.addEventListener('volumechange', update);
+    return () => sound.removeEventListener('volumechange', update);
+  }, [sound, url, video]);
 
   // 操作部（PlayerControls）より下、映像より上に重ねる
   return <div ref={layerRef} className="pointer-events-none absolute overflow-hidden" />;

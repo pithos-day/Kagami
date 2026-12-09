@@ -188,7 +188,7 @@ export const LivePage = () => {
                 };
                 return (
                   <>
-                    {datacast.layer(media.video)}
+                    {datacast.layer(media.video, media.sound ?? media.video)}
                     {comments && feed && (
                       <LiveComments
                         key={jikkyoId}
