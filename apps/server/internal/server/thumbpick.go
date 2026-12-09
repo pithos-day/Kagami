@@ -24,6 +24,23 @@ func recordingStartAt(startAt, endAt int64, durationSec float64) int64 {
 	return startAt
 }
 
+// fileStartAt は録画ファイルの先頭の放送時刻（ミリ秒）。web の fileStartAt と同じ決め方。
+// エンコードのときに記録した時刻があればそれを、なければ recordingStartAt の見積もりを使う
+func (srv *Server) fileStartAt(recordedID, videoFileID, startAt, endAt int64, durationSec float64) int64 {
+	if a, ok := srv.store.Archive(recordedID); ok {
+		switch {
+		case videoFileID == a.EncodedVideoFileID && a.EncodedStartAt != 0:
+			return a.EncodedStartAt
+		case videoFileID == a.TSVideoFileID && a.TSStartAt != 0:
+			return a.TSStartAt
+		}
+	}
+	return recordingStartAt(startAt, endAt, durationSec)
+}
+
+// startedLate は番組の途中から録れた録画ファイルか（web の startedLate と同じ）
+func startedLate(startAt, fileStart int64) bool { return fileStart-startAt >= lateStartMs }
+
 // programSpan は録画ファイルの中の番組の区間（ファイルの先頭からの秒数）
 type programSpan struct {
 	Start, End float64

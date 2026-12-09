@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
@@ -34,6 +35,8 @@ type result struct {
 	captions int
 	subAudio bool
 	duration float64
+	// mp4 の先頭の放送時刻（ミリ秒）。分からなければ 0
+	videoStartAt int64
 }
 
 // encode は TS を読みながら、mp4（映像と主音声）、副音声、字幕のデータを同時に作り、確かめてから EPGStation に登録する
@@ -45,9 +48,24 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 		return m.encodeRaw(ctx, req, dir, progress)
 	}
 	videoURL := m.epgStationURL + "/api/videos/" + strconv.FormatInt(req.VideoFileID, 10)
+	// 録画を追いかけるときは、録画の先頭の放送時刻を見積もる（録画の再生で時刻を合わせるのに使う）
+	fileStart := m.recordingStart(ctx, req, videoURL)
 	// 番組の途中から始まった録画なら、その前を視聴した分を先頭につなげる
-	pre := m.preparePrefix(ctx, req, videoURL, dir)
+	pre := m.preparePrefix(ctx, req, videoURL, dir, fileStart)
+	if pre.ok() {
+		// 視聴した TS と録画の先頭を照らし合わせたので、見積もりより正確
+		fileStart = pre.recordingStart
+	}
+	if !fileStart.IsZero() {
+		m.update(req.RecordedID, func(s *Status) { s.TSStartAt = fileStart.UnixMilli() })
+	}
 	res, err := m.encodeWith(ctx, req, dir, videoURL, pre, progress)
+	if err == nil {
+		res.videoStartAt = startMillis(fileStart)
+		if pre.ok() {
+			res.videoStartAt = pre.start.UnixMilli()
+		}
+	}
 	// 前に足したせいで失敗したかもしれないので、録画だけでもう一度エンコードする（録画の mp4 を失わないように）
 	var upErr uploadError
 	if err != nil && pre.ok() && ctx.Err() == nil && !errors.As(err, &upErr) {
@@ -56,9 +74,18 @@ func (m *Manager) encode(ctx context.Context, req Request, dir string, progress 
 		for _, name := range []string{pre.path, filepath.Join(dir, videoFile), filepath.Join(dir, SubAudioFile), filepath.Join(dir, captionsTemp)} {
 			_ = os.Remove(name)
 		}
-		return m.encodeWith(ctx, req, dir, videoURL, prefix{}, progress)
+		res, err = m.encodeWith(ctx, req, dir, videoURL, prefix{}, progress)
+		res.videoStartAt = startMillis(fileStart)
 	}
 	return res, err
+}
+
+// startMillis は t のミリ秒。ゼロなら 0（分からない）
+func startMillis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
 }
 
 // uploadError は EPGStation への登録の失敗（エンコードはできている）

@@ -33,6 +33,9 @@ export type RecordedArchive = {
   subAudio?: boolean;
   doneAt?: number;
   tsDeletedAt?: number;
+  /** TS と mp4 の先頭の放送時刻（ミリ秒）。分からなければ入らない（番組の時刻と長さから見積もる） */
+  tsStartAt?: number;
+  encodedStartAt?: number;
 };
 
 const metaKey = ['recordedMeta'] as const;

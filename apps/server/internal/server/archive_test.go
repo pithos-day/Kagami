@@ -354,3 +354,78 @@ func TestArchiveFollowsRecording(t *testing.T) {
 		t.Fatal("終わったジョブを消していない")
 	}
 }
+
+func TestArchiveKeepsRecordingStart(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s := newTestStore(t)
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	f.recorded[5] = &archiveRecorded{ID: 5, StartAt: 500, IsRecording: true, VideoFiles: []archiveVideoFile{{ID: 51, Type: "ts"}}}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// 録画を追いかけているジョブが見積もった時刻は、終わるのを待たずに記録する
+	f.follow[5].TSStartAt = 90_000
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(5); a.TSStartAt != 90_000 {
+		t.Fatalf("TS の先頭の時刻: %+v", a)
+	}
+
+	// 止まってやり直しても、記録した時刻は残す
+	f.follow = map[int64]*archiveJob{}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(5); a.TSStartAt != 90_000 || a.State != store.ArchiveEncoding {
+		t.Fatalf("やり直したあと: %+v", a)
+	}
+
+	// 前に視聴した分を足した mp4 は、TS より前から始まる
+	f.recorded[5].IsRecording = false
+	f.recorded[5].VideoFiles = append(f.recorded[5].VideoFiles, archiveVideoFile{ID: 52, Type: "encoded", Name: archiveViewName})
+	f.follow[5] = &archiveJob{RecordedID: 5, State: "done", Follow: true, TSStartAt: 90_000, VideoStartAt: 60_000}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.Archive(5)
+	if a.State != store.ArchiveDone || a.TSStartAt != 90_000 || a.EncodedStartAt != 60_000 {
+		t.Fatalf("終わった記録: %+v", a)
+	}
+
+	// 再生するファイルごとに先頭の時刻を選ぶ。記録がなければ番組の時刻と長さから見積もる
+	if got := srv.fileStartAt(5, 51, 0, 3_600_000, 3000); got != 90_000 {
+		t.Errorf("TS: %d", got)
+	}
+	if got := srv.fileStartAt(5, 52, 0, 3_600_000, 3000); got != 60_000 {
+		t.Errorf("mp4: %d", got)
+	}
+	if got := srv.fileStartAt(9, 91, 0, 3_600_000, 3000); got != 600_000 {
+		t.Errorf("記録のない録画: %d", got)
+	}
+}
+
+func TestArchiveEncodedStartFallsBackToTS(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s := newTestStore(t)
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts"}}}
+	// 録画中に見積もった時刻が残っていて、録画が終わってからエンコードし直した
+	if err := s.SetArchive(1, store.Archive{State: store.ArchiveFailed, Attempts: 1, TSStartAt: 70_000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.recorded[1].VideoFiles = append(f.recorded[1].VideoFiles, archiveVideoFile{ID: 12, Type: "encoded", Name: archiveViewName})
+	f.job = &archiveJob{RecordedID: 1, State: "done"}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(1); a.State != store.ArchiveDone || a.EncodedStartAt != 70_000 {
+		t.Fatalf("mp4 の先頭は TS の先頭と同じ: %+v", a)
+	}
+}

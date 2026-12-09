@@ -221,7 +221,7 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 			return result{}, uploadError{err}
 		}
 	}
-	return result{captions: captions, subAudio: subAudio, duration: probe.duration}, nil
+	return result{captions: captions, subAudio: subAudio, duration: probe.duration, videoStartAt: req.From}, nil
 }
 
 // fillerBefore は start から始まる部分の前に入れる黒い画面の長さ（秒）。

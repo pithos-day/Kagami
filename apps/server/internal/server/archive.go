@@ -50,6 +50,9 @@ type archiveJob struct {
 	SubAudio   bool    `json:"subAudio"`
 	// Follow は録画中のファイルを追いかけているジョブ
 	Follow bool `json:"follow"`
+	// TS と mp4 の先頭の放送時刻（ミリ秒）。分からなければ 0
+	TSStartAt    int64 `json:"tsStartAt"`
+	VideoStartAt int64 `json:"videoStartAt"`
 }
 
 type archiveVideoFile struct {
@@ -109,6 +112,9 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 	for _, job := range jobs {
 		if job.State == "running" {
 			running[job.RecordedID] = job
+			if err := srv.keepTSStart(job); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := srv.finishArchive(ctx, job); err != nil {
@@ -141,6 +147,17 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 		return nil
 	}
 	return srv.startArchive(ctx)
+}
+
+// keepTSStart は録画を追いかけているジョブが見積もった TS の先頭の放送時刻を、すぐ記録する。
+// ジョブが失敗しても、録画が終わってからのやり直しでは録画中の時刻から見積もれないので
+func (srv *Server) keepTSStart(job archiveJob) error {
+	a, ok := srv.store.Archive(job.RecordedID)
+	if !ok || job.TSStartAt == 0 || a.TSStartAt == job.TSStartAt {
+		return nil
+	}
+	a.TSStartAt = job.TSStartAt
+	return srv.store.SetArchive(job.RecordedID, a)
 }
 
 // startFollowArchives は録画中の番組のうち、まだエンコードしていないものを、録画ファイルを追いかけてエンコードし始める。
@@ -200,6 +217,8 @@ func (srv *Server) requestArchive(ctx context.Context, rec archiveRecorded, ts a
 		Attempts:      a.Attempts + 1,
 		Follow:        follow,
 		StartedAt:     time.Now().UnixMilli(),
+		// 前のジョブが見積もった時刻は、やり直しても変わらない
+		TSStartAt: a.TSStartAt,
 	}
 	srv.cfg.Logger.Info("録画のエンコードを始めます", "recordedId", rec.ID, "attempt", next.Attempts, "follow", follow)
 	return srv.store.SetArchive(rec.ID, next)
@@ -261,6 +280,11 @@ func (srv *Server) collectArchive(ctx context.Context, job archiveJob, a *store.
 	a.Captions = job.Captions > 0
 	a.SubAudio = job.SubAudio
 	a.DoneAt = time.Now().UnixMilli()
+	if job.TSStartAt != 0 {
+		a.TSStartAt = job.TSStartAt
+	}
+	// 前に何も足していなければ、mp4 の先頭は TS の先頭と同じ
+	a.EncodedStartAt = cmp.Or(job.VideoStartAt, a.TSStartAt)
 	// TS から保存した録画は EPGStation がサムネイルを作らないので、作らせる
 	if a.Source == store.ArchiveSourceRawTS {
 		if err := srv.epgDo(ctx, http.MethodPost, "/api/thumbnails/videos/"+strconv.FormatInt(encoded.ID, 10)); err != nil {

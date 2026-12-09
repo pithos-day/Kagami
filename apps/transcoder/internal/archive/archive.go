@@ -74,6 +74,10 @@ type Status struct {
 	SubAudio bool `json:"subAudio"`
 	// mp4 の長さ（秒）
 	Duration float64 `json:"duration"`
+	// TSStartAt は録画の TS の先頭の放送時刻（ミリ秒）。録画を追いかけたジョブで分かったときだけ、ジョブの途中から入る
+	TSStartAt int64 `json:"tsStartAt,omitempty"`
+	// VideoStartAt は mp4 の先頭の放送時刻（ミリ秒）。分からなければ 0
+	VideoStartAt int64 `json:"videoStartAt,omitempty"`
 	// Follow は録画中のファイルを追いかけているジョブ
 	Follow bool `json:"follow"`
 }
@@ -203,10 +207,20 @@ func (m *Manager) Start(req Request) error {
 		j.status.Captions = result.captions
 		j.status.SubAudio = result.subAudio
 		j.status.Duration = result.duration
+		j.status.VideoStartAt = result.videoStartAt
 		m.logger.Info("録画をエンコードしました", "recordedId", req.RecordedID, "duration", result.duration,
 			"captions", result.captions, "subAudio", result.subAudio)
 	}()
 	return nil
+}
+
+// update はジョブの途中で分かったことを状態に書く
+func (m *Manager) update(recordedID int64, f func(*Status)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if j := m.jobs[recordedID]; j != nil {
+		f(&j.status)
+	}
 }
 
 // Status は録画のジョブの状態を返す。なければ false

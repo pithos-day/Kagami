@@ -343,7 +343,7 @@ func (srv *Server) runThumbPick(job *thumbPickJob, id, videoFileID int64, cmStat
 	defer srv.thumbPicks.running.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), thumbPickTimeout)
 	defer cancel()
-	scene, source, err := srv.pickThumbnail(ctx, videoFileID, rec, cmState == "ready")
+	scene, source, err := srv.pickThumbnail(ctx, id, videoFileID, rec, cmState == "ready")
 	image := false
 	if err == nil && !rec.IsRecording && srv.cfg.ThumbnailsDir != "" {
 		if err := srv.saveScene(ctx, id, savedScene{VideoFileID: videoFileID, CMState: cmState, Source: source, Scene: scene}); err != nil {
@@ -367,7 +367,7 @@ func (srv *Server) runThumbPick(job *thumbPickJob, id, videoFileID int64, cmStat
 }
 
 // pickThumbnail は場面を選ぶ。source はコマを読んだところ（storyboard か preview）。avoidCM なら CM の場面を外す
-func (srv *Server) pickThumbnail(ctx context.Context, videoFileID int64, rec sceneRecorded, avoidCM bool) (scene thumbScene, source string, err error) {
+func (srv *Server) pickThumbnail(ctx context.Context, recordedID, videoFileID int64, rec sceneRecorded, avoidCM bool) (scene thumbScene, source string, err error) {
 	var d struct {
 		Duration float64 `json:"duration"`
 	}
@@ -377,11 +377,11 @@ func (srv *Server) pickThumbnail(ctx context.Context, videoFileID int64, rec sce
 	if d.Duration <= 0 {
 		return scene, "", errors.New("録画の長さが分かりません")
 	}
-	fileStart := recordingStartAt(rec.StartAt, rec.EndAt, d.Duration)
+	fileStart := srv.fileStartAt(recordedID, videoFileID, rec.StartAt, rec.EndAt, d.Duration)
 	span := spanOf(rec.StartAt, rec.EndAt, fileStart, d.Duration)
 	var cm [][2]float64
 	if avoidCM {
-		cm = srv.recordedCMRanges(ctx, videoFileID, d.Duration, fileStart != rec.StartAt)
+		cm = srv.recordedCMRanges(ctx, videoFileID, d.Duration, startedLate(rec.StartAt, fileStart))
 	}
 	frames := srv.frameSource(ctx, videoFileID)
 	pos, score, scored, ok := pickFrame(ctx, frames, scenePositions(span, cm))

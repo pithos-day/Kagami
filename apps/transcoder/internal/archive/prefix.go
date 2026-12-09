@@ -45,24 +45,42 @@ type prefix struct {
 	path string
 	// 足す長さ（秒、見積もり）。mp4 の長さを確かめるときに足す
 	duration float64
+	// start は足す TS の先頭（つなげた mp4 の先頭）の放送時刻
+	start time.Time
+	// recordingStart は録画の先頭の放送時刻（視聴した TS の中で録画の先頭が見つかった位置）
+	recordingStart time.Time
 }
 
 func (p prefix) ok() bool { return p.path != "" }
 
-// preparePrefix は録画中のファイルが番組の途中から始まっていれば、番組の開始から録画の先頭の直前までに受信した TS を dir に書き出す。
+// recordingStart は録画中のファイルの先頭の放送時刻を、いまの時刻と録画の長さから見積もる。
+// 番組の開始から prefixLateStart 以内なら、番組の開始時刻にする（普通の録画も数秒は遅れて始まる）。
+// 録画を追いかけるジョブでなければ、または長さが分からなければゼロ
+func (m *Manager) recordingStart(ctx context.Context, req Request, videoURL string) time.Time {
+	if !req.Follow || req.ProgramStartAt <= 0 {
+		return time.Time{}
+	}
+	duration, err := epgstation.VideoDuration(ctx, videoURL)
+	if err != nil {
+		m.logger.Info("録画の長さが分からないので、録画の先頭の時刻は見積もりません", "recordedId", req.RecordedID, "err", err)
+		return time.Time{}
+	}
+	fileStart := m.now().Add(-time.Duration(duration * float64(time.Second)))
+	programStart := time.UnixMilli(req.ProgramStartAt)
+	if fileStart.Sub(programStart) < prefixLateStart {
+		return programStart
+	}
+	return fileStart
+}
+
+// preparePrefix は録画中のファイルが番組の途中から始まっていれば（fileStart は recordingStart の見積もり）、
+// 番組の開始から録画の先頭の直前までに受信した TS を dir に書き出す。
 // 足せないとき（視聴していない、録画の開始まで受信が続いていない、調べられない）は空を返し、いつもどおり録画だけをエンコードする
-func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir string) prefix {
-	if m.raw == nil || !req.Follow || req.ChannelID <= 0 || req.ProgramStartAt <= 0 {
+func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir string, fileStart time.Time) prefix {
+	if m.raw == nil || fileStart.IsZero() || req.ChannelID <= 0 {
 		return prefix{}
 	}
 	log := m.logger.With("recordedId", req.RecordedID)
-	duration, err := epgstation.VideoDuration(ctx, videoURL)
-	if err != nil {
-		log.Info("録画の長さが分からないので、前の部分は足しません", "err", err)
-		return prefix{}
-	}
-	// 録画ファイルの先頭の放送時刻は、いまの長さから見積もる（探す範囲を決めるだけなので数秒ずれてよい）
-	fileStart := m.now().Add(-time.Duration(duration * float64(time.Second)))
 	programStart := time.UnixMilli(req.ProgramStartAt)
 	if fileStart.Sub(programStart) < prefixLateStart {
 		return prefix{}
@@ -93,7 +111,7 @@ func (m *Manager) preparePrefix(ctx context.Context, req Request, videoURL, dir 
 		return prefix{}
 	}
 	log.Info("番組の途中から始まった録画の前に、視聴した分を足します", "from", pre.Start, "seconds", pre.Duration.Seconds(), "bytes", pre.Bytes)
-	return prefix{path: path, duration: pre.Duration.Seconds()}
+	return prefix{path: path, duration: pre.Duration.Seconds(), start: pre.Start, recordingStart: pre.Start.Add(pre.Duration)}
 }
 
 // 受信した TS は数秒ごとのファイルに区切ってから探せるようになるので、録画が始まった直後は見つからないことがある。

@@ -1,4 +1,4 @@
-import { type RefObject, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import { useVideoDuration } from '../../api/epgstation/queries.ts';
 import { thumbnailUrl } from '../../api/epgstation/urls.ts';
 import type { Clip } from '../../api/kagami/clips.ts';
@@ -25,7 +25,7 @@ import type { AudioTrack } from '../player/session.ts';
 import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import type { MediaInfo } from '../player/useMediaSession.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
-import { recordingStartAt } from './recordingStart.ts';
+import { fileStartAt } from './recordingStart.ts';
 import { resumePosition, useWatchProgress } from './watchProgress.ts';
 
 type VideoFile = { id: number; type: 'ts' | 'encoded' };
@@ -58,8 +58,12 @@ type Extras = {
  * 録画の実況コメントの表示と、操作部のボタン。
  * ファイルの先頭の放送時刻は録画の長さから見積もる（数秒ずれることがある）
  */
-const useComments = (recorded: Recorded, durationSec: number | undefined) => {
-  const saved = useRecordedComments(recorded.id);
+const useComments = (
+  recordedId: number,
+  durationSec: number | undefined,
+  startOf: (durationSec?: number) => number,
+) => {
+  const saved = useRecordedComments(recordedId);
   const [enabled, setEnabled] = useCommentsSetting();
   const { heatmap: showHeatmap } = useCommentAppearance();
   const controls = commentsControl(enabled, setEnabled, saved);
@@ -73,9 +77,7 @@ const useComments = (recorded: Recorded, durationSec: number | undefined) => {
       <CommentLayer
         video={video}
         comments={saved.comments}
-        wallTime={() =>
-          recordingStartAt(recorded.startAt, recorded.endAt, duration()) + position() * 1000
-        }
+        wallTime={() => startOf(duration()) + position() * 1000}
       />
     ) : null;
   /** 再生バーの上に出す勢いのグラフ。外観設定で消せる */
@@ -83,21 +85,16 @@ const useComments = (recorded: Recorded, durationSec: number | undefined) => {
   const heatmap = useMemo(
     () =>
       showHeatmap && savedComments && durationSec
-        ? commentHeatmap(
-            savedComments,
-            recordingStartAt(recorded.startAt, recorded.endAt, durationSec),
-            durationSec,
-          )
+        ? commentHeatmap(savedComments, startOf(durationSec), durationSec)
         : undefined,
-    [showHeatmap, savedComments, durationSec, recorded.startAt, recorded.endAt],
+    [showHeatmap, savedComments, durationSec, startOf],
   );
   return { controls, layer, heatmap };
 };
 
-/** ファイルの中の番組の位置。ファイルの先頭の放送時刻はコメントと同じく長さから見積もる */
-const programSpan = (recorded: Recorded, durationSec: number | undefined): ProgramSpan => ({
-  start:
-    (recorded.startAt - recordingStartAt(recorded.startAt, recorded.endAt, durationSec)) / 1000,
+/** ファイルの中の番組の位置。fileStart はファイルの先頭の放送時刻 */
+const programSpan = (recorded: Recorded, fileStart: number): ProgramSpan => ({
+  start: (recorded.startAt - fileStart) / 1000,
   duration: (recorded.endAt - recorded.startAt) / 1000,
 });
 
@@ -122,7 +119,16 @@ export const RecordedPlayer = ({
 }) => {
   const meta = useRecordedMeta();
   const duration = useVideoDuration(file.id);
-  const comments = useComments(recorded, duration.data);
+  const archive = meta.data?.archives[recorded.id];
+  /** 再生するファイルの先頭の放送時刻。録画中は長さが伸びるので、長さから求め直せるようにする */
+  const { startAt, endAt } = recorded;
+  const startOf = useCallback(
+    (durationSec?: number) => fileStartAt({ startAt, endAt }, file.id, archive, durationSec),
+    [startAt, endAt, file.id, archive],
+  );
+  /** ファイルの先頭の放送時刻 */
+  const fileStart = startOf(duration.data);
+  const comments = useComments(recorded.id, duration.data, startOf);
   const report = useWatchProgress(recorded.id);
   // 再生速度は画質や音声を変えて操作部を作り直しても保つ
   const [rate, setRate] = useState(1);
@@ -147,7 +153,7 @@ export const RecordedPlayer = ({
   const thumbnail = recorded.thumbnails?.[0];
   const extras: Extras = {
     speed: { value: rate, onChange: setRate },
-    broadcastStart: recordingStartAt(recorded.startAt, recorded.endAt, duration.data),
+    broadcastStart: fileStart,
     info: {
       title: recorded.name,
       artist: channelName,
@@ -166,10 +172,7 @@ export const RecordedPlayer = ({
     return <div className="player player-placeholder muted">{t('common.loading')}</div>;
   }
   const start = resumePosition(meta.data?.progress[recorded.id], duration.data);
-  /** ファイルの先頭の放送時刻 */
-  const fileStart = recordingStartAt(recorded.startAt, recorded.endAt, duration.data);
   // Kagami がエンコードした mp4 なら、別に残した字幕と副音声も使う
-  const archive = meta.data?.archives[recorded.id];
   const archived = archive?.state === 'done' && archive.encodedVideoFileId === file.id;
   const player =
     file.type === 'encoded' ? (
@@ -180,7 +183,7 @@ export const RecordedPlayer = ({
         extras={extras}
         comments={comments}
         onTimeUpdate={report}
-        program={programSpan(recorded, duration.data)}
+        program={programSpan(recorded, fileStart)}
         playback={playback}
         fileStart={fileStart}
         cm={cm}
@@ -200,7 +203,7 @@ export const RecordedPlayer = ({
         duration={duration.data}
         comments={comments}
         onTimeUpdate={report}
-        program={programSpan(recorded, duration.data)}
+        program={programSpan(recorded, fileStart)}
         playback={playback}
         fileStart={fileStart}
         cm={cm}

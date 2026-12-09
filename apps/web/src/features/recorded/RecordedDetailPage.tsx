@@ -32,7 +32,7 @@ import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
-import { recordingStartAt } from './recordingStart.ts';
+import { fileStartAt, startedLate } from './recordingStart.ts';
 import type { TrashedState } from './TrashedNotice.tsx';
 
 export const RecordedDetailPage = () => {
@@ -77,8 +77,10 @@ export const RecordedDetailPage = () => {
     duration: playingDuration,
     lateStart:
       recorded.data !== undefined &&
-      recordingStartAt(recorded.data.startAt, recorded.data.endAt, playingDuration) !==
+      startedLate(
         recorded.data.startAt,
+        fileStartAt(recorded.data, playingFile?.id, archive, playingDuration),
+      ),
     noCm: hasNoCm(channel),
   });
 

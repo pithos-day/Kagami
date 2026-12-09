@@ -34,6 +34,10 @@ type Archive struct {
 	// Source が ArchiveSourceRawTS なら、録画ではなく視聴したときに受信した TS から保存した（ProgramID はその番組）
 	Source    string `json:"source,omitempty"`
 	ProgramID int64  `json:"programId,omitempty"`
+	// TS と mp4 の先頭の放送時刻（Unix ミリ秒）。録画の再生で時刻を合わせるのに使う。分からなければ 0（番組の時刻と長さから見積もる）。
+	// 番組の途中から始まった録画に視聴した分を足すと、mp4 の先頭は TS より前になる
+	TSStartAt      int64 `json:"tsStartAt,omitempty"`
+	EncodedStartAt int64 `json:"encodedStartAt,omitempty"`
 }
 
 // ArchiveSourceRawTS は、終わった番組を視聴したときに受信した TS から保存した記録
