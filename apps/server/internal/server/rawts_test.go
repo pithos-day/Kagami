@@ -28,8 +28,8 @@ func TestRawCoverageIn(t *testing.T) {
 		{"全部", []rawRange{{-10 * s, 700 * s}}, 600 * time.Second, false},
 		{"始まりが少し遅れただけ", []rawRange{{2 * s, 600 * s}}, 598 * time.Second, false},
 		{"途中で途切れた", []rawRange{{0, 200 * s}, {260 * s, 600 * s}}, 540 * time.Second, true},
-		{"終わる前にやめた", []rawRange{{0, 500 * s}}, 500 * time.Second, true},
-		{"番組の外だけ", []rawRange{{-100 * s, -s}}, 0, true},
+		{"途中から見始めて、終わる前にやめた", []rawRange{{100 * s, 500 * s}}, 400 * time.Second, false},
+		{"番組の外だけ", []rawRange{{-100 * s, -s}}, 0, false},
 	}
 	for _, c := range cases {
 		covered, gaps := rawCoverageIn(c.ranges, 0, 600*s)

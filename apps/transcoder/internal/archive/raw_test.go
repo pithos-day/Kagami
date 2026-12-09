@@ -32,9 +32,9 @@ func TestCoverageIn(t *testing.T) {
 		{"全部", []rawts.Range{{Start: at(-10), End: at(700)}}, 600 * time.Second, false},
 		{"始まりが少し遅れただけ", []rawts.Range{{Start: at(2), End: at(600)}}, 598 * time.Second, false},
 		{"途中で途切れた", []rawts.Range{{Start: at(-5), End: at(200)}, {Start: at(260), End: at(605)}}, 540 * time.Second, true},
-		{"途中から見始めた", []rawts.Range{{Start: at(300), End: at(605)}}, 300 * time.Second, true},
-		{"終わる前に見るのをやめた", []rawts.Range{{Start: at(0), End: at(500)}}, 500 * time.Second, true},
-		{"番組の外だけ", []rawts.Range{{Start: at(-100), End: at(-1)}}, 0, true},
+		{"途中から見始めた", []rawts.Range{{Start: at(300), End: at(605)}}, 300 * time.Second, false},
+		{"終わる前に見るのをやめた", []rawts.Range{{Start: at(0), End: at(500)}}, 500 * time.Second, false},
+		{"番組の外だけ", []rawts.Range{{Start: at(-100), End: at(-1)}}, 0, false},
 	}
 	for _, c := range cases {
 		covered, gaps := coverageIn(c.ranges, from, to)
@@ -90,7 +90,7 @@ func TestFillerArgsMatchEncoding(t *testing.T) {
 	}
 }
 
-// TestAssembleFillsGapsWithBlack は ffmpeg で、2 本の受信の前・間・後を黒い画面で埋めてつなげる
+// TestAssembleFillsGapsWithBlack は ffmpeg で、2 本の受信の間を黒い画面で埋めてつなげる（前後は埋めない）
 func TestAssembleFillsGapsWithBlack(t *testing.T) {
 	ffmpeg, err1 := exec.LookPath("ffmpeg")
 	ffprobe, err2 := exec.LookPath("ffprobe")
@@ -104,7 +104,6 @@ func TestAssembleFillsGapsWithBlack(t *testing.T) {
 	m.SetEncoding(s, "")
 
 	from := time.Date(2026, 12, 8, 11, 0, 0, 0, time.Local)
-	to := from.Add(30 * time.Second)
 	// 受信は 3〜9 秒と 15〜24 秒。字幕は 2 本目の 1 秒目にある
 	var pieces []encodedPiece
 	for i, span := range [][2]int{{3, 9}, {15, 24}} {
@@ -132,7 +131,7 @@ func TestAssembleFillsGapsWithBlack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := m.assemble(t.Context(), dir, from, to, pieces, params, true)
+	n, err := m.assemble(t.Context(), dir, pieces, params, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,22 +139,23 @@ func TestAssembleFillsGapsWithBlack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Abs(probe.duration-30) > 0.5 || !probe.video || !probe.audio {
+	// 最初の受信の始まり（3 秒）から最後の受信の終わり（24 秒）まで
+	if math.Abs(probe.duration-21) > 0.5 || !probe.video || !probe.audio {
 		t.Errorf("長さ = %.3f 秒（映像 %v・音声 %v）", probe.duration, probe.video, probe.audio)
 	}
-	if sub, err := m.probe(t.Context(), filepath.Join(dir, SubAudioFile)); err != nil || math.Abs(sub.duration-30) > 0.5 {
+	if sub, err := m.probe(t.Context(), filepath.Join(dir, SubAudioFile)); err != nil || math.Abs(sub.duration-21) > 0.5 {
 		t.Errorf("副音声の長さ = %.3f 秒（%v）", sub.duration, err)
 	}
 	// 継ぎ目でデコードが乱れない
 	if out, err := exec.Command(ffmpeg, "-v", "error", "-i", filepath.Join(dir, videoFile), "-f", "null", "-").CombinedOutput(); err != nil || len(out) > 0 {
 		t.Errorf("デコードできません: %v %s", err, out)
 	}
-	// 字幕は番組の開始からの位置にずれる（4 秒目と 16 秒目）
+	// 字幕は mp4 の先頭からの位置にずれる（1 秒目と 13 秒目）
 	var captions []Caption
 	if err := readJSONFile(filepath.Join(dir, CaptionsFile), &captions); err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 || len(captions) != 2 || math.Abs(captions[0].T-4) > 0.2 || math.Abs(captions[1].T-16) > 0.2 {
+	if n != 2 || len(captions) != 2 || math.Abs(captions[0].T-1) > 0.2 || math.Abs(captions[1].T-13) > 0.2 {
 		t.Errorf("字幕 = %+v", captions)
 	}
 }
@@ -199,7 +199,7 @@ func TestStartRawChecksCoverage(t *testing.T) {
 	if err := m.Start(req); err == nil {
 		t.Fatal("TS を残していないのに始めました")
 	}
-	m.SetRawTS(fakeRaw{map[int64][]rawts.Range{5: {{Start: from.Add(5 * time.Minute), End: from.Add(11 * time.Minute)}}}})
+	m.SetRawTS(fakeRaw{map[int64][]rawts.Range{5: {{Start: from, End: from.Add(3 * time.Minute)}, {Start: from.Add(5 * time.Minute), End: from.Add(11 * time.Minute)}}}})
 	if err := m.Start(req); !errors.Is(err, ErrGaps) {
 		t.Fatalf("途切れているのに: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestStartRawChecksCoverage(t *testing.T) {
 	if err := m.Start(other); !errors.Is(err, ErrNotCovered) {
 		t.Fatalf("残っていないのに: %v", err)
 	}
-	if cov, ok := m.RawCoverage(); !ok || cov.KeepMs != (3*time.Hour).Milliseconds() || len(cov.Channels["5"]) != 1 {
+	if cov, ok := m.RawCoverage(); !ok || cov.KeepMs != (3*time.Hour).Milliseconds() || len(cov.Channels["5"]) != 2 {
 		t.Fatalf("残っている区間 = %+v", cov)
 	}
 	req.AllowGaps = true

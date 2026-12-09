@@ -37,11 +37,11 @@ describe('programCoverage', () => {
     ]);
   });
 
-  it('途中から見始めた・途中でやめた番組は途切れあり', () => {
+  it('途中から見始めた・途中でやめただけなら途切れなし（前後は保存しない）', () => {
     expect(programCoverage([{ startAt: 300 * S, endAt: 600 * S }], 0, 600 * S, KEEP).gaps).toBe(
-      true,
+      false,
     );
-    expect(programCoverage([{ startAt: 0, endAt: 500 * S }], 0, 600 * S, KEEP).gaps).toBe(true);
+    expect(programCoverage([{ startAt: 0, endAt: 500 * S }], 0, 600 * S, KEEP).gaps).toBe(false);
   });
 
   it('残っていない・短すぎる番組は保存できない', () => {
@@ -57,7 +57,15 @@ describe('programCoverage', () => {
 
 describe('rawSaveState', () => {
   const full = programCoverage([{ startAt: 0, endAt: 600 * S }], 0, 600 * S, KEEP);
-  const gapped = programCoverage([{ startAt: 0, endAt: 100 * S }], 0, 600 * S, KEEP);
+  const gapped = programCoverage(
+    [
+      { startAt: 0, endAt: 100 * S },
+      { startAt: 200 * S, endAt: 600 * S },
+    ],
+    0,
+    600 * S,
+    KEEP,
+  );
   const none = programCoverage([], 0, 600 * S, KEEP);
   const base = { enabled: true, ended: true, coverage: full, saving: false, storageBlocked: false };
 

@@ -17,7 +17,7 @@ export type ProgramCoverage = {
   coveredMs: number;
   /** 番組の長さに対する残っている割合（0〜1） */
   ratio: number;
-  /** 番組の途中（始まり・終わりも含む）で途切れている */
+  /** 残っている部分の間で途切れている（番組の始まり・終わりの足りないところは含めない。そこは保存しない） */
   gaps: boolean;
   /** 保存できるだけ残っている */
   saveable: boolean;
@@ -36,19 +36,18 @@ export const programCoverage = (
   const segments: ProgramCoverage['segments'] = [];
   let coveredMs = 0;
   let gaps = false;
-  let cursor = startAt;
+  let cursor: number | undefined;
   let firstStart: number | undefined;
   for (const range of ranges ?? []) {
     const from = Math.max(range.startAt, startAt);
     const to = Math.min(range.endAt, endAt);
     if (to <= from) continue;
-    if (from - cursor > GAP_TOLERANCE_MS) gaps = true;
+    if (cursor !== undefined && from - cursor > GAP_TOLERANCE_MS) gaps = true;
     firstStart ??= from;
     coveredMs += to - from;
-    cursor = Math.max(cursor, to);
+    cursor = Math.max(cursor ?? to, to);
     segments.push({ from: (from - startAt) / length, to: (to - startAt) / length });
   }
-  if (endAt - cursor > GAP_TOLERANCE_MS) gaps = true;
   return {
     segments,
     coveredMs,

@@ -87,25 +87,23 @@ func (srv *Server) savingPrograms() []int64 {
 	return ids
 }
 
-// rawCoverageIn は from〜to のうち残っている長さと、rawGapTolerance より長い途切れがあるか
+// rawCoverageIn は from〜to のうち残っている長さと、残っている部分の間に rawGapTolerance より長い途切れがあるか。
+// 番組の始まり・終わりの足りないところは途切れとみなさない（transcoder はそこを保存しない）
 func rawCoverageIn(ranges []rawRange, from, to int64) (time.Duration, bool) {
 	var covered int64
 	gaps := false
-	cursor := from
+	cursor := int64(-1)
 	tolerance := rawGapTolerance.Milliseconds()
 	for _, r := range ranges {
 		start, end := max(r.StartAt, from), min(r.EndAt, to)
 		if end <= start {
 			continue
 		}
-		if start-cursor > tolerance {
+		if cursor >= 0 && start-cursor > tolerance {
 			gaps = true
 		}
 		covered += end - start
 		cursor = max(cursor, end)
-	}
-	if to-cursor > tolerance {
-		gaps = true
 	}
 	return time.Duration(covered) * time.Millisecond, gaps
 }

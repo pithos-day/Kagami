@@ -20,8 +20,9 @@ import (
 // 終わった番組を、視聴したときに受信した TS（rawts）から保存用の mp4 にする。
 //
 // 受信が途切れていれば TS は何本かに分かれるので、1 本ずつ録画と同じ手順（tsreadex と ffmpeg）でエンコードし、
-// 間（と番組の始まり・終わりの足りないところ）を同じ設定でエンコードした黒い画面と無音で埋めて、つなげる（-c copy）。
-// mp4 の先頭は番組の開始時刻に合わせる（録画の再生は、先頭を番組の開始時刻とみなして実況コメントや時刻を出す）
+// 間を同じ設定でエンコードした黒い画面と無音で埋めて、つなげる（-c copy）。
+// 番組の始まり・終わりの足りないところは埋めず、mp4 は最初に受信したところから最後に受信したところまでにする。
+// mp4 の先頭の放送時刻は Status の VideoStartAt で返し、録画の再生はそれで実況コメントや時刻を合わせる
 
 const (
 	// これより短い途切れは、途切れとみなさない（受信の始まりの遅れや、チャンクの区切りの時刻のずれ）
@@ -85,24 +86,22 @@ func (m *Manager) checkRaw(req Request) error {
 	return nil
 }
 
-// coverageIn は from〜to のうち残っている長さと、gapTolerance より長い途切れがあるか
+// coverageIn は from〜to のうち残っている長さと、残っている部分の間に gapTolerance より長い途切れがあるか。
+// 番組の始まり・終わりの足りないところは途切れとみなさない（mp4 は受信したところから受信したところまでにする）
 func coverageIn(ranges []rawts.Range, from, to time.Time) (time.Duration, bool) {
 	var covered time.Duration
 	gaps := false
-	cursor := from
+	var cursor time.Time
 	for _, r := range ranges {
 		start, end := maxTime(r.Start, from), minTime(r.End, to)
 		if !end.After(start) {
 			continue
 		}
-		if start.Sub(cursor) > gapTolerance {
+		if !cursor.IsZero() && start.Sub(cursor) > gapTolerance {
 			gaps = true
 		}
 		covered += end.Sub(start)
 		cursor = maxTime(cursor, end)
-	}
-	if to.Sub(cursor) > gapTolerance {
-		gaps = true
 	}
 	return covered, gaps
 }
@@ -194,10 +193,12 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 	if err != nil {
 		return result{}, err
 	}
-	captions, err := m.assemble(ctx, dir, from, to, encoded, params, subAudio)
+	captions, err := m.assemble(ctx, dir, encoded, params, subAudio)
 	if err != nil {
 		return result{}, err
 	}
+	// mp4 は最初の受信の始まりから最後の受信の終わりまで
+	first, last := pieces[0].Start, pieces[len(pieces)-1].End
 	progress(0.95)
 
 	probe, err := m.probe(ctx, filepath.Join(dir, videoFile))
@@ -207,8 +208,8 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 	if !probe.video || !probe.audio {
 		return result{}, permanentError{"mp4 に映像か音声がありません"}
 	}
-	if span := to.Sub(from).Seconds(); !closeDuration(probe.duration, span) {
-		return result{}, permanentError{fmt.Sprintf("mp4 の長さ（%.0f 秒）が番組（%.0f 秒）と合いません", probe.duration, span)}
+	if span := last.Sub(first).Seconds(); !closeDuration(probe.duration, span) {
+		return result{}, permanentError{fmt.Sprintf("mp4 の長さ（%.0f 秒）が受信した時間（%.0f 秒）と合いません", probe.duration, span)}
 	}
 	if subAudio {
 		if err := m.keepSubAudio(ctx, dir, true, probe.duration); err != nil {
@@ -221,11 +222,11 @@ func (m *Manager) encodeRaw(ctx context.Context, req Request, dir string, progre
 			return result{}, uploadError{err}
 		}
 	}
-	return result{captions: captions, subAudio: subAudio, duration: probe.duration, videoStartAt: req.From}, nil
+	return result{captions: captions, subAudio: subAudio, duration: probe.duration, videoStartAt: first.UnixMilli()}, nil
 }
 
-// fillerBefore は start から始まる部分の前に入れる黒い画面の長さ（秒）。
-// 番組の開始からの時刻と、それまでに作った長さの差にする（つなぐたびのずれがたまらないように）。短ければ 0
+// fillerBefore は start から始まる部分の前に入れる黒い画面の長さ（秒）。from は mp4 の先頭の放送時刻。
+// mp4 の先頭からの時刻と、それまでに作った長さの差にする（つなぐたびのずれがたまらないように）。短ければ 0
 func fillerBefore(start, from time.Time, produced float64) float64 {
 	d := start.Sub(from).Seconds() - produced
 	if d < minFillerSeconds {
@@ -235,8 +236,9 @@ func fillerBefore(start, from time.Time, produced float64) float64 {
 }
 
 // assemble は受信ごとの mp4 と副音声の間を黒い画面と無音で埋めてつなげ、dir に video.mp4・sub.m4a・captions.json を書く。
-// 字幕の数を返す
-func (m *Manager) assemble(ctx context.Context, dir string, from, to time.Time, pieces []encodedPiece, params videoParams, subAudio bool) (int, error) {
+// mp4 は最初の受信から始まる（前後は埋めない）。字幕の数を返す
+func (m *Manager) assemble(ctx context.Context, dir string, pieces []encodedPiece, params videoParams, subAudio bool) (int, error) {
+	from := pieces[0].start
 	var videos, subs []string
 	var captions []Caption
 	produced := 0.0
@@ -273,11 +275,6 @@ func (m *Manager) assemble(ctx context.Context, dir string, from, to time.Time, 
 		videos = append(videos, filepath.Join(p.dir, videoFile))
 		subs = append(subs, filepath.Join(p.dir, SubAudioFile))
 		produced += p.duration
-	}
-	if d := fillerBefore(to, from, produced); d > 0 {
-		if err := fill(d); err != nil {
-			return 0, err
-		}
 	}
 	if err := m.concat(ctx, dir, "video", videos, filepath.Join(dir, videoFile)); err != nil {
 		return 0, err
