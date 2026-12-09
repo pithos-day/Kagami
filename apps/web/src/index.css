@@ -693,6 +693,22 @@
     overflow-y: auto;
   }
 
+  /* 集めた CM の判定。映像と判定のボタンを横に並べる */
+  .cm-review {
+    width: min(64rem, calc(100vw - 2rem));
+    overflow-y: auto;
+  }
+
+  @media (max-width: 640px) {
+    .cm-review {
+      width: 100vw;
+      max-width: 100vw;
+      max-height: 100svh;
+      border: 0;
+      border-radius: 0;
+    }
+  }
+
   @media (max-width: 640px) {
     .clip-editor {
       width: 100vw;

@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useChannelNames } from '../../api/epgstation/queries.ts';
 import {
@@ -175,7 +175,10 @@ const CmCard = ({
 /** CM の映像を流し始める位置（秒）。映像は CM の 1 秒前から始まるので、CM に入ってから少しのところ */
 const REVIEW_START = 2.5;
 
-/** 選んだ CM の映像と判定のボタン。CM か CM じゃないかを決めたら onJudged（未判定に戻したときは移らない） */
+/**
+ * 選んだ CM の映像と判定のボタン。一覧の手前のダイアログに出す（一覧のスクロール位置はそのまま）。
+ * CM か CM じゃないかを決めたら onJudged（未判定に戻したときは移らない）。閉じるボタン・Esc・外側を押すと閉じる
+ */
 const CmReview = ({
   entry,
   onClose,
@@ -187,6 +190,11 @@ const CmReview = ({
 }) => {
   const judge = useJudgeCm();
   const channelNames = useChannelNames();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  // 次の CM に移っても同じダイアログのまま中身だけ変える（開くのは最初の 1 回）
+  useEffect(() => {
+    dialogRef.current?.showModal();
+  }, []);
   const set = (verdict: CmVerdict) =>
     judge.mutate(
       { id: entry.id, verdict },
@@ -197,71 +205,89 @@ const CmReview = ({
       },
     );
   return (
-    <div className="mb-6 grid gap-4 rounded-lg bg-muted p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      {entry.hasVideo ? (
-        // 録画やクリップと同じプレイヤーで流す（覚えている音量で鳴らす）
-        <div className="min-w-0 overflow-hidden rounded-md">
-          <VideoFilePlayer
-            key={entry.id}
-            src={cmVideoUrl(entry.id)}
-            start={REVIEW_START}
-            info={{ title: entry.programs.join('・') || entry.origin.programName }}
-          />
-        </div>
-      ) : (
-        <p className="muted">{t('cmLibrary.noVideo')}</p>
-      )}
-      <div className="flex min-w-0 flex-col gap-2">
-        <p className="m-0 font-semibold">
-          {entry.programs.join('・') || entry.origin.programName}{' '}
-          <VerdictBadge verdict={entry.verdict} />
-        </p>
-        <p className="list-meta m-0">
-          {t('cmLibrary.airings', { airings: entry.airings, programs: entry.programs.length })}
-        </p>
-        <p className="list-meta m-0">
-          {t('cmLibrary.aired', {
-            first: formatAiredAt(entry.firstAiredAt),
-            last: formatAiredAt(entry.lastAiredAt),
-          })}
-        </p>
-        <p className="list-meta m-0">
-          {t('cmLibrary.origin', {
-            channel: channelNames.get(entry.origin.channelId) ?? entry.origin.channelId,
-            program: entry.origin.programName,
-          })}
-        </p>
-        {entry.hasVideo && entry.padding > 0 && (
-          <p className="list-meta m-0">
-            {t('cmLibrary.padding', { seconds: entry.padding.toFixed(0) })}
-          </p>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: キーボードでは Esc で閉じられる（dialog の既定の動き）
+    <dialog
+      ref={dialogRef}
+      className="program-dialog cm-review"
+      aria-label={t('cmLibrary.review')}
+      onClose={onClose}
+      onClick={(e) => {
+        // 背景（dialog の外側）を押したら閉じる
+        const r = e.currentTarget.getBoundingClientRect();
+        const inside =
+          e.clientX >= r.left &&
+          e.clientX <= r.right &&
+          e.clientY >= r.top &&
+          e.clientY <= r.bottom;
+        if (e.target === e.currentTarget && !inside) onClose();
+      }}
+    >
+      <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {entry.hasVideo ? (
+          // 録画やクリップと同じプレイヤーで流す（覚えている音量で鳴らす）
+          <div className="min-w-0 overflow-hidden rounded-md">
+            <VideoFilePlayer
+              key={entry.id}
+              src={cmVideoUrl(entry.id)}
+              start={REVIEW_START}
+              info={{ title: entry.programs.join('・') || entry.origin.programName }}
+            />
+          </div>
+        ) : (
+          <p className="muted">{t('cmLibrary.noVideo')}</p>
         )}
-        <div className="list-actions mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={judge.isPending || entry.verdict === 'cm'}
-            onClick={() => set('cm')}
-          >
-            {t('cmLibrary.judge.cm')}
-          </button>
-          <button
-            type="button"
-            disabled={judge.isPending || entry.verdict === 'notCm'}
-            onClick={() => set('notCm')}
-          >
-            {t('cmLibrary.judge.notCm')}
-          </button>
-          {entry.verdict !== '' && (
-            <button type="button" disabled={judge.isPending} onClick={() => set('')}>
-              {t('cmLibrary.judge.clear')}
-            </button>
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="m-0 font-semibold">
+            {entry.programs.join('・') || entry.origin.programName}{' '}
+            <VerdictBadge verdict={entry.verdict} />
+          </p>
+          <p className="list-meta m-0">
+            {t('cmLibrary.airings', { airings: entry.airings, programs: entry.programs.length })}
+          </p>
+          <p className="list-meta m-0">
+            {t('cmLibrary.aired', {
+              first: formatAiredAt(entry.firstAiredAt),
+              last: formatAiredAt(entry.lastAiredAt),
+            })}
+          </p>
+          <p className="list-meta m-0">
+            {t('cmLibrary.origin', {
+              channel: channelNames.get(entry.origin.channelId) ?? entry.origin.channelId,
+              program: entry.origin.programName,
+            })}
+          </p>
+          {entry.hasVideo && entry.padding > 0 && (
+            <p className="list-meta m-0">
+              {t('cmLibrary.padding', { seconds: entry.padding.toFixed(0) })}
+            </p>
           )}
-          <button type="button" onClick={onClose}>
-            {t('common.close')}
-          </button>
+          <div className="list-actions mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={judge.isPending || entry.verdict === 'cm'}
+              onClick={() => set('cm')}
+            >
+              {t('cmLibrary.judge.cm')}
+            </button>
+            <button
+              type="button"
+              disabled={judge.isPending || entry.verdict === 'notCm'}
+              onClick={() => set('notCm')}
+            >
+              {t('cmLibrary.judge.notCm')}
+            </button>
+            {entry.verdict !== '' && (
+              <button type="button" disabled={judge.isPending} onClick={() => set('')}>
+                {t('cmLibrary.judge.clear')}
+              </button>
+            )}
+            <button type="button" onClick={onClose}>
+              {t('common.close')}
+            </button>
+          </div>
+          {judge.error && <p className="error m-0">{judge.error.message}</p>}
         </div>
-        {judge.error && <p className="error m-0">{judge.error.message}</p>}
       </div>
-    </div>
+    </dialog>
   );
 };
