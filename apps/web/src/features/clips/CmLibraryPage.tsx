@@ -1,5 +1,6 @@
 import { cn } from 'cn';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useChannelNames } from '../../api/epgstation/queries.ts';
 import {
   type CmLibraryEntry,
@@ -13,12 +14,15 @@ import { InfoTip } from '../../components/InfoTip.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   arrangeCmLibrary,
+  CM_LIBRARY_ORDERS,
+  CM_VERDICT_FILTERS,
   type CmLibraryOrder,
   type CmVerdictFilter,
   countVerdicts,
   nextCmToReview,
 } from '../../lib/cmLibrary.ts';
 import { formatClockDuration } from '../../lib/format.ts';
+import { choiceFromParams, withParam } from '../../lib/searchParam.ts';
 import { formatDate, formatTime } from '../../lib/time.ts';
 import { VideoFilePlayer } from '../player/VideoFilePlayer.tsx';
 import { RecordedTabs } from '../recorded/RecordedTabs.tsx';
@@ -31,8 +35,14 @@ import { useCanSeeCmLibrary } from './cmLibraryAccess.ts';
 export const CmLibraryPage = () => {
   const canSee = useCanSeeCmLibrary();
   const library = useCmLibrary(canSee);
-  const [verdict, setVerdict] = useState<CmVerdictFilter>('');
-  const [order, setOrder] = useState<CmLibraryOrder>('frequent');
+  // 絞り込み（?verdict=）と並び順（?order=）は URL に持たせ、再読み込みや戻るで同じ一覧を開く
+  const [searchParams, setSearchParams] = useSearchParams();
+  const verdict = choiceFromParams(searchParams, 'verdict', CM_VERDICT_FILTERS, '');
+  const order = choiceFromParams(searchParams, 'order', CM_LIBRARY_ORDERS, 'frequent');
+  const setVerdict = (value: CmVerdictFilter) =>
+    setSearchParams((prev) => withParam(prev, 'verdict', value, ''), { replace: true });
+  const setOrder = (value: CmLibraryOrder) =>
+    setSearchParams((prev) => withParam(prev, 'order', value, 'frequent'), { replace: true });
   const [selectedId, setSelectedId] = useState<string>();
   const list = library.data ?? [];
   const shown = arrangeCmLibrary(list, verdict, order);

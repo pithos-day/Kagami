@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useChannelNames } from '../../api/epgstation/queries.ts';
 import { usePeople } from '../../api/kagami/auth.ts';
 import { useClips, useRestoreClip } from '../../api/kagami/clips.ts';
 import { useStorageStatus } from '../../api/kagami/storage.ts';
 import { t } from '../../i18n/index.ts';
 import { formatBytes } from '../../lib/format.ts';
+import { withParam } from '../../lib/searchParam.ts';
 import { RecordedTabs } from '../recorded/RecordedTabs.tsx';
 import { ClipCard } from './ClipCard.tsx';
 
@@ -17,11 +17,18 @@ export const ClipsPage = () => {
   const clips = useClips();
   const channelNames = useChannelNames();
   const people = usePeople();
-  const [channel, setChannel] = useState('');
-  const [owner, setOwner] = useState('');
+  // 絞り込み（?channel= と ?owner=）は URL に持たせ、再読み込みや戻るで同じ一覧を開く
+  const [searchParams, setSearchParams] = useSearchParams();
   const list = clips.data ?? [];
   const channels = [...new Set(list.map((c) => c.channelId))];
   const owners = [...new Set(list.map((c) => c.owner))];
+  // 一覧に無いチャンネルや人が URL にあるときは絞り込まない（選択欄と食い違わないように）
+  const channelParam = searchParams.get('channel') ?? '';
+  const ownerParam = searchParams.get('owner') ?? '';
+  const channel = channels.some((id) => String(id) === channelParam) ? channelParam : '';
+  const owner = owners.includes(ownerParam) ? ownerParam : '';
+  const setFilter = (key: 'channel' | 'owner', value: string) =>
+    setSearchParams((prev) => withParam(prev, key, value), { replace: true });
   const shown = list.filter(
     (c) =>
       (channel === '' || String(c.channelId) === channel) && (owner === '' || c.owner === owner),
@@ -39,7 +46,7 @@ export const ClipsPage = () => {
         <div className="mb-4 flex flex-wrap gap-2">
           <select
             value={channel}
-            onChange={(e) => setChannel(e.target.value)}
+            onChange={(e) => setFilter('channel', e.target.value)}
             aria-label={t('clips.filter.channel')}
           >
             <option value="">{t('clips.filter.channel')}</option>
@@ -51,7 +58,7 @@ export const ClipsPage = () => {
           </select>
           <select
             value={owner}
-            onChange={(e) => setOwner(e.target.value)}
+            onChange={(e) => setFilter('owner', e.target.value)}
             aria-label={t('clips.filter.owner')}
           >
             <option value="">{t('clips.filter.owner')}</option>

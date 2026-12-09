@@ -2,9 +2,11 @@ import type { CmLibraryEntry, CmVerdict } from '../api/kagami/cmLibrary.ts';
 
 /** 一覧で絞り込む判定。all はすべて */
 export type CmVerdictFilter = CmVerdict | 'all';
+export const CM_VERDICT_FILTERS: readonly CmVerdictFilter[] = ['', 'cm', 'notCm', 'all'];
 
 /** 一覧の並び順。frequent は流れた番組の多い順（判定する価値の高いもの）、recent は最後に流れた新しい順 */
 export type CmLibraryOrder = 'frequent' | 'recent';
+export const CM_LIBRARY_ORDERS: readonly CmLibraryOrder[] = ['frequent', 'recent'];
 
 const byRecent = (a: CmLibraryEntry, b: CmLibraryEntry) =>
   b.lastAiredAt - a.lastAiredAt || a.id.localeCompare(b.id);
