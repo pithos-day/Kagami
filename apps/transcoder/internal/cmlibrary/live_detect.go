@@ -350,6 +350,11 @@ func (d *LiveDetector) analyze(ctx context.Context, job liveJob) *liveChunk {
 	c := &liveChunk{count: job.count, from: g[0].Start.UnixMilli(), to: g[len(g)-1].End().UnixMilli(),
 		base: job.segs[0].Start.UnixMilli(), hashes: cmprint.FromPCM(pcm)}
 	c.hits, c.gen = d.lib.matchLive(c.hashes, c.base)
+	// 一致とみなす票の数を実際の放送で決めるため、一致した票と長さを残す
+	for _, h := range c.hits {
+		d.logger.Debug("ライブの音が集めた CM と一致しました", "key", job.key, "id", h.id, "votes", h.votes,
+			"span", time.Duration(h.last-h.first)*time.Millisecond, "hashes", len(c.hashes))
+	}
 	return c
 }
 

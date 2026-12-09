@@ -201,8 +201,6 @@ func run(logger *slog.Logger) error {
 	// ライブの CM は、見た区間の音を集めた CM の指紋と照らし合わせて見つける（試験的な機能）
 	cmLive := cmlibrary.NewLiveDetector(cmLibrary, ts, cmFFmpeg, logger)
 	go cmLive.Run(ctx)
-	// 前の版がライブの局ロゴの型を作るために残したコマ
-	_ = os.RemoveAll(filepath.Join(cfg.WorkDir, "cmframes"))
 	mux.Handle("GET /cm/", api.NewCMHandler(cmRecorded, cmLive))
 	// メソッドを付けずに登録すると "GET /cm/" と衝突して起動時に panic するので、使うメソッドごとに登録する
 	cmLibraryHandler := cmlibrary.Handler(cmLibrary, cmHarvester)
