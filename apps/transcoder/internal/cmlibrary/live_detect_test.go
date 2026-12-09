@@ -290,3 +290,17 @@ func TestLiveDetectorEdgeAndWindowShift(t *testing.T) {
 	}
 	waitRuns(3)
 }
+
+// TestMergeMs は、まとまりの区間が時刻の丸めで 1 ミリ秒離れていてもつなげ、liveGap より離れていればつなげないことを確かめる
+func TestMergeMs(t *testing.T) {
+	got := mergeMs([][2]int64{{60_061, 120_120}, {0, 60_060}, {120_121, 130_000}, {140_000, 150_000}})
+	if want := [][2]int64{{0, 130_000}, {140_000, 150_000}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	// CM の終わりまで聞いた区間が、まとまりの切れ目で分かれていても、一致が途切れたところで区切る
+	hits := []liveHit{{id: "long", start: 50_000, first: 50_100, last: 64_800, votes: 300}}
+	covered := mergeMs([][2]int64{{0, 60_060}, {60_061, 120_120}})
+	if got := liveRanges(hits, map[string]float64{"long": 30}, covered, 0, 120_000); !reflect.DeepEqual(got, [][2]int64{{50_000, 64_800}}) {
+		t.Errorf("まとまりをまたいだ区切り: %v", got)
+	}
+}

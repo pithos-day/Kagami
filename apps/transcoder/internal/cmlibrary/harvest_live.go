@@ -120,6 +120,8 @@ func keyChannel(key string) (int64, bool) {
 	return ch, err == nil
 }
 
+// mergeMs は区間を始まりの順に並べ、重なるか、離れていても liveGap 以内のものをつなげる
+// （となりのセグメント・まとまりの区間は、時刻の丸めで 1 ミリ秒ほど離れる）
 func mergeMs(rs [][2]int64) [][2]int64 {
 	if len(rs) == 0 {
 		return rs
@@ -129,7 +131,7 @@ func mergeMs(rs [][2]int64) [][2]int64 {
 	out := [][2]int64{sorted[0]}
 	for _, r := range sorted[1:] {
 		last := &out[len(out)-1]
-		if r[0] <= last[1] {
+		if r[0] <= last[1]+liveGap.Milliseconds() {
 			last[1] = max(last[1], r[1])
 		} else {
 			out = append(out, r)
