@@ -96,7 +96,7 @@ func (a *agent) session(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
-	cmd, err := a.startBrowser()
+	cmd, err := a.startBrowser(ctx)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (a *agent) session(parent context.Context) error {
 	}
 }
 
-func (a *agent) startBrowser() (*exec.Cmd, error) {
+func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
 	if err := disableTranslate(a.st.path("chromium")); err != nil {
 		a.log.Warn("Chromium の翻訳を切れません", "err", err)
 	}
@@ -163,17 +163,16 @@ func (a *agent) startBrowser() (*exec.Cmd, error) {
 		// 音ありで自動再生する（TV の前で再生のボタンを押す人はいない）
 		"--autoplay-policy=no-user-gesture-required",
 	)
-	audio := a.cfg.AudioDevice
-	if audio == "" {
-		audio = hdmiAudioDevice("/")
-	}
-	if audio != "" {
-		argv = append(argv, "--alsa-output-device="+audio)
-		a.log.Info("音を出す先", "device", audio)
-	}
+	argv = append(argv, a.audioArgs(ctx)...)
 	argv = append(argv, a.cfg.BrowserArgs...)
 	argv = append(argv, "about:blank")
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = os.Environ()
+	if env, err := hiddenCursorEnv(a.st.path("cursors")); err != nil {
+		a.log.Warn("マウスカーソルを消せません", "err", err)
+	} else {
+		cmd.Env = append(cmd.Env, env...)
+	}
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

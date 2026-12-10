@@ -26,9 +26,12 @@ esac
 
 echo "==> 必要なパッケージを入れます"
 apt-get update -q
-# cage: Chromium だけを全画面で出す Wayland のコンポジタ。v4l-utils: CEC（cec-ctl）。fonts-noto-cjk: 日本語の文字
+# cage: Chromium だけを全画面で出す Wayland のコンポジタ。v4l-utils: CEC（cec-ctl）。fonts-noto-cjk: 日本語の文字。
+# pipewire: 映像の音とデータ放送の効果音を混ぜる（Pi の HDMI の ALSA デバイスは同時に 1 つしか開けない）。
+# pulseaudio-utils: 音を出す HDMI の口を選ぶ（pactl）
 DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-	cage chromium v4l-utils fonts-noto-cjk ca-certificates curl libpam-systemd dbus
+	cage chromium v4l-utils fonts-noto-cjk ca-certificates curl libpam-systemd dbus \
+	pipewire pipewire-pulse wireplumber pulseaudio-utils
 
 echo "==> ユーザー $USER_NAME を用意します"
 if ! id "$USER_NAME" >/dev/null 2>&1; then
@@ -102,7 +105,10 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable kagami-tv.service
-systemctl restart kagami-tv.service
+# 入れ直したときは、PipeWire などを入れる前から動いているユーザーのサービスも止め、新しく入れたものから起動し直す
+systemctl stop kagami-tv.service
+systemctl stop "user@$(id -u "$USER_NAME").service" 2>/dev/null || true
+systemctl start kagami-tv.service
 
 echo
 echo "kagami-tv を入れました。TV に出るコードを、管理者のアカウントで $KAGAMI_URL/remote から入力してください"

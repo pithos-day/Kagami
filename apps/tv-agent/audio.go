@@ -1,22 +1,33 @@
 package main
 
-// 音の出力先。Raspberry Pi OS Lite には PulseAudio も PipeWire もないので、Chromium は ALSA の default
-// （Pi ではイヤホン端子）に音を出す。TV がつながっている HDMI の口の ALSA デバイスを Chromium に渡す
+// 音の出力先。TV がつながっている HDMI の口から出す。
+//
+// PipeWire（pipewire-pulse）があれば、その口のシンクを既定にする。Chromium は PulseAudio に音を出し、
+// 映像の音とデータ放送の効果音（AudioContext）を PipeWire が混ぜる。
+// PipeWire がなければ、その口の ALSA デバイスを Chromium に渡す。Pi の HDMI の ALSA デバイスは
+// 同時に 1 つしか開けないので、このときは映像の音のほかは鳴らない（効果音は Device or resource busy になる）
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 var hdmiConnector = regexp.MustCompile(`-HDMI-A-(\d+)$`)
 
-// hdmiAudioDevice はつながっている HDMI の口の ALSA デバイス。root は / （テストでは一時ディレクトリ）。
+// pulseWait は PipeWire が起動して、HDMI のシンクが出てくるまで待つ時間
+const pulseWait = 15 * time.Second
+
+// hdmiCard はつながっている HDMI の口の ALSA のカード（vc4hdmi1 など）。root は /（テストでは一時ディレクトリ）。
 // Pi の HDMI-A-1 / HDMI-A-2 の音は、ALSA のカード vc4hdmi0 / vc4hdmi1 になる。見つからなければ空
-func hdmiAudioDevice(root string) string {
+func hdmiCard(root string) string {
 	dirs, _ := filepath.Glob(filepath.Join(root, "sys/class/drm/card*-HDMI-A-*"))
 	sort.Strings(dirs)
 	for _, dir := range dirs {
@@ -34,8 +45,78 @@ func hdmiAudioDevice(root string) string {
 		if _, err := os.Stat(filepath.Join(root, "proc/asound", card)); err != nil {
 			continue
 		}
-		// hdmi: は IEC958 に包んで出す（vc4 の HDMI は生の PCM を受け付けない）
-		return "hdmi:CARD=" + card + ",DEV=0"
+		return card
 	}
 	return ""
+}
+
+// alsaDevice は ALSA のカードの HDMI の出力。hdmi: は IEC958 に包んで出す（vc4 の HDMI は生の PCM を受け付けない）
+func alsaDevice(card string) string { return "hdmi:CARD=" + card + ",DEV=0" }
+
+// pulseCardName は ALSA のカード（vc4hdmi1）の、PipeWire での名前（alsa.card_name の vc4-hdmi-1）
+func pulseCardName(card string) string {
+	if n, ok := strings.CutPrefix(card, "vc4hdmi"); ok {
+		return "vc4-hdmi-" + n
+	}
+	return card
+}
+
+type pulseSink struct {
+	Name       string            `json:"name"`
+	Properties map[string]string `json:"properties"`
+}
+
+// findPulseSink は pactl -f json list sinks の出力から、ALSA のカードのシンクの名前を探す
+func findPulseSink(out []byte, card string) string {
+	var sinks []pulseSink
+	if err := json.Unmarshal(out, &sinks); err != nil {
+		return ""
+	}
+	name := pulseCardName(card)
+	for _, s := range sinks {
+		if s.Properties["alsa.card_name"] == name || s.Properties["alsa.id"] == card {
+			return s.Name
+		}
+	}
+	return ""
+}
+
+func pactl(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "pactl", args...).Output()
+}
+
+// audioArgs は音の出力先を決め、Chromium に足す引数を返す
+func (a *agent) audioArgs(ctx context.Context) []string {
+	if a.cfg.AudioDevice != "" {
+		a.log.Info("音を出す先", "device", a.cfg.AudioDevice)
+		return []string{"--alsa-output-device=" + a.cfg.AudioDevice}
+	}
+	card := hdmiCard("/")
+	if card == "" {
+		return nil
+	}
+	if _, err := exec.LookPath("pactl"); err == nil {
+		// PipeWire はソケットで起動するので、最初の問い合わせで動き出す。HDMI のシンクは少しあとに出てくる
+		deadline := time.Now().Add(pulseWait)
+		for {
+			if out, err := pactl(ctx, "-f", "json", "list", "sinks"); err == nil {
+				if sink := findPulseSink(out, card); sink != "" {
+					if _, err := pactl(ctx, "set-default-sink", sink); err == nil {
+						a.log.Info("音を出す先", "sink", sink)
+						return nil
+					}
+				}
+			}
+			if time.Now().After(deadline) || ctx.Err() != nil {
+				a.log.Warn("PipeWire で HDMI の出力が見つかりません。ALSA に直接出します（効果音は鳴りません）", "card", card)
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	device := alsaDevice(card)
+	a.log.Info("音を出す先", "device", device)
+	return []string{"--alsa-output-device=" + device}
 }

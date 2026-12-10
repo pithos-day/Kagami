@@ -156,7 +156,7 @@ func TestDisableTranslate(t *testing.T) {
 	}
 }
 
-func TestHDMIAudioDevice(t *testing.T) {
+func TestHDMICard(t *testing.T) {
 	root := t.TempDir()
 	put := func(path, body string) {
 		t.Helper()
@@ -167,17 +167,52 @@ func TestHDMIAudioDevice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := hdmiAudioDevice(root); got != "" {
+	if got := hdmiCard(root); got != "" {
 		t.Fatalf("HDMI がなければ空: %q", got)
 	}
 	put("sys/class/drm/card1-HDMI-A-1/status", "disconnected\n")
 	put("sys/class/drm/card1-HDMI-A-2/status", "connected\n")
-	if got := hdmiAudioDevice(root); got != "" {
+	if got := hdmiCard(root); got != "" {
 		t.Fatalf("ALSA のカードがなければ空: %q", got)
 	}
 	put("proc/asound/vc4hdmi0/id", "vc4hdmi0\n")
 	put("proc/asound/vc4hdmi1/id", "vc4hdmi1\n")
-	if got := hdmiAudioDevice(root); got != "hdmi:CARD=vc4hdmi1,DEV=0" {
+	if got := hdmiCard(root); got != "vc4hdmi1" || alsaDevice(got) != "hdmi:CARD=vc4hdmi1,DEV=0" {
 		t.Fatalf("つながっている 2 番の口: %q", got)
+	}
+}
+
+func TestFindPulseSink(t *testing.T) {
+	out := []byte(`[
+		{"name":"alsa_output.platform-fe00b840.mailbox.stereo-fallback","properties":{"alsa.card_name":"bcm2835 Headphones"}},
+		{"name":"alsa_output.platform-fef05700.hdmi.hdmi-stereo","properties":{"alsa.card_name":"vc4-hdmi-1"}}
+	]`)
+	if got := findPulseSink(out, "vc4hdmi1"); got != "alsa_output.platform-fef05700.hdmi.hdmi-stereo" {
+		t.Fatalf("つながっている口のシンク: %q", got)
+	}
+	if got := findPulseSink(out, "vc4hdmi0"); got != "" {
+		t.Fatalf("シンクがなければ空: %q", got)
+	}
+	if got := findPulseSink([]byte("Connection failure"), "vc4hdmi1"); got != "" {
+		t.Fatalf("読めなければ空: %q", got)
+	}
+}
+
+func TestHiddenCursor(t *testing.T) {
+	dir := t.TempDir()
+	env, err := hiddenCursorEnv(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env) != 3 || env[0] != "XCURSOR_PATH="+dir {
+		t.Fatalf("テーマの場所を渡す: %v", env)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, hiddenCursorTheme, "cursors", "default"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ヘッダー 16 + 目次 12 + 画像のヘッダー 36 + 1 画素 4
+	if len(b) != 68 || string(b[:4]) != "Xcur" {
+		t.Fatalf("Xcursor のファイル: %d %q", len(b), b[:4])
 	}
 }
