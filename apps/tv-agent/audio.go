@@ -104,6 +104,11 @@ func (a *agent) audioArgs(ctx context.Context) []string {
 			if out, err := pactl(ctx, "-f", "json", "list", "sinks"); err == nil {
 				if sink := findPulseSink(out, card); sink != "" {
 					if _, err := pactl(ctx, "set-default-sink", sink); err == nil {
+						// WirePlumber は新しい出力の音量を 40% にする。音量は視聴用ページ（リモコン）で決めるので、出力は 100% にする
+						if _, err := pactl(ctx, "set-sink-volume", sink, "100%"); err != nil {
+							a.log.Warn("HDMI の出力の音量を変えられません", "err", err)
+						}
+						_, _ = pactl(ctx, "set-sink-mute", sink, "0")
 						a.log.Info("音を出す先", "sink", sink)
 						return nil
 					}
