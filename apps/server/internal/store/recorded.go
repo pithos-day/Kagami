@@ -74,6 +74,13 @@ func (s *Store) SetProgress(userID string, recordedID int64, position float64) e
 	return s.saveLocked()
 }
 
+// Progress は userID が録画をどこまで見たか（秒）。記録がなければ 0
+func (s *Store) Progress(userID string, recordedID int64) float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.d.Progress[userID][recKey(recordedID)]
+}
+
 // RecordedMeta は録画ごとの、予約した人・お気に入りの数と、見ている人のお気に入り・視聴位置
 type RecordedMeta struct {
 	// 録画 ID → 予約したユーザーの ID（削除されたユーザーは空文字）

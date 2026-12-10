@@ -522,3 +522,111 @@ func TestTVDatacast(t *testing.T) {
 		t.Fatalf("オフにしたらデータ放送を閉じる: %+v", v)
 	}
 }
+
+// スマホの録画のページから TV で録画を流し、チャンネルを選ぶとライブに戻る
+func TestTVRecorded(t *testing.T) {
+	e := newTVEnv(t)
+	e.connect()
+	play := `{"recorded":{"id":3,"videoFileId":31,"position":120}}`
+	if code, _ := e.control(e.member, play); code != 409 {
+		t.Fatalf("オフのときは電源も入れないと流せない: %d", code)
+	}
+	for _, bad := range []string{
+		`{"power":true,"recorded":{"id":3,"videoFileId":31,"position":-1}}`,
+		`{"power":true,"recorded":{"id":0,"videoFileId":31,"position":0}}`,
+		`{"power":true,"channelId":5,"recorded":{"id":3,"videoFileId":31,"position":0}}`,
+	} {
+		if code, _ := e.control(e.member, bad); code != 400 {
+			t.Fatalf("正しくない録画は断る %s: %d", bad, code)
+		}
+	}
+	if code, _ := e.control(e.member, `{"power":true,"recorded":{"id":404,"videoFileId":1,"position":0}}`); code != 404 {
+		t.Fatalf("ない録画は 404: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"power":true,"recorded":{"id":3,"videoFileId":99,"position":0}}`); code != 404 {
+		t.Fatalf("ほかの録画のファイルは断る: %d", code)
+	}
+	if v := e.view(); v.Power {
+		t.Fatalf("断ったら何も変えない: %+v", v)
+	}
+
+	if code, body := e.control(e.member, `{"power":true,"recorded":{"id":3,"videoFileId":31,"position":120}}`); code != 200 {
+		t.Fatalf("録画を流す: %d %s", code, body)
+	}
+	v := e.view()
+	if !v.Power || v.ChannelID != 0 || v.Recorded == nil || v.Recorded.ID != 3 || v.Recorded.VideoFileID != 31 ||
+		v.Recorded.Name != "ドラマ" || v.Recorded.Position != 120 || v.Operator == nil || v.Operator.DisplayName != "家族" {
+		t.Fatalf("録画を流し、選んだ人が視聴者になる: %+v", v)
+	}
+	// TV から読めるのは流している録画だけ
+	access := []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", "/api/epg/recorded/3", "", 200},
+		{"GET", "/api/epg/videos/31", "", 200},
+		{"GET", "/api/epg/videos/31/duration", "", 200},
+		{"PUT", "/api/kagami/recorded/3/progress", `{"position":130}`, 204},
+		{"GET", "/api/epg/recorded/4", "", 401},
+		{"GET", "/api/epg/videos/30", "", 401},
+		{"GET", "/api/epg/recorded", "", 401},
+		{"PUT", "/api/kagami/recorded/4/progress", `{"position":1}`, 401},
+		{"GET", "/api/kagami/recorded/4/comments", "", 401},
+		{"GET", "/api/kagami/recorded/3/related", "", 401},
+		{"PUT", "/api/kagami/recorded/3/favorite", "", 401},
+	}
+	for _, a := range access {
+		if code, body := e.do(e.tv, a.method, a.path, a.body); code != a.want {
+			t.Fatalf("TV から %s %s が %d（期待は %d）: %s", a.method, a.path, code, a.want, body)
+		}
+	}
+	if pos := e.store.Progress(e.view().Operator.ID, 3); pos != 130 {
+		t.Fatalf("TV が進めた視聴位置は、選んだ人に付く: %v", pos)
+	}
+	// 録画を流しているあいだは、データ放送は使えない
+	if code, _ := e.control(e.member, `{"datacast":true}`); code != 409 {
+		t.Fatalf("録画ではデータ放送を出せない: %d", code)
+	}
+	// 録画が見られなくても、録画中のチャンネルへは移らない
+	e.tunerChannels = `[7]`
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"error","error":"x","channelId":0,"recordedId":3}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if v := e.view(); v.Recorded == nil || v.ChannelID != 0 || v.Notice != "" {
+		t.Fatalf("録画からは移らない: %+v", v)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"ended","channelId":0,"recordedId":3}`); code != 204 {
+		t.Fatalf("終わりまで流したことを報告できる: %d", code)
+	}
+	// 同じ録画を選び直したら、TV は開き直す
+	before := e.view().Recorded.RequestedAt
+	time.Sleep(5 * time.Millisecond)
+	if code, _ := e.control(e.admin, play); code != 200 {
+		t.Fatalf("選び直す: %d", code)
+	}
+	if v := e.view(); v.Recorded.RequestedAt == before || v.Recorded.Position != 120 || v.Operator.DisplayName != "pithos" {
+		t.Fatalf("選び直したら開き直し、選んだ人が視聴者になる: %+v", v)
+	}
+
+	// チャンネルを選ぶとライブに戻り、録画の API は TV から使えなくなる
+	if code, _ := e.control(e.member, `{"channelId":5}`); code != 200 {
+		t.Fatalf("チャンネルを選ぶ: %d", code)
+	}
+	if v := e.view(); v.Recorded != nil || v.ChannelID != 5 {
+		t.Fatalf("ライブに戻る: %+v", v)
+	}
+	if code, _ := e.do(e.tv, "GET", "/api/epg/recorded/3", ""); code != 401 {
+		t.Fatalf("ライブに戻ったら録画は読めない: %d", code)
+	}
+	// 消したら録画も消える
+	if code, _ := e.control(e.member, `{"recorded":{"id":3,"videoFileId":30,"position":0}}`); code != 200 {
+		t.Fatalf("ライブから録画へ: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"power":false}`); code != 200 {
+		t.Fatalf("消す: %d", code)
+	}
+	if v := e.view(); v.Power || v.Recorded != nil || v.ChannelID != 0 {
+		t.Fatalf("消したら録画も消える: %+v", v)
+	}
+}

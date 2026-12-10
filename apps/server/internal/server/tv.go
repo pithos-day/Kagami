@@ -7,6 +7,7 @@ package server
 //   - 中継: TV とスマホは SSE で TV の状態を受け取り、変わるたびに全体を送り直す
 //   - 再生: TV は電源を入れた人（操作した人）として再生する。視聴履歴と視聴中の表示はその人に付く。
 //     TV のトークンで使えるのは視聴に要る API だけで、権限は一般ユーザーに落とす
+//   - 録画: スマホの録画のページから、ライブの代わりに録画を流せる。ライブに戻すときはリモコンでチャンネルを選ぶ
 
 import (
 	"context"
@@ -14,9 +15,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +50,8 @@ const (
 	// tvStalled は再生を始めたあとで、映像が進まなくなっている
 	tvStalled = "stalled"
 	tvError   = "error"
+	// tvEnded は録画を終わりまで流した
+	tvEnded = "ended"
 )
 
 var errTVOffline = errors.New("TV がつながっていません。TV の電源と、視聴用ページが開いているかを確かめてください")
@@ -56,6 +61,8 @@ type tvPlayback struct {
 	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
 	ChannelID int64  `json:"channelId"`
+	// RecordedID は流している録画（ライブなら 0）
+	RecordedID int64 `json:"recordedId,omitempty"`
 	// Signal はチューナーの受信状況（直近 10 秒）。リモコンにアンテナの本数で出す
 	Signal *tvSignal `json:"signal,omitempty"`
 	// Datacast はデータ放送の状態。リモコンのデータ放送のボタンを押せるかを決める
@@ -87,8 +94,11 @@ const (
 
 func (p tvPlayback) valid() bool {
 	switch p.Status {
-	case tvStarting, tvPlaying, tvStalled, tvError:
+	case tvStarting, tvPlaying, tvStalled, tvError, tvEnded:
 	default:
+		return false
+	}
+	if p.ChannelID < 0 || p.RecordedID < 0 {
 		return false
 	}
 	if len(p.Error) > 1024 {
@@ -135,6 +145,28 @@ type tvView struct {
 	// Agent は端末で動く kagami-tv（Chromium の起動と CEC を受け持つ）がつながっているか。
 	// Connected は視聴用ページのほうで、操作できるかはそちらで決める
 	Agent *tvAgentView `json:"agent,omitempty"`
+	// Recorded は流している録画（ライブのときはない）
+	Recorded *tvRecordedView `json:"recorded,omitempty"`
+}
+
+// tvRecordedView は TV で流している録画と、TV が再生に使う記録
+type tvRecordedView struct {
+	store.TVRecorded
+	// Position は操作した人がどこまで見たか（秒）。TV はここから再生を始める
+	Position float64 `json:"position"`
+	// Archive は保存用のエンコードの記録（字幕・途切れた区間・ファイルの先頭の放送時刻）。なければない
+	Archive *tvArchiveView `json:"archive,omitempty"`
+}
+
+// tvArchiveView は store.Archive のうち、TV が録画の再生に使うもの（web の RecordedArchive と同じ名前）
+type tvArchiveView struct {
+	State              store.ArchiveState `json:"state"`
+	TSVideoFileID      int64              `json:"tsVideoFileId"`
+	EncodedVideoFileID int64              `json:"encodedVideoFileId,omitempty"`
+	Captions           bool               `json:"captions,omitempty"`
+	TSStartAt          int64              `json:"tsStartAt,omitempty"`
+	EncodedStartAt     int64              `json:"encodedStartAt,omitempty"`
+	Gaps               [][2]float64       `json:"gaps,omitempty"`
 }
 
 type tvAgentView struct {
@@ -528,6 +560,15 @@ func (srv *Server) tvView(tv store.TV) tvView {
 		}
 	}
 	srv.tvs.mu.Unlock()
+	if r := tv.Recorded; r != nil && tv.Power {
+		v.Recorded = &tvRecordedView{TVRecorded: *r, Position: srv.store.Progress(tv.OperatorID, r.ID)}
+		if a, ok := srv.store.Archive(r.ID); ok {
+			v.Recorded.Archive = &tvArchiveView{
+				State: a.State, TSVideoFileID: a.TSVideoFileID, EncodedVideoFileID: a.EncodedVideoFileID,
+				Captions: a.Captions, TSStartAt: a.TSStartAt, EncodedStartAt: a.EncodedStartAt, Gaps: a.Gaps,
+			}
+		}
+	}
 	if sha, ok := srv.tvs.agentSHA(tv.ID); ok {
 		v.Agent = &tvAgentView{Outdated: !srv.agents.current(sha)}
 	}
@@ -650,7 +691,9 @@ func (srv *Server) reportTV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "再生の状態が正しくありません")
 		return
 	}
-	if srv.tvs.setPlayback(tv.ID, p) && tv.Power && p.ChannelID == tv.ChannelID {
+	// 録画が見られなかったときは、録画中のチャンネルへは移さない（チューナーの空きとは関係ない）
+	if srv.tvs.setPlayback(tv.ID, p) && tv.Power && tv.Recorded == nil && p.RecordedID == 0 &&
+		p.ChannelID > 0 && p.ChannelID == tv.ChannelID {
 		srv.background.Add(1)
 		go func() {
 			defer srv.background.Done()
@@ -683,8 +726,8 @@ func (srv *Server) tvFallback(tvID string, failed int64) {
 		return
 	}
 	tv, ok := srv.store.TV(tvID)
-	// 待っているあいだにチャンネルを変えられていたら、そちらを優先する
-	if !ok || !tv.Power || tv.ChannelID != failed {
+	// 待っているあいだにチャンネルを変えられたか、録画に切り替えられていたら、そちらを優先する
+	if !ok || !tv.Power || tv.Recorded != nil || tv.ChannelID != failed {
 		return
 	}
 	if err := srv.store.SetTVState(tvID, store.TVState{Power: true, ChannelID: target, OperatorID: tv.OperatorID}); err != nil {
@@ -723,6 +766,37 @@ type tvControl struct {
 	// Datacast はデータ放送を出すか。DatacastKey はデータ放送のキーを押す
 	Datacast    *bool `json:"datacast"`
 	DatacastKey *int  `json:"datacastKey"`
+	// Recorded はライブの代わりに流す録画。Position（秒）から流し、操作した人の視聴位置にもする
+	Recorded *tvRecordedControl `json:"recorded"`
+}
+
+type tvRecordedControl struct {
+	ID          int64   `json:"id"`
+	VideoFileID int64   `json:"videoFileId"`
+	Position    float64 `json:"position"`
+}
+
+// tvRecordedInfo は TV で流す録画を確かめるために EPGStation から読むもの
+type tvRecordedInfo struct {
+	Name       string             `json:"name"`
+	VideoFiles []archiveVideoFile `json:"videoFiles"`
+}
+
+// tvRecordedFor は TV で流す録画を EPGStation で確かめる。ファイルがその録画のものでなければ断る
+func (srv *Server) tvRecordedFor(ctx context.Context, c tvRecordedControl) (*store.TVRecorded, int, error) {
+	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(c.ID))
+	u.RawQuery = "isHalfWidth=true"
+	var rec tvRecordedInfo
+	if err := srv.getJSON(ctx, u, &rec); err != nil {
+		if isNotFound(err) {
+			return nil, http.StatusNotFound, errRecordedNotFound
+		}
+		return nil, http.StatusBadGateway, errEPGStationUnavailable
+	}
+	if !slices.ContainsFunc(rec.VideoFiles, func(f archiveVideoFile) bool { return f.ID == c.VideoFileID }) {
+		return nil, http.StatusNotFound, errors.New("録画のファイルが見つかりません。録画のページを開き直してください")
+	}
+	return &store.TVRecorded{ID: c.ID, VideoFileID: c.VideoFileID, Name: rec.Name, RequestedAt: time.Now().UnixMilli()}, 0, nil
 }
 
 func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
@@ -747,6 +821,14 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.DatacastKey != nil && (*c.DatacastKey < minDatacastKey || *c.DatacastKey > maxDatacastKey) {
 		writeError(w, http.StatusBadRequest, "データ放送のキーが正しくありません")
+		return
+	}
+	if rc := c.Recorded; rc != nil && (rc.ID <= 0 || rc.VideoFileID <= 0 || math.IsNaN(rc.Position) || math.IsInf(rc.Position, 0) || rc.Position < 0) {
+		writeError(w, http.StatusBadRequest, "録画が正しくありません")
+		return
+	}
+	if c.Recorded != nil && c.ChannelID != nil {
+		writeError(w, http.StatusBadRequest, "チャンネルと録画は一緒に選べません")
 		return
 	}
 	user := userFrom(r.Context())
@@ -775,17 +857,40 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	if c.Power != nil {
 		power = *c.Power
 	}
-	if (c.ChannelID != nil || c.DatacastKey != nil || (c.Datacast != nil && *c.Datacast)) && !power {
+	if (c.ChannelID != nil || c.Recorded != nil || c.DatacastKey != nil || (c.Datacast != nil && *c.Datacast)) && !power {
 		writeError(w, http.StatusConflict, "TV がオフです。先に TV をつけてください")
 		return
 	}
-	// 電源を入れたかチャンネルを変えた人を、そこからの視聴者にする
-	if power != tv.Power || c.ChannelID != nil {
-		st := store.TVState{Power: power, ChannelID: tv.ChannelID, OperatorID: user.ID}
-		if c.ChannelID != nil {
-			st.ChannelID = *c.ChannelID
+	// データ放送はライブだけ（録画を流しているあいだと、録画に切り替えるときは使えない）
+	if (c.DatacastKey != nil || (c.Datacast != nil && *c.Datacast)) && (c.Recorded != nil || (tv.Recorded != nil && c.ChannelID == nil)) {
+		writeError(w, http.StatusConflict, "録画を流しているあいだは、データ放送は使えません")
+		return
+	}
+	var recorded *store.TVRecorded
+	if c.Recorded != nil {
+		rec, code, err := srv.tvRecordedFor(r.Context(), *c.Recorded)
+		if err != nil {
+			writeError(w, code, err.Error())
+			return
 		}
-		if power && st.ChannelID == 0 {
+		// TV は操作した人の視聴位置から流し、流しながら視聴位置を進める
+		if err := srv.store.SetProgress(user.ID, rec.ID, c.Recorded.Position); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		recorded = rec
+	}
+	// 電源を入れたか、チャンネルか録画を変えた人を、そこからの視聴者にする
+	if power != tv.Power || c.ChannelID != nil || recorded != nil {
+		st := store.TVState{Power: power, ChannelID: tv.ChannelID, Recorded: tv.Recorded, OperatorID: user.ID}
+		if c.ChannelID != nil {
+			// チャンネルを選んだらライブに戻す
+			st.ChannelID, st.Recorded = *c.ChannelID, nil
+		}
+		if recorded != nil {
+			st.ChannelID, st.Recorded = 0, recorded
+		}
+		if power && st.ChannelID == 0 && st.Recorded == nil {
 			ch, _, err := srv.homeChannel(r.Context())
 			if err != nil || ch == 0 {
 				writeError(w, http.StatusBadGateway, "最初に映すチャンネルを決められません。チャンネルを選んでください")
@@ -799,8 +904,8 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 		}
 		srv.tvs.setNotice(tv.ID, "")
 	}
-	// データ放送はオフにしたら閉じる（次につけたときは出さずに始める）
-	if !power {
+	// データ放送はオフにしたら閉じる（次につけたときは出さずに始める）。録画に切り替えたときも閉じる
+	if !power || recorded != nil {
 		srv.tvs.setDatacast(tv.ID, false)
 	} else if c.Datacast != nil {
 		srv.tvs.setDatacast(tv.ID, *c.Datacast)
@@ -868,13 +973,36 @@ func tvStopsSession(r *http.Request) bool {
 		strings.Count(r.URL.Path, "/") == 4
 }
 
-// tvEPGAllowed は TV から読めるチャンネルと番組の情報
-func tvEPGAllowed(r *http.Request) bool {
+// tvEPGAllowed は TV から読めるチャンネルと番組の情報と、流している録画とそのファイル
+func (srv *Server) tvEPGAllowed(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
 	p := epgPath(r.URL.Path)
-	return p == "/api/channels" || strings.HasPrefix(p, "/api/channels/") || strings.HasPrefix(p, "/api/schedules")
+	if p == "/api/channels" || strings.HasPrefix(p, "/api/channels/") || strings.HasPrefix(p, "/api/schedules") {
+		return true
+	}
+	rec, ok := srv.tvRecorded(r)
+	if !ok {
+		return false
+	}
+	video := "/api/videos/" + strconv.FormatInt(rec.VideoFileID, 10)
+	return p == recordedAPIPath(rec.ID) || p == video || p == video+"/duration"
+}
+
+// tvRecordedAllowed は Kagami の録画の API（/api/kagami/recorded/{id}/...）のうち、TV が流している録画のものだけを通す
+func (srv *Server) tvRecordedAllowed(r *http.Request) bool {
+	rec, ok := srv.tvRecorded(r)
+	return ok && r.PathValue("id") == strconv.FormatInt(rec.ID, 10)
+}
+
+// tvRecorded は、リクエストした TV がオンで録画を流していれば、その録画
+func (srv *Server) tvRecorded(r *http.Request) (store.TVRecorded, bool) {
+	tv, ok := srv.currentTV(r)
+	if !ok || !tv.Power || tv.Recorded == nil {
+		return store.TVRecorded{}, false
+	}
+	return *tv.Recorded, true
 }
 
 // tvPlayAllowed は TV から使える再生の操作（自分のセッションの状態・HLS・データ放送と、画質の一覧）

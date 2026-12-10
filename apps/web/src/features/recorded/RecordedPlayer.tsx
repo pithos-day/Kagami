@@ -120,10 +120,13 @@ export const RecordedPlayer = ({
   channelName,
   playback,
   cm,
+  onPosition,
 }: {
   file: VideoFile;
   recorded: Recorded;
   channelName?: string;
+  /** 再生位置（ファイルの先頭からの秒）が進んだとき。TV で続きから流すのに使う */
+  onPosition?: (position: number) => void;
   /** コメントリストから再生位置を読んだり動かしたりするためのもの */
   playback?: RefObject<PlaybackHandle | undefined>;
   /** 再生バーに出す CM の区間（ファイルの先頭からの秒。試験的な機能） */
@@ -147,7 +150,11 @@ export const RecordedPlayer = ({
   /** ファイルの先頭の放送時刻 */
   const fileStart = startOf(duration.data);
   const comments = useComments(recorded, duration.data, startOf);
-  const report = useWatchProgress(recorded.id);
+  const saveProgress = useWatchProgress(recorded.id);
+  const report = (position: number) => {
+    saveProgress(position);
+    onPosition?.(position);
+  };
   // 再生速度は画質や音声を変えて操作部を作り直しても保つ
   const [rate, setRate] = useState(1);
   const qualities = useQualities();

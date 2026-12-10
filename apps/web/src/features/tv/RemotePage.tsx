@@ -113,6 +113,12 @@ export const useTvStatusLabel = (tv: Tv) => {
   const channels = useChannels();
   if (!tv.connected) return t('tv.status.offline');
   if (!tv.power) return t('tv.status.off');
+  if (tv.recorded) {
+    const title = tv.recorded.name;
+    return tv.operator
+      ? t('tv.status.watchingRecorded', { name: tv.operator.displayName, title })
+      : t('tv.status.recorded', { title });
+  }
   const channel = channels.data?.find((c) => c.id === tv.channelId)?.name ?? '';
   return tv.operator
     ? t('tv.status.watching', { name: tv.operator.displayName, channel })
@@ -176,7 +182,15 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
           role="status"
           className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
         >
-          {t('tv.remote.stalled')}
+          {tv.recorded ? t('tv.remote.recordedStalled') : t('tv.remote.stalled')}
+        </p>
+      )}
+      {/* 録画を流しているあいだは、ライブへの戻り方を出す（チャンネルを選ぶとライブに戻る） */}
+      {tv.power && tv.recorded && (
+        <p role="status" className="rounded-md border px-3 py-2 text-sm">
+          {tv.playback?.recordedId === tv.recorded.id && tv.playback.status === 'ended'
+            ? t('tv.remote.recordedEnded', { title: tv.recorded.name })
+            : t('tv.remote.recordedPlaying', { title: tv.recorded.name })}
         </p>
       )}
       {control.error && (

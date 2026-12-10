@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { Person } from './auth.ts';
+import type { RecordedArchive } from './recorded.ts';
 import { json, request } from './request.ts';
 
 /**
@@ -33,12 +34,37 @@ export type TvDatacast = {
 
 /** 視聴用ページが報告した再生の状態 */
 export type TvPlayback = {
-  /** stalled は再生を始めたあとで、映像が進まなくなっている */
-  status: 'starting' | 'playing' | 'stalled' | 'error';
+  /** stalled は再生を始めたあとで、映像が進まなくなっている。ended は録画を終わりまで流した */
+  status: 'starting' | 'playing' | 'stalled' | 'error' | 'ended';
   error?: string;
+  /** 録画を流しているときは 0 */
   channelId: number;
+  /** 流している録画（ライブならない） */
+  recordedId?: number;
   signal?: TvSignal;
   datacast?: TvDatacast;
+};
+
+/** TV で流している録画。スマホの録画のページから選ぶ */
+export type TvRecorded = {
+  id: number;
+  videoFileId: number;
+  name: string;
+  /** 選んだ時刻。同じ録画を選び直したときも、TV はこれが変わったら開き直す */
+  requestedAt: number;
+  /** 選んだ人がどこまで見たか（秒）。TV はここから流す */
+  position: number;
+  /** 保存用のエンコードの記録（字幕・途切れた区間・ファイルの先頭の放送時刻） */
+  archive?: Pick<
+    RecordedArchive,
+    | 'state'
+    | 'tsVideoFileId'
+    | 'encodedVideoFileId'
+    | 'captions'
+    | 'tsStartAt'
+    | 'encodedStartAt'
+    | 'gaps'
+  >;
 };
 
 /** リモコンで押したデータ放送のキー。seq は押すたびに増える */
@@ -50,8 +76,11 @@ export type Tv = {
   /** 視聴用ページが開いていて、server とつながっているか */
   connected: boolean;
   power: boolean;
+  /** 流しているチャンネル。録画を流しているときはない */
   channelId?: number;
-  /** 電源を入れたかチャンネルを変えた人。視聴履歴はこの人に付く */
+  /** 流している録画。ライブのときはない */
+  recorded?: TvRecorded;
+  /** 電源を入れたか、チャンネルか録画を変えた人。視聴履歴はこの人に付く */
   operator?: Person;
   settings: TvSettings;
   playback?: TvPlayback;
@@ -77,6 +106,8 @@ export type TvControl = Partial<{
   datacast: boolean;
   /** データ放送のキーを押す（RemoteKey） */
   datacastKey: number;
+  /** ライブの代わりに録画を流す。position（秒）から流し、選んだ人の視聴位置にもする */
+  recorded: { id: number; videoFileId: number; position: number };
 }>;
 
 const tvsKey = ['tvs'] as const;

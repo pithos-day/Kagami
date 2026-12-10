@@ -68,6 +68,10 @@ func newEnvWith(t *testing.T, configure func(*Config)) *env {
 			io.WriteString(w, `{"reserveId":42}`)
 		case r.URL.Path == "/api/recording":
 			io.WriteString(w, `{"records":[{"name":"ニュース","channelId":7,"endAt":1}],"total":1}`)
+		case r.URL.Path == "/api/recorded/3":
+			io.WriteString(w, `{"id":3,"name":"ドラマ","videoFiles":[{"id":30,"type":"ts"},{"id":31,"type":"encoded"}]}`)
+		case r.URL.Path == "/api/recorded/404":
+			http.NotFound(w, r)
 		default:
 			io.WriteString(w, `[]`)
 		}

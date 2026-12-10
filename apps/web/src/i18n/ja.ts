@@ -513,6 +513,11 @@ export const ja = {
   'tv.status.off': 'オフ',
   'tv.status.on': '{channel} を表示中',
   'tv.status.watching': '{name} が {channel} を視聴中',
+  'tv.status.recorded': '録画「{title}」を再生中',
+  'tv.status.watchingRecorded': '{name} が録画「{title}」を視聴中',
+  'tv.playOn.button': 'テレビで再生',
+  'tv.playOn.choose': '再生する TV',
+  'tv.playOn.noFile': '再生できる録画のファイルがありません',
   'tv.card.label': '{name} を操作する',
   'tv.card.open': '操作',
   'tv.remote.title': 'TV のリモコン',
@@ -524,6 +529,12 @@ export const ja = {
   'tv.remote.powerOff': '消す',
   'tv.remote.playbackError': 'TV で再生できませんでした: {error}',
   'tv.remote.stalled': 'TV の映像が止まっています。続くときはチャンネルを選び直してください',
+  'tv.remote.recordedPlaying':
+    '録画「{title}」を再生しています。ライブに戻るときは下のチャンネルを選んでください',
+  'tv.remote.recordedEnded':
+    '録画「{title}」を最後まで再生しました。ライブに戻るときは下のチャンネルを選んでください',
+  'tv.remote.recordedStalled':
+    'TV の映像が止まっています。続くときは録画のページからもう一度再生してください',
   'tv.remote.mute': '音を消す',
   'tv.remote.unmute': '音を出す',
   'tv.remote.volume': '音量',

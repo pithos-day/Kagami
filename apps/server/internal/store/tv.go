@@ -33,8 +33,20 @@ type TV struct {
 	Power bool `json:"power,omitempty"`
 	// ChannelID は流しているチャンネル（オンのときだけ意味がある）
 	ChannelID int64 `json:"channelId,omitempty"`
-	// OperatorID は最後にオンにしたか、チャンネルを変えた人。視聴履歴と視聴中の表示はこの人に付く
+	// Recorded は流している録画。録画を流しているあいだは ChannelID は 0（どちらか一方だけ）
+	Recorded *TVRecorded `json:"recorded,omitempty"`
+	// OperatorID は最後にオンにしたか、チャンネルか録画を変えた人。視聴履歴と視聴中の表示はこの人に付く
 	OperatorID string `json:"operatorId,omitempty"`
+}
+
+// TVRecorded は TV で流す録画。スマホの録画のページから「テレビで再生」で選ぶ
+type TVRecorded struct {
+	ID          int64 `json:"id"`
+	VideoFileID int64 `json:"videoFileId"`
+	// Name は録画の名前（リモコンに出す）
+	Name string `json:"name"`
+	// RequestedAt は選んだ時刻（Unix ミリ秒）。同じ録画を選び直したときも、TV が開き直すのに使う
+	RequestedAt int64 `json:"requestedAt"`
 }
 
 // TVSettings は TV ごとの表示の設定。見る人ではなく TV に付ける
@@ -46,10 +58,12 @@ type TVSettings struct {
 	Comments bool `json:"comments,omitempty"`
 }
 
-// TVState は電源・チャンネル・操作した人
+// TVState は電源・チャンネルか録画・操作した人
 type TVState struct {
-	Power      bool
-	ChannelID  int64
+	Power     bool
+	ChannelID int64
+	// Recorded を指定したら ChannelID は無視する（録画とチャンネルはどちらか一方だけ）
+	Recorded   *TVRecorded
 	OperatorID string
 }
 
@@ -144,13 +158,17 @@ func (s *Store) SetTVSettings(id string, v TVSettings) error {
 	return s.updateTV(id, func(tv *TV) { tv.Settings = v })
 }
 
-// SetTVState は電源・チャンネル・操作した人を変える。オフにしたらチャンネルと操作した人も消す
+// SetTVState は電源・チャンネルか録画・操作した人を変える。オフにしたらチャンネル・録画・操作した人も消す
 func (s *Store) SetTVState(id string, st TVState) error {
 	if !st.Power {
 		st = TVState{}
 	}
+	if st.Recorded != nil {
+		r := *st.Recorded
+		st.Recorded, st.ChannelID = &r, 0
+	}
 	return s.updateTV(id, func(tv *TV) {
-		tv.Power, tv.ChannelID, tv.OperatorID = st.Power, st.ChannelID, st.OperatorID
+		tv.Power, tv.ChannelID, tv.Recorded, tv.OperatorID = st.Power, st.ChannelID, st.Recorded, st.OperatorID
 	})
 }
 

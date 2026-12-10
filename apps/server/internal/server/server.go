@@ -176,7 +176,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/jikkyo/users", srv.requireUser(http.HandlerFunc(srv.jikkyoUsers)))
 	mux.Handle("GET /api/kagami/jikkyo/{id}/comments", srv.requireViewer(nil, http.HandlerFunc(srv.jikkyoComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/related", srv.requireUser(http.HandlerFunc(srv.relatedRecordings)))
-	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
+	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireViewer(srv.tvRecordedAllowed, http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail-scene", srv.requireUser(http.HandlerFunc(srv.thumbnailScene)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail.jpg", srv.requireUser(http.HandlerFunc(srv.thumbnailImage)))
 	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireUser(http.HandlerFunc(srv.recordedCMSignals)))
@@ -190,8 +190,9 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/recorded-meta", srv.requireUser(http.HandlerFunc(srv.recordedMeta)))
 	mux.Handle("PUT /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(true))))
 	mux.Handle("DELETE /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(false))))
-	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireUser(http.HandlerFunc(srv.putProgress)))
-	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
+	// TV が録画を流しているあいだは、その録画の視聴位置・字幕・実況コメントを TV からも使える（tv.go）
+	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireViewer(srv.tvRecordedAllowed, http.HandlerFunc(srv.putProgress)))
+	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireViewer(srv.tvRecordedAllowed, srv.serveArchiveFile(captionsFile)))
 	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
 	mux.Handle("POST /api/kagami/recorded/{id}/archive/retry", srv.requireAdmin(http.HandlerFunc(srv.retryArchive)))
 
@@ -238,7 +239,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("DELETE /api/kagami/trash/{id}", srv.requireAdmin(http.HandlerFunc(srv.purgeTrashHandler)))
 
 	// TV の視聴用ページはログインしていないので、TV から使う API は requireViewer で通す（tv.go）
-	mux.Handle("/api/epg/", srv.requireViewer(tvEPGAllowed, http.HandlerFunc(srv.proxyEPG)))
+	mux.Handle("/api/epg/", srv.requireViewer(srv.tvEPGAllowed, http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
 	// セッションの一覧には他人のセッション ID が含まれうるので、外には出さない（/api/kagami/tuner を使う）
 	mux.Handle("GET /api/play/sessions", http.NotFoundHandler())

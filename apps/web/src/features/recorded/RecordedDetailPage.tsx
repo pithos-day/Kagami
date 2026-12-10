@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { Folder as FolderIcon, LoaderCircle, Star } from 'lucide-react';
+import { Folder as FolderIcon, LoaderCircle, Star, Tv as TvIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
@@ -17,14 +17,24 @@ import {
   useRetryArchive,
   useSetFavorite,
 } from '../../api/kagami/recorded.ts';
+import { type Tv, useControlTv, useTvs } from '../../api/kagami/tvs.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { Button } from '../../components/ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu.tsx';
 import { t } from '../../i18n/index.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { cmTargetFile } from '../../lib/recordedCm.ts';
 import { formatDate, formatRange, formatTime } from '../../lib/time.ts';
+import { playOnTvUnavailableReason, recordedControl, tvStartPosition } from '../../lib/tvRemote.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
+import { usePageVisible } from '../../lib/usePageVisible.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { CommentList } from '../jikkyo/CommentList.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
@@ -57,6 +67,8 @@ export const RecordedDetailPage = () => {
   const playbackRef = useRef<PlaybackHandle>(undefined);
   // コメントリストの高さをプレイヤーにそろえる
   const [playerBoxRef, playerHeight] = useElementHeight();
+  // いま再生している位置（ファイルの先頭からの秒）。「テレビで再生」で続きから流すのに使う
+  const positionRef = useRef<{ fileId: number; position: number }>(undefined);
   const channel = useMemo(
     () => channels.data?.find((c) => c.id === recorded.data?.channelId),
     [channels.data, recorded.data?.channelId],
@@ -135,6 +147,9 @@ export const RecordedDetailPage = () => {
               channelName={channelName}
               playback={playbackRef}
               cm={cm.ranges}
+              onPosition={(position) => {
+                positionRef.current = { fileId: playingFile.id, position };
+              }}
             />
           ) : (
             thumbnail !== undefined && (
@@ -183,6 +198,21 @@ export const RecordedDetailPage = () => {
               </span>
             )}
             <FolderLink recordedId={item.id} />
+            {/* TV を登録していれば、右端に「テレビで再生」を出す */}
+            <div className="ml-auto">
+              <PlayOnTvButton
+                recordedId={item.id}
+                videoFileId={playingFile?.id}
+                position={() => {
+                  const current = positionRef.current;
+                  return tvStartPosition(
+                    current && current.fileId === playingFile?.id ? current.position : undefined,
+                    meta.data?.progress[item.id],
+                    playingDuration,
+                  );
+                }}
+              />
+            </div>
           </div>
         </header>
 
@@ -349,6 +379,103 @@ const FolderSelect = ({ recordedId }: { recordedId: number }) => {
       </select>
       {setFolder.error && <span className="error">{setFolder.error.message}</span>}
     </label>
+  );
+};
+
+/**
+ * 録画を TV で流すボタン。いま見ている位置（なければ前回の続き）から流し、そのリモコンのページへ移る。
+ * TV が 2 台以上なら、押すと TV を選ぶ。流せない TV（つながっていない）は理由を出して選べなくする
+ */
+const PlayOnTvButton = ({
+  recordedId,
+  videoFileId,
+  position,
+}: {
+  recordedId: number;
+  videoFileId: number | undefined;
+  /** 流し始める位置（秒）。押したときに読む */
+  position: () => number;
+}) => {
+  // タブが隠れているあいだは SSE を切る（同じサイトへの接続の数には上限がある）
+  const tvs = useTvs(usePageVisible());
+  const control = useControlTv();
+  const navigate = useNavigate();
+  if (!tvs.data || tvs.data.length === 0) return null;
+
+  const play = (tv: Tv) => {
+    if (videoFileId === undefined) return;
+    control.mutate(
+      {
+        id: tv.id,
+        control: recordedControl(tv, { id: recordedId, videoFileId, position: position() }),
+      },
+      // ここのプレイヤーは止め、TV のリモコンで続きを操作する
+      { onSuccess: () => navigate(`/remote/${tv.id}`) },
+    );
+  };
+  const label = (
+    <>
+      <TvIcon aria-hidden />
+      {t('tv.playOn.button')}
+    </>
+  );
+  const error = control.error && (
+    <p role="alert" className="error m-0 text-sm">
+      {control.error.message}
+    </p>
+  );
+
+  const [only] = tvs.data;
+  if (tvs.data.length === 1 && only) {
+    const reason = playOnTvUnavailableReason(only, videoFileId);
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={reason !== undefined || control.isPending}
+          title={reason}
+          onClick={() => play(only)}
+        >
+          {label}
+        </Button>
+        {reason && (
+          <p className="m-0 max-w-80 text-right text-xs text-muted-foreground">{reason}</p>
+        )}
+        {error}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" disabled={control.isPending}>
+            {label}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>{t('tv.playOn.choose')}</DropdownMenuLabel>
+          {tvs.data.map((tv) => {
+            const reason = playOnTvUnavailableReason(tv, videoFileId);
+            return (
+              <DropdownMenuItem
+                key={tv.id}
+                disabled={reason !== undefined}
+                onSelect={() => play(tv)}
+              >
+                <TvIcon aria-hidden />
+                <div className="min-w-0">
+                  <p className="m-0">{tv.name}</p>
+                  {reason && <p className="m-0 max-w-64 text-xs text-muted-foreground">{reason}</p>}
+                </div>
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {error}
+    </div>
   );
 };
 

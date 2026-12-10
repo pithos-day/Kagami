@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   channelControl,
   nextDatacastKey,
+  playOnTvUnavailableReason,
   powerUnavailableReason,
+  reachedRecordedEnd,
+  recordedControl,
   remoteUnavailableReason,
   retryDelay,
   tvDatacastReport,
   tvRemoteState,
+  tvStartPosition,
 } from './tvRemote.ts';
 
 describe('remoteUnavailableReason', () => {
@@ -85,5 +89,66 @@ describe('nextDatacastKey', () => {
     expect(nextDatacastKey(3, { seq: 3, key: 21 })).toBeUndefined();
     expect(nextDatacastKey(3, { seq: 4, key: 21 })).toBe(21);
     expect(nextDatacastKey(0, undefined)).toBeUndefined();
+  });
+});
+
+describe('recordedControl', () => {
+  const recorded = { id: 3, videoFileId: 31, position: 120 };
+
+  it('オフなら電源も入れる', () => {
+    expect(recordedControl({ connected: true, power: false }, recorded)).toEqual({
+      power: true,
+      recorded,
+    });
+  });
+
+  it('オンなら録画だけを送る', () => {
+    expect(recordedControl({ connected: true, power: true }, recorded)).toEqual({ recorded });
+  });
+});
+
+describe('playOnTvUnavailableReason', () => {
+  it('つながっている TV なら、オフでも流せる', () => {
+    expect(playOnTvUnavailableReason({ connected: true, power: false }, 31)).toBeUndefined();
+  });
+
+  it('つながっていない TV では流せない', () => {
+    expect(playOnTvUnavailableReason({ connected: false, power: true }, 31)).toBeDefined();
+  });
+
+  it('録画のファイルがなければ流せない', () => {
+    expect(playOnTvUnavailableReason({ connected: true, power: true }, undefined)).toBeDefined();
+  });
+});
+
+describe('tvStartPosition', () => {
+  it('いま見ている位置から流す', () => {
+    expect(tvStartPosition(300, 100, 3600)).toBe(300);
+  });
+
+  it('見ていなければ前回の続きから流す', () => {
+    expect(tvStartPosition(undefined, 100, 3600)).toBe(100);
+  });
+
+  it('始めのほうと終わりのほうなら最初から流す', () => {
+    expect(tvStartPosition(5, 100, 3600)).toBe(0);
+    expect(tvStartPosition(3590, undefined, 3600)).toBe(0);
+    expect(tvStartPosition(undefined, undefined, 3600)).toBe(0);
+  });
+});
+
+describe('reachedRecordedEnd', () => {
+  it('終わりの近くで止まったら終わったとみなす', () => {
+    expect(reachedRecordedEnd(3597, 3600)).toBe(true);
+    expect(reachedRecordedEnd(3600, 3600)).toBe(true);
+  });
+
+  it('途中で止まったときは終わっていない', () => {
+    expect(reachedRecordedEnd(1800, 3600)).toBe(false);
+  });
+
+  it('長さが分からなければ終わっていない', () => {
+    expect(reachedRecordedEnd(1800, undefined)).toBe(false);
+    expect(reachedRecordedEnd(1800, Number.NaN)).toBe(false);
   });
 });

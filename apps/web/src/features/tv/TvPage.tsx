@@ -1,6 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useBroadcasting,
+  useChannels,
+  useRecorded,
+  useVideoDuration,
+} from '../../api/epgstation/queries.ts';
 import {
   fetchTvSelf,
   pollTvPairing,
@@ -11,24 +16,37 @@ import {
   type TvKey,
   type TvPairing,
   type TvPlayback,
+  type TvRecorded,
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
-import { nextDatacastKey, retryDelay, tvDatacastReport } from '../../lib/tvRemote.ts';
+import {
+  nextDatacastKey,
+  reachedRecordedEnd,
+  retryDelay,
+  tvDatacastReport,
+} from '../../lib/tvRemote.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { type DatacastStatus, datacastDisabledReason } from '../datacast/availability.ts';
 import type { Remote } from '../datacast/DataBroadcast.tsx';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
+import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
 import { LiveComments } from '../jikkyo/LiveComments.tsx';
+import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import type { JikkyoComment } from '../jikkyo/socket.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
+import { attachStoredCaptions } from '../player/captions.ts';
 import type { Media } from '../player/HlsVideo.tsx';
+import { PlayerFrame } from '../player/pip.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { signalLevel } from '../player/SignalBars.tsx';
 import type { Signal } from '../player/session.ts';
+import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
+import { fileStartAt } from '../recorded/recordingStart.ts';
+import { useWatchProgress } from '../recorded/watchProgress.ts';
 
 // web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
 const DataBroadcast = lazy(() =>
@@ -119,7 +137,14 @@ export const TvPage = () => {
         <TvPairingScreen onApproved={() => setGeneration((g) => g + 1)} />
       )}
       {self.status === 'ready' &&
-        (self.tv.power && self.tv.channelId ? (
+        (self.tv.power && self.tv.recorded ? (
+          // 同じ録画を選び直したとき（requestedAt）も開き直す
+          <TvRecordedScreen
+            key={`${self.tv.recorded.id}:${self.tv.recorded.videoFileId}:${self.tv.recorded.requestedAt}`}
+            tv={self.tv}
+            recorded={self.tv.recorded}
+          />
+        ) : self.tv.power && self.tv.channelId ? (
           <TvScreen tv={self.tv} channelId={self.tv.channelId} />
         ) : (
           <TvStandby tv={self.tv} />
@@ -346,6 +371,235 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   );
 };
 
+/**
+ * 録画を流す画面。スマホの録画のページで選んだ位置から流し、選んだ人の視聴位置を進める。
+ * エンコード済みの mp4 はそのまま、TS は変換して流す。字幕と実況コメントは TV の設定に従う。
+ * ライブに戻すのはリモコンでチャンネルを選んだとき（終わりまで流しても、そのまま止めておく）
+ */
+const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) => {
+  const info = useRecorded(recorded.id);
+  const channels = useChannels();
+  const qualities = useQualities();
+  const duration = useVideoDuration(recorded.videoFileId);
+  const saved = useRecordedComments(recorded.id);
+  const saveProgress = useWatchProgress(recorded.id);
+  const item = info.data;
+  const file = item?.videoFiles?.find((f) => f.id === recorded.videoFileId);
+  const channel = channels.data?.find((c) => c.id === item?.channelId);
+
+  // 失敗したら少し待って、最後に流した位置から開き直す
+  const positionRef = useRef(recorded.position);
+  const [from, setFrom] = useState(recorded.position);
+  const [attempt, setAttempt] = useState(0);
+  const [failures, setFailures] = useState(0);
+  const [error, setError] = useState<string>();
+  const reported = useRef<TvPlayback>(undefined);
+  const report = (patch: Pick<TvPlayback, 'status' | 'error'>) => {
+    const next: TvPlayback = { ...patch, channelId: 0, recordedId: recorded.id };
+    reported.current = next;
+    void reportTvPlayback(next);
+  };
+  const fail = (message: string) => {
+    setError(message);
+    setFailures((f) => f + 1);
+    report({ status: 'error', error: message });
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）に知らせる
+  useEffect(() => {
+    report({ status: 'starting' });
+  }, [attempt]);
+  useEffect(() => {
+    if (error === undefined) return;
+    const id = setTimeout(() => {
+      setError(undefined);
+      setFrom(positionRef.current);
+      setAttempt((a) => a + 1);
+    }, retryDelay(failures));
+    return () => clearTimeout(id);
+  }, [error, failures]);
+  // 録画かファイルが消されていたら、開き直しても流せないので知らせるだけにする
+  const missing = info.error
+    ? info.error.message
+    : item && !file
+      ? t('tv.playOn.noFile')
+      : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 理由が変わったときだけ知らせる
+  useEffect(() => {
+    if (missing !== undefined) report({ status: 'error', error: missing });
+  }, [missing]);
+
+  const onPosition = (position: number) => {
+    positionRef.current = position;
+    saveProgress(position);
+  };
+  const onStallChange = (stalled: boolean) => {
+    const status = reported.current?.status;
+    // TS の変換は終わりで止まるだけなので、終わりの近くで止まったら終わりまで流したとする
+    if (stalled && reachedRecordedEnd(positionRef.current, duration.data)) {
+      if (status !== 'ended') report({ status: 'ended' });
+      return;
+    }
+    if (stalled ? status === 'playing' : status === 'stalled') {
+      report({ status: stalled ? 'stalled' : 'playing' });
+    }
+  };
+  const fileStart =
+    item && fileStartAt(item, recorded.videoFileId, recorded.archive, duration.data);
+  const archived =
+    recorded.archive?.state === 'done' &&
+    recorded.archive.encodedVideoFileId === recorded.videoFileId;
+  const quality = qualities.defaultName;
+
+  const controls = (media: Media, position: () => number) =>
+    item && (
+      <>
+        {tv.settings.comments && saved.available && fileStart !== undefined && (
+          <CommentLayer
+            video={media.video}
+            comments={saved.comments}
+            wallTime={() => fileStart + position() * 1000}
+          />
+        )}
+        <TvMedia
+          media={media}
+          volume={tv.settings.volume}
+          comments={undefined}
+          datacast={null}
+          onPlaying={() => {
+            setFailures(0);
+            report({ status: 'playing' });
+          }}
+          onEnded={() => report({ status: 'ended' })}
+          history={{
+            kind: 'recorded',
+            recordedId: item.id,
+            channelId: item.channelId ?? 0,
+            name: item.name,
+            startAt: item.startAt,
+            endAt: item.endAt,
+          }}
+        />
+      </>
+    );
+
+  const sourceKey = `tv-recorded:${recorded.videoFileId}:${attempt}`;
+  return (
+    <>
+      {file?.type === 'encoded' && (
+        <TvFileVideo
+          key={sourceKey}
+          src={`/api/epg/videos/${file.id}`}
+          start={from}
+          captionsUrl={
+            archived && recorded.archive?.captions
+              ? `/api/kagami/recorded/${recorded.id}/captions`
+              : undefined
+          }
+          captions={tv.settings.captions ?? false}
+          muted={tv.settings.muted ?? false}
+          onTimeUpdate={onPosition}
+          onError={fail}
+          render={(media) => controls(media, () => media.video.currentTime)}
+        />
+      )}
+      {file?.type === 'ts' && quality !== undefined && (
+        <SessionPlayer
+          key={sourceKey}
+          source={{ kind: 'recorded', videoFileId: file.id, position: from, audio: 'main' }}
+          sourceKey={sourceKey}
+          quality={quality}
+          captions={tv.settings.captions ?? false}
+          muted={tv.settings.muted ?? false}
+          disableRemotePlayback
+          onTimeUpdate={onPosition}
+          onStallChange={onStallChange}
+          onError={(e) => fail(e.message)}
+          renderControls={(media, startPosition) =>
+            controls(media, () => startPosition + media.video.currentTime)
+          }
+        />
+      )}
+      {(!item || (file?.type === 'ts' && quality === undefined)) && missing === undefined && (
+        <p className="tv-status">{t('player.transcode.preparing')}</p>
+      )}
+      {missing !== undefined && <p className="tv-status">{missing}</p>}
+      {error !== undefined && (
+        <p className="tv-status">
+          {t('tv.screen.retrying', { seconds: retryDelay(failures) / 1000 })}
+        </p>
+      )}
+      <TvBanner
+        bannerKey={`recorded:${recorded.id}:${recorded.requestedAt}`}
+        logo={
+          channel && (
+            <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />
+          )
+        }
+        channelName={channel?.name}
+        program={item}
+        notice={tv.notice}
+      />
+    </>
+  );
+};
+
+/** エンコード済みの mp4 をそのまま流す。別に保存した字幕があれば重ねる */
+const TvFileVideo = ({
+  src,
+  start,
+  captionsUrl,
+  captions,
+  muted,
+  onTimeUpdate,
+  onError,
+  render,
+}: {
+  src: string;
+  /** 流し始める位置（秒） */
+  start: number;
+  captionsUrl: string | undefined;
+  captions: boolean;
+  muted: boolean;
+  onTimeUpdate: (position: number) => void;
+  onError: (message: string) => void;
+  render: (media: Media) => React.ReactNode;
+}) => {
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  useCaptionsLayer({
+    attach: () => (video && captionsUrl ? attachStoredCaptions(video, captionsUrl) : undefined),
+    deps: [video, captionsUrl],
+    visible: captions,
+  });
+  // React は muted を属性に反映しないので、要素に直接設定する
+  useEffect(() => {
+    if (video) video.muted = muted;
+  }, [video, muted]);
+  const media = useMemo<Media | undefined>(
+    () => (video ? { video, hls: undefined } : undefined),
+    [video],
+  );
+
+  return (
+    <PlayerFrame>
+      <video
+        ref={setVideo}
+        className="player-video"
+        src={src}
+        playsInline
+        disableRemotePlayback
+        onLoadedMetadata={(e) => {
+          if (start) e.currentTarget.currentTime = start;
+        }}
+        onTimeUpdate={(e) => onTimeUpdate(e.currentTarget.currentTime)}
+        onError={(e) => onError(e.currentTarget.error?.message || t('player.transcode.failed'))}
+      >
+        <track kind="captions" />
+      </video>
+      {media && render(media)}
+    </PlayerFrame>
+  );
+};
+
 /** 再生が始まってからの処理。音量、視聴履歴、実況コメント、音ありの自動再生が止められたときの対処 */
 const TvMedia = ({
   media,
@@ -353,6 +607,7 @@ const TvMedia = ({
   comments,
   datacast,
   onPlaying,
+  onEnded,
   history,
 }: {
   media: Media;
@@ -360,11 +615,15 @@ const TvMedia = ({
   comments: JikkyoComment[] | undefined;
   datacast: React.ReactNode;
   onPlaying: () => void;
+  /** 終わりまで流したとき（録画だけ） */
+  onEnded?: () => void;
   history: Parameters<typeof useWatchHistory>[1];
 }) => {
   const { video } = media;
   const onPlayingRef = useRef(onPlaying);
   onPlayingRef.current = onPlaying;
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   useEffect(() => {
@@ -374,7 +633,12 @@ const TvMedia = ({
   useEffect(() => {
     const handler = () => onPlayingRef.current();
     video.addEventListener('playing', handler, { once: true });
-    return () => video.removeEventListener('playing', handler);
+    const ended = () => onEndedRef.current?.();
+    video.addEventListener('ended', ended);
+    return () => {
+      video.removeEventListener('playing', handler);
+      video.removeEventListener('ended', ended);
+    };
   }, [video]);
 
   // キオスクの Chromium は音ありで自動再生できるようにして起動する。
