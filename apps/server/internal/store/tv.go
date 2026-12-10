@@ -95,7 +95,8 @@ func (s *Store) CreateTV(name string) (TV, string, error) {
 		ID:        newID(8),
 		Name:      name,
 		TokenHash: tokenKey(token),
-		Settings:  TVSettings{Volume: defaultTVVolume, Captions: true, Comments: true},
+		// 実況コメントはプレイヤーと同じく、既定では流さない
+		Settings: TVSettings{Volume: defaultTVVolume, Captions: true},
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

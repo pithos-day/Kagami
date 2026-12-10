@@ -148,6 +148,9 @@ func (e *tvEnv) control(c *http.Client, body string) (int, string) {
 
 func TestTVControl(t *testing.T) {
 	e := newTVEnv(t)
+	if v := e.view(); v.Settings.Comments || !v.Settings.Captions || v.Settings.Volume != 50 {
+		t.Fatalf("登録したときは、字幕だけを出し、実況コメントは流さない: %+v", v.Settings)
+	}
 	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 409 {
 		t.Fatalf("TV がつながっていなければ操作できない: %d", code)
 	}
