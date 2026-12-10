@@ -630,3 +630,65 @@ func TestTVRecorded(t *testing.T) {
 		t.Fatalf("消したら録画も消える: %+v", v)
 	}
 }
+
+// リモコンの再生バー。TV は再生位置を報告し、リモコンはシーク・一時停止・再生・ライブへ戻るを送る
+func TestTVTransport(t *testing.T) {
+	e := newTVEnv(t)
+	e.connect()
+	if code, _ := e.control(e.member, `{"transport":{"action":"pause"}}`); code != 409 {
+		t.Fatalf("オフのときは操作できない: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	for _, bad := range []string{
+		`{"transport":{"action":"rewind"}}`,
+		`{"transport":{"action":"seek"}}`,
+		`{"transport":{"action":"pause"},"channelId":9}`,
+	} {
+		if code, _ := e.control(e.member, bad); code != 400 {
+			t.Fatalf("正しくない操作は断る %s: %d", bad, code)
+		}
+	}
+	if code, _ := e.control(e.member, `{"transport":{"action":"seek","wall":1700000000000}}`); code != 200 {
+		t.Fatalf("シーク: %d", code)
+	}
+	first := e.view().Command
+	if first == nil || first.Action != "seek" || first.Wall != 1700000000000 || first.Seq < time.Now().Add(-time.Hour).UnixMilli() {
+		t.Fatalf("操作は TV に渡り、番号は起動した時刻から数える: %+v", first)
+	}
+	if code, _ := e.control(e.member, `{"transport":{"action":"pause"}}`); code != 200 {
+		t.Fatalf("一時停止: %d", code)
+	}
+	if c := e.view().Command; c.Action != "pause" || c.Seq <= first.Seq {
+		t.Fatalf("操作するたびに番号が増える: %+v", c)
+	}
+
+	// 再生位置の報告。区間が多すぎる報告は断る
+	ranges := strings.Repeat(`[1,2],`, maxTransportRanges) + `[1,2]`
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"transport":{"wall":10,"from":0,"to":20,"ranges":[`+ranges+`]}}`); code != 400 {
+		t.Fatalf("区間が多すぎる報告は断る: %d", code)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"transport":{"wall":10,"from":20,"to":0}}`); code != 400 {
+		t.Fatalf("範囲が逆の報告は断る: %d", code)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"transport":{"wall":1500,"paused":true,"from":1000,"to":2000,"ranges":[[1000,1800]]}}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	time.Sleep(50 * time.Millisecond)
+	tr := e.view().Playback.Transport
+	if tr == nil || tr.Wall != 1500 || !tr.Paused || tr.From != 1000 || tr.To != 2000 || len(tr.Ranges) != 1 || tr.Age < 50 {
+		t.Fatalf("再生位置と、報告からの時間をリモコンに渡す: %+v", tr)
+	}
+
+	// 録画にはライブの最新がない
+	if code, _ := e.control(e.member, `{"recorded":{"id":3,"videoFileId":31,"position":0}}`); code != 200 {
+		t.Fatalf("録画を流す: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"transport":{"action":"live"}}`); code != 409 {
+		t.Fatalf("録画ではライブへ戻れない: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"transport":{"action":"play"}}`); code != 200 {
+		t.Fatalf("録画でも再生できる: %d", code)
+	}
+}

@@ -1,0 +1,86 @@
+import type { Tv, TvCommand, TvTransport } from '../api/kagami/tvs.ts';
+import { formatClock, formatProgramTime } from '../features/player/timeline.ts';
+
+/**
+ * リモコンの再生バー。TV が報告した再生位置（放送時刻）から、いまの位置を見積もり、動かす先を決める。
+ * ライブのタイムシフトも録画も、PlaybackHandle と同じく放送時刻で扱う
+ */
+
+/**
+ * いま流しているものの再生位置。チャンネルや録画を変えた直後に残っている、前のものの報告は使わない
+ */
+export const currentTransport = (
+  tv: Pick<Tv, 'power' | 'channelId' | 'recorded' | 'playback'>,
+): TvTransport | undefined => {
+  const p = tv.playback;
+  if (!tv.power || !p?.transport) return undefined;
+  const same = tv.recorded
+    ? p.recordedId === tv.recorded.id
+    : !p.recordedId && p.channelId === tv.channelId;
+  return same ? p.transport : undefined;
+};
+
+/**
+ * いまの再生位置の見積もり。receivedAt はリモコンが報告を受け取った時刻（リモコンの時計）。
+ * TV と時計を合わせなくて済むよう、TV が報告してからの時間（age）と受け取ってからの時間を足す
+ */
+export const estimateWall = (t: TvTransport, receivedAt: number, now: number) =>
+  t.paused ? t.wall : Math.min(t.to, t.wall + (t.age ?? 0) + Math.max(0, now - receivedAt));
+
+/**
+ * 再生バーで選んだ放送時刻を、動ける位置にする。バーの外はバーの端に、再生できる区間の外は一番近い区間の端にする
+ * （ライブで未来を選んだら最新へ、見ていない区間を選んだら前後の見た区間へ）
+ */
+export const clampSeek = (wall: number, t: Pick<TvTransport, 'from' | 'to' | 'ranges'>) => {
+  const w = Math.min(Math.max(wall, t.from), t.to);
+  const ranges = t.ranges;
+  if (!ranges || ranges.length === 0) return w;
+  if (ranges.some(([from, to]) => from <= w && w <= to)) return w;
+  let best = w;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const edge of ranges.flat()) {
+    const d = Math.abs(edge - w);
+    if (d < distance) {
+      distance = d;
+      best = edge;
+    }
+  }
+  return best;
+};
+
+/** バーの中の位置（0〜1） */
+export const transportRatio = (t: Pick<TvTransport, 'from' | 'to'>, wall: number) =>
+  t.to > t.from ? Math.min(1, Math.max(0, (wall - t.from) / (t.to - t.from))) : 0;
+
+/**
+ * 再生位置の表示。ライブは放送時刻、録画は録画の先頭からの時間と長さ
+ */
+export const transportLabel = (t: Pick<TvTransport, 'from' | 'to'>, wall: number, live: boolean) =>
+  live
+    ? formatClock(wall)
+    : `${formatProgramTime((wall - t.from) / 1000)} / ${formatProgramTime((t.to - t.from) / 1000)}`;
+
+/**
+ * 視聴用ページで動かす再生の操作。seen は最後に動かした（開いたときにあった）操作の番号で、
+ * それより新しい操作だけを返す（チャンネルを変える前の操作はしない）
+ */
+export const nextCommand = (seen: number, command: TvCommand | undefined) =>
+  command && command.seq > seen ? command : undefined;
+
+/** シークを送ってから、TV の報告がこれ以内の位置になったら動いたとみなす */
+const SEEK_SETTLED_MS = 5000;
+/** シークを送ってから、これだけたっても動かなければ TV の報告に戻す */
+const SEEK_TIMEOUT_MS = 8000;
+
+/**
+ * 送ったシークの行き先をバーに出すのをやめてよいか。TV が動いたと報告したか、待ちすぎたら true。
+ * 送った直後に届く報告（動く前の位置）でバーが戻らないようにする
+ */
+export const seekSettled = (
+  pending: { wall: number; at: number },
+  t: TvTransport | undefined,
+  receivedAt: number,
+  now: number,
+) =>
+  now - pending.at > SEEK_TIMEOUT_MS ||
+  (t !== undefined && receivedAt > pending.at && Math.abs(t.wall - pending.wall) < SEEK_SETTLED_MS);

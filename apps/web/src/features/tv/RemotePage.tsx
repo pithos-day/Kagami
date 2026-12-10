@@ -31,6 +31,7 @@ import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
+import { TvTransportBar, useTvPlayback } from './TvTransportBar.tsx';
 
 /**
  * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
@@ -88,7 +89,7 @@ export const RemotePage = () => {
           )}
         </div>
       )}
-      {selected && <TvRemote key={selected.id} tv={selected} />}
+      {selected && <TvRemote key={selected.id} tv={selected} receivedAt={tvs.dataUpdatedAt} />}
       {isAdmin && selected && (
         <div className="flex flex-col gap-4 border-t pt-4">
           {/* TV を切り替えたら、削除の確認も閉じる */}
@@ -125,7 +126,8 @@ export const useTvStatusLabel = (tv: Tv) => {
     : t('tv.status.on', { channel });
 };
 
-const TvRemote = ({ tv }: { tv: Tv }) => {
+/** receivedAt は TV の状態を受け取った時刻（再生バーの位置を見積もる） */
+const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   const control = useControlTv();
   const status = useTvStatusLabel(tv);
   const unavailable = remoteUnavailableReason(tv);
@@ -199,6 +201,16 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
         </p>
       )}
 
+      {/* 再生バー。ライブのタイムシフトも録画も、同じ操作で動かす */}
+      {tv.power && (
+        <TvTransportBar
+          tv={tv}
+          receivedAt={receivedAt}
+          disabled={unavailable !== undefined}
+          send={send}
+        />
+      )}
+
       <div className="flex items-center gap-3">
         <Button
           variant="ghost"
@@ -246,7 +258,13 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
       </div>
 
       {tv.power && tv.channelId !== undefined && (
-        <TvLivePanels tv={tv} channelId={tv.channelId} disabled={disabled} send={send} />
+        <TvLivePanels
+          tv={tv}
+          channelId={tv.channelId}
+          disabled={disabled}
+          send={send}
+          receivedAt={receivedAt}
+        />
       )}
 
       <div>
@@ -275,11 +293,13 @@ const TvLivePanels = ({
   channelId,
   disabled,
   send,
+  receivedAt,
 }: {
   tv: Tv;
   channelId: number;
   disabled: boolean;
   send: (c: TvControl) => void;
+  receivedAt: number;
 }) => {
   const broadcasting = useBroadcasting();
   const schedule = broadcasting.data?.find((s) => s.channel.id === channelId);
@@ -295,12 +315,15 @@ const TvLivePanels = ({
       : undefined,
   );
   const feed = useLiveCommentFeed(jikkyo.available ? jikkyo.channel.id : undefined);
-  // TV はライブだけを流すので、いままでのコメントを出す。時間を押しても TV の再生位置は動かさない
-  const handle = useRef<PlaybackHandle>({
+  // コメントリストは TV の再生位置に合わせ、時間を押したら TV をその位置へ動かす（再生バーと同じもの）。
+  // TV の再生位置がまだ分からなければ、最新までのコメントを出す
+  const playback = useTvPlayback(tv, receivedAt, send);
+  const handle = useRef<PlaybackHandle>(undefined);
+  handle.current = playback?.handle ?? {
     wallTime: () => Date.now(),
     seek: () => {},
     ranges: () => [{ from: 0, to: Date.now() }],
-  });
+  };
 
   const datacast = tv.playback?.channelId === channelId ? tv.playback.datacast : undefined;
   const state = tvRemoteState(datacast);

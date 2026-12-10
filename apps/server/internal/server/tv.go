@@ -67,6 +67,41 @@ type tvPlayback struct {
 	Signal *tvSignal `json:"signal,omitempty"`
 	// Datacast はデータ放送の状態。リモコンのデータ放送のボタンを押せるかを決める
 	Datacast *tvDatacast `json:"datacast,omitempty"`
+	// Transport は再生位置と一時停止。リモコンの再生バーに出す（ライブも録画も放送時刻で表す）
+	Transport *tvTransport `json:"transport,omitempty"`
+}
+
+// tvTransport は視聴用ページの再生位置。時刻はどれも放送時刻（Unix ミリ秒）
+type tvTransport struct {
+	// Wall はいま映っている場面の放送時刻
+	Wall   int64 `json:"wall"`
+	Paused bool  `json:"paused,omitempty"`
+	// AtLive はライブの最新を再生しているか（ライブだけ）
+	AtLive bool `json:"atLive,omitempty"`
+	// From〜To は再生バーの範囲、Ranges はその中で再生できる区間
+	From   int64      `json:"from"`
+	To     int64      `json:"to"`
+	Ranges [][2]int64 `json:"ranges,omitempty"`
+	// Age は TV が報告してから送るまでのミリ秒（server が入れる）。リモコンは時計を合わせずに、これで今の位置を見積もる
+	Age int64 `json:"age"`
+}
+
+// 再生バーの区間の数の上限（報告の大きさを抑える）
+const maxTransportRanges = 32
+
+func (t *tvTransport) valid() bool {
+	if t == nil {
+		return true
+	}
+	if t.Wall < 0 || t.From < 0 || t.To < t.From || len(t.Ranges) > maxTransportRanges {
+		return false
+	}
+	for _, r := range t.Ranges {
+		if r[1] < r[0] {
+			return false
+		}
+	}
+	return true
 }
 
 type tvSignal struct {
@@ -98,7 +133,7 @@ func (p tvPlayback) valid() bool {
 	default:
 		return false
 	}
-	if p.ChannelID < 0 || p.RecordedID < 0 {
+	if p.ChannelID < 0 || p.RecordedID < 0 || !p.Transport.valid() {
 		return false
 	}
 	if len(p.Error) > 1024 {
@@ -126,6 +161,23 @@ type tvKey struct {
 	Key int   `json:"key"`
 }
 
+// 再生の操作（tvCommand の Action）
+const (
+	tvSeek  = "seek"
+	tvPause = "pause"
+	tvPlay  = "play"
+	// tvLive はライブの最新へ戻る
+	tvLive = "live"
+)
+
+// tvCommand はリモコンからの再生の操作。Seq は操作するたびに増え、視聴用ページは増えたときだけ動かす
+type tvCommand struct {
+	Seq    int64  `json:"seq"`
+	Action string `json:"action"`
+	// Wall は seek の行き先の放送時刻（Unix ミリ秒）
+	Wall int64 `json:"wall,omitempty"`
+}
+
 // tvView は TV の状態。スマホと TV の両方に同じものを送る
 type tvView struct {
 	ID        string           `json:"id"`
@@ -142,6 +194,8 @@ type tvView struct {
 	DatacastOpen bool `json:"datacastOpen,omitempty"`
 	// DatacastKey はリモコンで最後に押したデータ放送のキー
 	DatacastKey *tvKey `json:"datacastKey,omitempty"`
+	// Command はリモコンで最後にした再生の操作（シーク・一時停止・再生・ライブへ戻る）
+	Command *tvCommand `json:"command,omitempty"`
 	// Agent は端末で動く kagami-tv（Chromium の起動と CEC を受け持つ）がつながっているか。
 	// Connected は視聴用ページのほうで、操作できるかはそちらで決める
 	Agent *tvAgentView `json:"agent,omitempty"`
@@ -191,8 +245,12 @@ type tvHub struct {
 	// datacast はデータ放送を出すようにした TV、keys は最後に押したデータ放送のキー
 	datacast map[string]bool
 	keys     map[string]tvKey
-	keySeq   int64
-	subs     map[chan struct{}]struct{}
+	// commands は最後にした再生の操作、reportedAt は再生の状態を受け取った時刻
+	commands   map[string]tvCommand
+	reportedAt map[string]time.Time
+	// keySeq はデータ放送のキーと再生の操作の番号。server を起動し直しても前より大きくなるよう、起動した時刻から数える
+	keySeq int64
+	subs   map[chan struct{}]struct{}
 	// agents は TV ごとの kagami-tv の接続と、名乗ったバイナリの SHA-256
 	agents map[string]map[chan struct{}]string
 	// offline は接続が切れた TV をオフにするタイマー（つなぎ直したら止める）
@@ -209,6 +267,9 @@ func (h *tvHub) init() {
 	h.notices = map[string]string{}
 	h.datacast = map[string]bool{}
 	h.keys = map[string]tvKey{}
+	h.commands = map[string]tvCommand{}
+	h.reportedAt = map[string]time.Time{}
+	h.keySeq = time.Now().UnixMilli()
 	h.subs = map[chan struct{}]struct{}{}
 	h.offline = map[string]*time.Timer{}
 	h.agents = map[string]map[chan struct{}]string{}
@@ -332,6 +393,7 @@ func (h *tvHub) setPlayback(tvID string, p tvPlayback) bool {
 	h.mu.Lock()
 	prev, ok := h.playback[tvID]
 	h.playback[tvID] = p
+	h.reportedAt[tvID] = time.Now()
 	h.mu.Unlock()
 	h.changed()
 	return p.Status == tvError && (!ok || prev.Status != tvError || prev.ChannelID != p.ChannelID)
@@ -351,6 +413,13 @@ func (h *tvHub) pressKey(tvID string, key int) {
 	h.mu.Lock()
 	h.keySeq++
 	h.keys[tvID] = tvKey{Seq: h.keySeq, Key: key}
+	h.mu.Unlock()
+}
+
+func (h *tvHub) command(tvID, action string, wall int64) {
+	h.mu.Lock()
+	h.keySeq++
+	h.commands[tvID] = tvCommand{Seq: h.keySeq, Action: action, Wall: wall}
 	h.mu.Unlock()
 }
 
@@ -550,6 +619,12 @@ func (srv *Server) tvView(tv store.TV) tvView {
 	}
 	srv.tvs.mu.Lock()
 	if p, ok := srv.tvs.playback[tv.ID]; ok && tv.Power {
+		if p.Transport != nil {
+			// 覚えている報告は書き換えず、送るたびに報告からの時間を入れる
+			t := *p.Transport
+			t.Age = time.Since(srv.tvs.reportedAt[tv.ID]).Milliseconds()
+			p.Transport = &t
+		}
 		v.Playback = &p
 	}
 	v.Notice = srv.tvs.notices[tv.ID]
@@ -557,6 +632,9 @@ func (srv *Server) tvView(tv store.TV) tvView {
 		v.DatacastOpen = srv.tvs.datacast[tv.ID]
 		if k, ok := srv.tvs.keys[tv.ID]; ok {
 			v.DatacastKey = &k
+		}
+		if c, ok := srv.tvs.commands[tv.ID]; ok {
+			v.Command = &c
 		}
 	}
 	srv.tvs.mu.Unlock()
@@ -768,6 +846,23 @@ type tvControl struct {
 	DatacastKey *int  `json:"datacastKey"`
 	// Recorded はライブの代わりに流す録画。Position（秒）から流し、操作した人の視聴位置にもする
 	Recorded *tvRecordedControl `json:"recorded"`
+	// Transport は再生の操作（シーク・一時停止・再生・ライブへ戻る）
+	Transport *tvTransportControl `json:"transport"`
+}
+
+type tvTransportControl struct {
+	Action string `json:"action"`
+	Wall   int64  `json:"wall"`
+}
+
+func (c tvTransportControl) valid() bool {
+	switch c.Action {
+	case tvSeek:
+		return c.Wall > 0
+	case tvPause, tvPlay, tvLive:
+		return true
+	}
+	return false
 }
 
 type tvRecordedControl struct {
@@ -825,6 +920,23 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if rc := c.Recorded; rc != nil && (rc.ID <= 0 || rc.VideoFileID <= 0 || math.IsNaN(rc.Position) || math.IsInf(rc.Position, 0) || rc.Position < 0) {
 		writeError(w, http.StatusBadRequest, "録画が正しくありません")
+		return
+	}
+	if c.Transport != nil && !c.Transport.valid() {
+		writeError(w, http.StatusBadRequest, "再生の操作が正しくありません")
+		return
+	}
+	// 再生の操作は、いま流しているものに対してだけする（チャンネルや録画を変えると一緒には送れない）
+	if c.Transport != nil && (c.ChannelID != nil || c.Recorded != nil || c.Power != nil) {
+		writeError(w, http.StatusBadRequest, "再生の操作は、チャンネルや電源と一緒には送れません")
+		return
+	}
+	if c.Transport != nil && !tv.Power {
+		writeError(w, http.StatusConflict, "TV がオフです。先に TV をつけてください")
+		return
+	}
+	if c.Transport != nil && c.Transport.Action == tvLive && tv.Recorded != nil {
+		writeError(w, http.StatusConflict, "録画にはライブの最新はありません。ライブに戻るときはチャンネルを選んでください")
 		return
 	}
 	if c.Recorded != nil && c.ChannelID != nil {
@@ -912,6 +1024,9 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.DatacastKey != nil {
 		srv.tvs.pressKey(tv.ID, *c.DatacastKey)
+	}
+	if c.Transport != nil {
+		srv.tvs.command(tv.ID, c.Transport.Action, c.Transport.Wall)
 	}
 	srv.tvs.changed()
 	latest, _ := srv.store.TV(tv.ID)

@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+import type { TvTransport } from '../api/kagami/tvs.ts';
+import {
+  clampSeek,
+  currentTransport,
+  estimateWall,
+  nextCommand,
+  seekSettled,
+  transportLabel,
+  transportRatio,
+} from './tvTransport.ts';
+
+const transport: TvTransport = {
+  wall: 1_500_000,
+  from: 1_000_000,
+  to: 2_000_000,
+  ranges: [
+    [1_000_000, 1_200_000],
+    [1_400_000, 1_800_000],
+  ],
+};
+
+describe('currentTransport', () => {
+  it('流しているチャンネルの報告を使う', () => {
+    expect(
+      currentTransport({
+        power: true,
+        channelId: 5,
+        playback: { status: 'playing', channelId: 5, transport },
+      }),
+    ).toBe(transport);
+  });
+
+  it('チャンネルや録画を変えた直後の、前のものの報告は使わない', () => {
+    expect(
+      currentTransport({
+        power: true,
+        channelId: 9,
+        playback: { status: 'playing', channelId: 5, transport },
+      }),
+    ).toBeUndefined();
+    expect(
+      currentTransport({
+        power: true,
+        recorded: { id: 3, videoFileId: 31, name: '', requestedAt: 1, position: 0 },
+        playback: { status: 'playing', channelId: 5, transport },
+      }),
+    ).toBeUndefined();
+  });
+
+  it('流している録画の報告を使う', () => {
+    expect(
+      currentTransport({
+        power: true,
+        recorded: { id: 3, videoFileId: 31, name: '', requestedAt: 1, position: 0 },
+        playback: { status: 'playing', channelId: 0, recordedId: 3, transport },
+      }),
+    ).toBe(transport);
+  });
+
+  it('オフなら使わない', () => {
+    expect(
+      currentTransport({
+        power: false,
+        channelId: 5,
+        playback: { status: 'playing', channelId: 5, transport },
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe('estimateWall', () => {
+  it('再生中は、報告からの時間と受け取ってからの時間だけ進める', () => {
+    expect(estimateWall({ ...transport, age: 2000 }, 10_000, 13_000)).toBe(1_505_000);
+  });
+
+  it('一時停止中は進めない', () => {
+    expect(estimateWall({ ...transport, paused: true, age: 2000 }, 10_000, 13_000)).toBe(1_500_000);
+  });
+
+  it('バーの終わりより先へは進めない', () => {
+    expect(estimateWall({ ...transport, wall: 1_999_000 }, 0, 10_000)).toBe(2_000_000);
+  });
+});
+
+describe('clampSeek', () => {
+  it('再生できる区間の中ならそのまま', () => {
+    expect(clampSeek(1_100_000, transport)).toBe(1_100_000);
+  });
+
+  it('見ていない区間は一番近い区間の端にする', () => {
+    expect(clampSeek(1_250_000, transport)).toBe(1_200_000);
+    expect(clampSeek(1_350_000, transport)).toBe(1_400_000);
+  });
+
+  it('ライブで未来を選んだら最新（最後の区間の終わり）にする', () => {
+    expect(clampSeek(1_900_000, transport)).toBe(1_800_000);
+  });
+
+  it('バーの外はバーの端にする', () => {
+    expect(clampSeek(500_000, transport)).toBe(1_000_000);
+    expect(clampSeek(9_000_000, { from: 0, to: 2_000_000 })).toBe(2_000_000);
+  });
+});
+
+describe('transportRatio', () => {
+  it('バーの中の位置', () => {
+    expect(transportRatio(transport, 1_250_000)).toBe(0.25);
+    expect(transportRatio(transport, 0)).toBe(0);
+    expect(transportRatio({ from: 1, to: 1 }, 1)).toBe(0);
+  });
+});
+
+describe('transportLabel', () => {
+  it('録画は先頭からの時間と長さ', () => {
+    expect(transportLabel({ from: 0, to: 3_600_000 }, 90_000, false)).toBe('0:01:30 / 1:00:00');
+  });
+});
+
+describe('nextCommand', () => {
+  it('開いたあとの操作だけを動かす', () => {
+    const command = { seq: 5, action: 'pause' as const };
+    expect(nextCommand(4, command)).toBe(command);
+    expect(nextCommand(5, command)).toBeUndefined();
+    expect(nextCommand(5, undefined)).toBeUndefined();
+  });
+});
+
+describe('seekSettled', () => {
+  const pending = { wall: 1_500_000, at: 10_000 };
+
+  it('TV が行き先の近くにいると報告したら、TV の報告に戻す', () => {
+    expect(seekSettled(pending, { ...transport, wall: 1_502_000 }, 11_000, 11_000)).toBe(true);
+  });
+
+  it('送る前の報告や、まだ動いていない報告では戻さない', () => {
+    expect(seekSettled(pending, { ...transport, wall: 1_502_000 }, 9_000, 11_000)).toBe(false);
+    expect(seekSettled(pending, { ...transport, wall: 1_100_000 }, 11_000, 11_000)).toBe(false);
+  });
+
+  it('待ちすぎたら TV の報告に戻す', () => {
+    expect(seekSettled(pending, undefined, 0, 19_000)).toBe(true);
+  });
+});

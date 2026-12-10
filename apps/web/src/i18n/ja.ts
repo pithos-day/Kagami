@@ -529,6 +529,8 @@ export const ja = {
   'tv.remote.powerOff': '消す',
   'tv.remote.playbackError': 'TV で再生できませんでした: {error}',
   'tv.remote.stalled': 'TV の映像が止まっています。続くときはチャンネルを選び直してください',
+  'tv.transport.seek': '再生位置',
+  'tv.transport.waiting': 'TV の再生位置を待っています…',
   'tv.remote.recordedPlaying':
     '録画「{title}」を再生しています。ライブに戻るときは下のチャンネルを選んでください',
   'tv.remote.recordedEnded':

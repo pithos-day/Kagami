@@ -12,11 +12,13 @@ import {
   reportTvPlayback,
   startTvPairing,
   type Tv,
+  type TvCommand,
   type TvDatacast,
   type TvKey,
   type TvPairing,
   type TvPlayback,
   type TvRecorded,
+  type TvTransport,
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
@@ -26,6 +28,7 @@ import {
   retryDelay,
   tvDatacastReport,
 } from '../../lib/tvRemote.ts';
+import { nextCommand } from '../../lib/tvTransport.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { type DatacastStatus, datacastDisabledReason } from '../datacast/availability.ts';
@@ -41,9 +44,12 @@ import { useQualities } from '../player/backend.ts';
 import { attachStoredCaptions } from '../player/captions.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { PlayerFrame } from '../player/pip.tsx';
+import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { signalLevel } from '../player/SignalBars.tsx';
+import { seekableEnd, seekRecorded } from '../player/seek.ts';
 import type { Signal } from '../player/session.ts';
+import { isAtLiveEdge, liveBarRange, type Range, rangesFrom } from '../player/timeline.ts';
 import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
 import { fileStartAt } from '../recorded/recordingStart.ts';
 import { useWatchProgress } from '../recorded/watchProgress.ts';
@@ -61,6 +67,8 @@ const RECONNECT_MS = 5000;
 const BANNER_MS = 6000;
 /** TV が自分でチャンネルを変えたときの知らせを出しておく時間 */
 const NOTICE_MS = 10000;
+/** 再生位置を知らせる間隔。リモコンはあいだを見積もるので、再生・一時停止・シークのときのほかはこれで足りる */
+const TRANSPORT_REPORT_MS = 10000;
 
 type SelfState =
   | { status: 'loading' }
@@ -255,6 +263,8 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   }
   // server に知らせた再生の状態。受信状況とデータ放送の状態も一緒に送り直す（リモコンに出す）
   const reported = useRef<TvPlayback>(undefined);
+  // 最後に動かしたリモコンの再生の操作。つけたときにあった操作はしない
+  const seenCommand = useRef(tv.command?.seq ?? 0);
   const report = (next: TvPlayback) => {
     reported.current = next;
     void reportTvPlayback(next);
@@ -321,6 +331,16 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
               media={media}
               volume={tv.settings.volume}
               comments={feed?.comments}
+              transport={
+                <TvLiveTransport
+                  media={media}
+                  programStart={program?.startAt}
+                  programEnd={program?.endAt}
+                  command={tv.command}
+                  seen={seenCommand}
+                  onReport={(transport) => update({ transport })}
+                />
+              }
               datacast={
                 <TvDatacastLayer
                   url={datacastUrl}
@@ -394,10 +414,25 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
   const [failures, setFailures] = useState(0);
   const [error, setError] = useState<string>();
   const reported = useRef<TvPlayback>(undefined);
-  const report = (patch: Pick<TvPlayback, 'status' | 'error'>) => {
-    const next: TvPlayback = { ...patch, channelId: 0, recordedId: recorded.id };
+  // 状態だけを変えても、再生位置（transport）は残して送り直す
+  const report = (patch: Partial<TvPlayback>) => {
+    const next: TvPlayback = {
+      status: 'starting',
+      ...reported.current,
+      ...patch,
+      channelId: 0,
+      recordedId: recorded.id,
+    };
     reported.current = next;
     void reportTvPlayback(next);
+  };
+  const seenCommand = useRef(tv.command?.seq ?? 0);
+  /** position 秒から開き直す（TS の変換済みより先へシークしたとき） */
+  const restartAt = (position: number) => {
+    positionRef.current = position;
+    setError(undefined);
+    setFrom(position);
+    setAttempt((a) => a + 1);
   };
   const fail = (message: string) => {
     // 終わりの近くで止まったのなら、開き直しても終わりから流すだけなので、終わりまで流したとする
@@ -455,7 +490,55 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     recorded.archive.encodedVideoFileId === recorded.videoFileId;
   const quality = qualities.defaultName;
 
-  const controls = (media: Media, position: () => number) =>
+  /**
+   * 再生バーの操作。録画の先頭からの秒（position）と放送時刻を fileStart で読み替える。
+   * startPosition は TS の変換を始めた位置（mp4 なら undefined）
+   */
+  const transport = (media: Media, position: () => number, startPosition?: number) => {
+    const durationSec = duration.data;
+    if (fileStart === undefined || durationSec === undefined || !Number.isFinite(durationSec)) {
+      return undefined;
+    }
+    const { video } = media;
+    const handle: PlaybackHandle = {
+      wallTime: () => fileStart + position() * 1000,
+      seek: (wall) => {
+        const target = Math.max(0, Math.min(durationSec, (wall - fileStart) / 1000));
+        // 終わりまで流したあとに戻したときは、また流し始める
+        const ended = video.ended || reported.current?.status === 'ended';
+        if (startPosition === undefined) video.currentTime = target;
+        else
+          seekRecorded(
+            video,
+            { kind: 'recorded', duration: durationSec, offset: startPosition, onSeek: restartAt },
+            target,
+          );
+        if (ended) void video.play().catch(() => {});
+      },
+    };
+    const end = fileStart + durationSec * 1000;
+    return (
+      <TvTransportSync
+        media={media}
+        handle={handle}
+        snapshot={() => {
+          const wall = handle.wallTime();
+          return wall === undefined
+            ? undefined
+            : { wall, paused: video.paused, from: fileStart, to: end, ranges: [[fileStart, end]] };
+        }}
+        command={tv.command}
+        seen={seenCommand}
+        onReport={(t) => report({ transport: t })}
+        onResume={() => {
+          const status = reported.current?.status;
+          if (status === 'ended' || status === 'stalled') report({ status: 'playing' });
+        }}
+      />
+    );
+  };
+
+  const controls = (media: Media, position: () => number, startPosition?: number) =>
     item && (
       <>
         {tv.settings.comments && saved.available && fileStart !== undefined && (
@@ -470,9 +553,10 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
           volume={tv.settings.volume}
           comments={undefined}
           datacast={null}
+          transport={transport(media, position, startPosition)}
           onPlaying={() => {
             setFailures(0);
-            report({ status: 'playing' });
+            report({ status: 'playing', error: undefined });
           }}
           onEnded={() => report({ status: 'ended' })}
           history={{
@@ -520,7 +604,7 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
           onStallChange={onStallChange}
           onError={(e) => fail(e.message)}
           renderControls={(media, startPosition) =>
-            controls(media, () => startPosition + media.video.currentTime)
+            controls(media, () => startPosition + media.video.currentTime, startPosition)
           }
         />
       )}
@@ -611,6 +695,7 @@ const TvMedia = ({
   volume,
   comments,
   datacast,
+  transport,
   onPlaying,
   onEnded,
   history,
@@ -619,6 +704,8 @@ const TvMedia = ({
   volume: number;
   comments: JikkyoComment[] | undefined;
   datacast: React.ReactNode;
+  /** リモコンの再生バーとの同期（TvTransportSync） */
+  transport?: React.ReactNode;
   onPlaying: () => void;
   /** 終わりまで流したとき（録画だけ） */
   onEnded?: () => void;
@@ -666,6 +753,7 @@ const TvMedia = ({
   return (
     <>
       {datacast}
+      {transport}
       {comments && <LiveComments media={media} comments={comments} />}
       {autoplayBlocked && (
         <button
@@ -679,6 +767,149 @@ const TvMedia = ({
           {t('tv.screen.autoplayBlocked')}
         </button>
       )}
+    </>
+  );
+};
+
+/**
+ * リモコンの再生バーとの同期。再生位置（放送時刻）を知らせ、リモコンの操作（シーク・一時停止・再生・ライブへ戻る）を動かす。
+ * ライブのタイムシフトも録画も、同じ PlaybackHandle（放送時刻で読む・動く）で扱う
+ */
+const TvTransportSync = ({
+  media,
+  handle,
+  snapshot,
+  command,
+  seen,
+  onReport,
+  onResume,
+  goLive,
+}: {
+  media: Media;
+  handle: PlaybackHandle | (() => PlaybackHandle | undefined);
+  /** いまの再生位置。まだ分からなければ undefined（知らせない） */
+  snapshot: () => Omit<TvTransport, 'age'> | undefined;
+  command: TvCommand | undefined;
+  /** 最後に動かした操作の番号。開き直しても同じ操作を二度しないよう、画面ごとに持つ */
+  seen: React.RefObject<number>;
+  onReport: (transport: TvTransport) => void;
+  /** 再生が（また）始まったとき */
+  onResume?: () => void;
+  /** ライブの最新へ戻る（ライブだけ） */
+  goLive?: () => void;
+}) => {
+  const { video } = media;
+  const latest = useRef({ handle, snapshot, onReport, onResume, goLive });
+  latest.current = { handle, snapshot, onReport, onResume, goLive };
+
+  useEffect(() => {
+    const send = () => {
+      const t = latest.current.snapshot();
+      if (!t) return;
+      // server は整数で受け取る
+      const round = Math.round;
+      latest.current.onReport({
+        ...t,
+        wall: round(t.wall),
+        from: round(t.from),
+        to: round(t.to),
+        ranges: t.ranges?.map(([a, b]) => [round(a), round(b)]),
+      });
+    };
+    const resume = () => latest.current.onResume?.();
+    const events = ['play', 'pause', 'seeked', 'playing'];
+    for (const name of events) video.addEventListener(name, send);
+    video.addEventListener('playing', resume);
+    const id = setInterval(send, TRANSPORT_REPORT_MS);
+    send();
+    return () => {
+      for (const name of events) video.removeEventListener(name, send);
+      video.removeEventListener('playing', resume);
+      clearInterval(id);
+    };
+  }, [video]);
+
+  // 開き直したあと（シークで変換し直したなど）にまだ動かしていない操作があれば、ここで動かす
+  useEffect(() => {
+    const next = nextCommand(seen.current, command);
+    if (command) seen.current = Math.max(seen.current, command.seq);
+    if (!next) return;
+    const { handle: h, goLive: live } = latest.current;
+    const target = typeof h === 'function' ? h() : h;
+    switch (next.action) {
+      case 'seek':
+        if (next.wall !== undefined) target?.seek(next.wall);
+        break;
+      case 'pause':
+        video.pause();
+        break;
+      case 'play':
+        void video.play().catch(() => {});
+        break;
+      case 'live':
+        live?.();
+        void video.play().catch(() => {});
+        break;
+    }
+  }, [command, seen, video]);
+
+  return null;
+};
+
+/** ライブのタイムシフトの再生バー。TV が受信した区間だけ巻き戻せる（録画中のファイルからの再生はしない） */
+const TvLiveTransport = ({
+  media,
+  programStart,
+  programEnd,
+  command,
+  seen,
+  onReport,
+}: {
+  media: Media;
+  programStart: number | undefined;
+  programEnd: number | undefined;
+  command: TvCommand | undefined;
+  seen: React.RefObject<number>;
+  onReport: (transport: TvTransport) => void;
+}) => {
+  const handle = useRef<PlaybackHandle>(undefined);
+  const timeline = useMemo(
+    () => ({ kind: 'live' as const, programStart, programEnd }),
+    [programStart, programEnd],
+  );
+  const { video, hls } = media;
+  const edge = () => hls?.liveSyncPosition ?? seekableEnd(video);
+  return (
+    <>
+      <LivePlaybackHandle media={media} timeline={timeline} handle={handle} />
+      <TvTransportSync
+        media={media}
+        handle={() => handle.current}
+        snapshot={() => {
+          const h = handle.current;
+          const wall = h?.wallTime();
+          if (!h || wall === undefined) return undefined;
+          const now = Date.now();
+          const ranges: Range[] = h.ranges?.() ?? [];
+          const span = liveBarRange({ programStart, programEnd, earliest: ranges[0]?.from, now });
+          return {
+            wall,
+            paused: video.paused,
+            atLive: isAtLiveEdge({ wall, now, currentTime: video.currentTime, edge: edge() }),
+            from: span.from,
+            to: span.to,
+            ranges: rangesFrom(ranges, span.from)
+              .slice(-32)
+              .map((r): [number, number] => [r.from, r.to]),
+          };
+        }}
+        command={command}
+        seen={seen}
+        onReport={onReport}
+        goLive={() => {
+          video.currentTime = edge();
+        }}
+      />
     </>
   );
 };

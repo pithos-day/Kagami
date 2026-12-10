@@ -43,6 +43,34 @@ export type TvPlayback = {
   recordedId?: number;
   signal?: TvSignal;
   datacast?: TvDatacast;
+  /** 再生位置と一時停止。リモコンの再生バーに出す */
+  transport?: TvTransport;
+};
+
+/**
+ * 視聴用ページの再生位置。ライブも録画も放送時刻（Unix ミリ秒）で表す（PlaybackHandle と同じ）
+ */
+export type TvTransport = {
+  /** いま映っている場面の放送時刻 */
+  wall: number;
+  paused?: boolean;
+  /** ライブの最新を再生しているか（ライブだけ） */
+  atLive?: boolean;
+  /** 再生バーの範囲 */
+  from: number;
+  to: number;
+  /** 再生できる区間 [from, to] */
+  ranges?: [number, number][];
+  /** TV が報告してから server が送るまでのミリ秒（server が入れる。TV は送らない） */
+  age?: number;
+};
+
+/** リモコンからの再生の操作。seq は操作するたびに増える */
+export type TvCommand = {
+  seq: number;
+  action: 'seek' | 'pause' | 'play' | 'live';
+  /** seek の行き先の放送時刻 */
+  wall?: number;
 };
 
 /** TV で流している録画。スマホの録画のページから選ぶ */
@@ -88,6 +116,8 @@ export type Tv = {
   datacastOpen?: boolean;
   /** リモコンで最後に押したデータ放送のキー */
   datacastKey?: TvKey;
+  /** リモコンで最後にした再生の操作 */
+  command?: TvCommand;
   /** TV につないだ端末のエージェント（kagami-tv）。つながっていなければない */
   agent?: { outdated?: boolean };
   /** TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど） */
@@ -108,6 +138,8 @@ export type TvControl = Partial<{
   datacastKey: number;
   /** ライブの代わりに録画を流す。position（秒）から流し、選んだ人の視聴位置にもする */
   recorded: { id: number; videoFileId: number; position: number };
+  /** 再生の操作。seek は wall（放送時刻）へ動く */
+  transport: Omit<TvCommand, 'seq'>;
 }>;
 
 const tvsKey = ['tvs'] as const;
