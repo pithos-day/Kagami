@@ -13,6 +13,8 @@ type Props = {
   onTimeUpdate?: (currentTime: number) => void;
   /** 音を消して再生する（音ありの自動再生はブラウザに止められる） */
   muted?: boolean;
+  /** キャスト（別の機器で再生する）のボタンを映像に重ねない。TV の視聴用ページでは、起動した直後に左上に出てしまう */
+  disableRemotePlayback?: boolean;
   /** 再生の準備ができたら video と hls.js（ネイティブ再生なら undefined）を渡す。終わったら undefined */
   onMedia?: (media: Media | undefined) => void;
 };
@@ -31,6 +33,7 @@ export const HlsVideo = ({
   captions,
   onTimeUpdate,
   muted = false,
+  disableRemotePlayback = false,
   onMedia,
 }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
@@ -116,6 +119,7 @@ export const HlsVideo = ({
       // 操作部は自前（PlayerControls）。標準の操作部は字幕・全画面が二重になるので出さない
       controls={false}
       muted={muted}
+      disableRemotePlayback={disableRemotePlayback}
       playsInline
       autoPlay
       onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}

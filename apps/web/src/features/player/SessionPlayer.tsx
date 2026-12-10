@@ -17,6 +17,8 @@ type Props = {
   onSignal?: (signal: Signal) => void;
   /** 音を消して再生する */
   muted?: boolean;
+  /** キャストのボタンを映像に重ねない */
+  disableRemotePlayback?: boolean;
   /** 再生中に重ねる操作部。datacastUrl はライブのデータ放送のパケットを流す URL */
   renderControls?: (media: Media, startPosition: number, datacastUrl?: string) => ReactNode;
   /** 開始に失敗したか、再生中に止まったとき */
@@ -34,6 +36,7 @@ export const SessionPlayer = ({
   onTimeUpdate,
   onSignal,
   muted,
+  disableRemotePlayback,
   renderControls,
   onError,
   ref,
@@ -54,6 +57,7 @@ export const SessionPlayer = ({
           fromStart={source.kind === 'recorded'}
           captions={captions}
           muted={muted}
+          disableRemotePlayback={disableRemotePlayback}
           onMedia={setMedia}
           onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />

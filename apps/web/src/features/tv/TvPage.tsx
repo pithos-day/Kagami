@@ -273,6 +273,8 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
           quality={quality}
           captions={tv.settings.captions ?? false}
           muted={tv.settings.muted ?? false}
+          // TV でキャストすることはないので、映像の左上にキャストのボタンを出さない
+          disableRemotePlayback
           onSignal={(signal) => {
             // アンテナの本数か色が変わったときだけ知らせる（リモコンにはそれしか出さない）
             if (!sameLevel(reported.current?.signal, signal)) update({ signal });
