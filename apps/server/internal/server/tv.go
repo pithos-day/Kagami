@@ -54,14 +54,64 @@ type tvPlayback struct {
 	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
 	ChannelID int64  `json:"channelId"`
+	// Signal はチューナーの受信状況（直近 10 秒）。リモコンにアンテナの本数で出す
+	Signal *tvSignal `json:"signal,omitempty"`
+	// Datacast はデータ放送の状態。リモコンのデータ放送のボタンを押せるかを決める
+	Datacast *tvDatacast `json:"datacast,omitempty"`
 }
+
+type tvSignal struct {
+	Packets     int64   `json:"packets"`
+	Errors      int64   `json:"errors"`
+	IdleSeconds float64 `json:"idleSeconds"`
+}
+
+type tvDatacast struct {
+	// DisabledReason はデータ放送を出せない理由（データ放送のない番組など）
+	DisabledReason string `json:"disabledReason,omitempty"`
+	// Open は出しているか。Loaded は文書を開いたか、Visible は文書が見えているか
+	Open    bool `json:"open,omitempty"`
+	Loaded  bool `json:"loaded,omitempty"`
+	Visible bool `json:"visible,omitempty"`
+	// UsedKeys は文書が使うキーのグループ（basic、data-button など）
+	UsedKeys []string `json:"usedKeys,omitempty"`
+}
+
+// データ放送のキー（STD-B24 のキー番号。十字・数字・決定・戻る・d・4 色）
+const (
+	minDatacastKey = 1
+	maxDatacastKey = 24
+)
 
 func (p tvPlayback) valid() bool {
 	switch p.Status {
 	case tvStarting, tvPlaying, tvError:
-		return len(p.Error) <= 1024
+	default:
+		return false
 	}
-	return false
+	if len(p.Error) > 1024 {
+		return false
+	}
+	if s := p.Signal; s != nil && (s.Packets < 0 || s.Errors < 0 || s.IdleSeconds < 0) {
+		return false
+	}
+	if d := p.Datacast; d != nil {
+		if len(d.DisabledReason) > 256 || len(d.UsedKeys) > 8 {
+			return false
+		}
+		for _, k := range d.UsedKeys {
+			if len(k) > 32 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// tvKey はリモコンで押したデータ放送のキー。Seq は押すたびに増え、視聴用ページは増えたときだけ押す
+type tvKey struct {
+	Seq int64 `json:"seq"`
+	Key int   `json:"key"`
 }
 
 // tvView は TV の状態。スマホと TV の両方に同じものを送る
@@ -76,6 +126,10 @@ type tvView struct {
 	Playback  *tvPlayback      `json:"playback,omitempty"`
 	// Notice は TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど）。次に操作すると消える
 	Notice string `json:"notice,omitempty"`
+	// DatacastOpen はリモコンでデータ放送を出すようにしたか（オフにすると戻す）
+	DatacastOpen bool `json:"datacastOpen,omitempty"`
+	// DatacastKey はリモコンで最後に押したデータ放送のキー
+	DatacastKey *tvKey `json:"datacastKey,omitempty"`
 	// Agent は端末で動く kagami-tv（Chromium の起動と CEC を受け持つ）がつながっているか。
 	// Connected は視聴用ページのほうで、操作できるかはそちらで決める
 	Agent *tvAgentView `json:"agent,omitempty"`
@@ -100,6 +154,10 @@ type tvHub struct {
 	conns    map[string]int
 	playback map[string]tvPlayback
 	notices  map[string]string
+	// datacast はデータ放送を出すようにした TV、keys は最後に押したデータ放送のキー
+	datacast map[string]bool
+	keys     map[string]tvKey
+	keySeq   int64
 	subs     map[chan struct{}]struct{}
 	// agents は TV ごとの kagami-tv の接続と、名乗ったバイナリの SHA-256
 	agents map[string]map[chan struct{}]string
@@ -115,6 +173,8 @@ func (h *tvHub) init() {
 	h.conns = map[string]int{}
 	h.playback = map[string]tvPlayback{}
 	h.notices = map[string]string{}
+	h.datacast = map[string]bool{}
+	h.keys = map[string]tvKey{}
 	h.subs = map[chan struct{}]struct{}{}
 	h.offline = map[string]*time.Timer{}
 	h.agents = map[string]map[chan struct{}]string{}
@@ -233,11 +293,31 @@ func (h *tvHub) connected(tvID string) bool {
 	return h.conns[tvID] > 0
 }
 
-func (h *tvHub) setPlayback(tvID string, p tvPlayback) {
+// setPlayback は報告を覚え、前の報告から失敗に変わったら true を返す（受信状況だけの報告では動かない）
+func (h *tvHub) setPlayback(tvID string, p tvPlayback) bool {
 	h.mu.Lock()
+	prev, ok := h.playback[tvID]
 	h.playback[tvID] = p
 	h.mu.Unlock()
 	h.changed()
+	return p.Status == tvError && (!ok || prev.Status != tvError || prev.ChannelID != p.ChannelID)
+}
+
+func (h *tvHub) setDatacast(tvID string, open bool) {
+	h.mu.Lock()
+	if open {
+		h.datacast[tvID] = true
+	} else {
+		delete(h.datacast, tvID)
+	}
+	h.mu.Unlock()
+}
+
+func (h *tvHub) pressKey(tvID string, key int) {
+	h.mu.Lock()
+	h.keySeq++
+	h.keys[tvID] = tvKey{Seq: h.keySeq, Key: key}
+	h.mu.Unlock()
 }
 
 func (h *tvHub) setNotice(tvID, notice string) {
@@ -321,6 +401,7 @@ func (srv *Server) turnOffDisconnectedTV(tvID string) {
 	}
 	srv.cfg.Logger.Info("つながらない TV をオフにしました", "tv", tv.Name)
 	srv.tvs.setNotice(tvID, "")
+	srv.tvs.setDatacast(tvID, false)
 	srv.tvs.changed()
 }
 
@@ -438,6 +519,12 @@ func (srv *Server) tvView(tv store.TV) tvView {
 		v.Playback = &p
 	}
 	v.Notice = srv.tvs.notices[tv.ID]
+	if tv.Power {
+		v.DatacastOpen = srv.tvs.datacast[tv.ID]
+		if k, ok := srv.tvs.keys[tv.ID]; ok {
+			v.DatacastKey = &k
+		}
+	}
 	srv.tvs.mu.Unlock()
 	if sha, ok := srv.tvs.agentSHA(tv.ID); ok {
 		v.Agent = &tvAgentView{Outdated: !srv.agents.current(sha)}
@@ -561,8 +648,7 @@ func (srv *Server) reportTV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "再生の状態が正しくありません")
 		return
 	}
-	srv.tvs.setPlayback(tv.ID, p)
-	if p.Status == tvError && tv.Power && p.ChannelID == tv.ChannelID {
+	if srv.tvs.setPlayback(tv.ID, p) && tv.Power && p.ChannelID == tv.ChannelID {
 		srv.background.Add(1)
 		go func() {
 			defer srv.background.Done()
@@ -632,6 +718,9 @@ type tvControl struct {
 	Muted     *bool  `json:"muted"`
 	Captions  *bool  `json:"captions"`
 	Comments  *bool  `json:"comments"`
+	// Datacast はデータ放送を出すか。DatacastKey はデータ放送のキーを押す
+	Datacast    *bool `json:"datacast"`
+	DatacastKey *int  `json:"datacastKey"`
 }
 
 func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
@@ -652,6 +741,10 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.ChannelID != nil && *c.ChannelID <= 0 {
 		writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+		return
+	}
+	if c.DatacastKey != nil && (*c.DatacastKey < minDatacastKey || *c.DatacastKey > maxDatacastKey) {
+		writeError(w, http.StatusBadRequest, "データ放送のキーが正しくありません")
 		return
 	}
 	user := userFrom(r.Context())
@@ -680,7 +773,7 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	if c.Power != nil {
 		power = *c.Power
 	}
-	if c.ChannelID != nil && !power {
+	if (c.ChannelID != nil || c.DatacastKey != nil || (c.Datacast != nil && *c.Datacast)) && !power {
 		writeError(w, http.StatusConflict, "TV がオフです。先に TV をつけてください")
 		return
 	}
@@ -703,6 +796,15 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		srv.tvs.setNotice(tv.ID, "")
+	}
+	// データ放送はオフにしたら閉じる（次につけたときは出さずに始める）
+	if !power {
+		srv.tvs.setDatacast(tv.ID, false)
+	} else if c.Datacast != nil {
+		srv.tvs.setDatacast(tv.ID, *c.Datacast)
+	}
+	if c.DatacastKey != nil {
+		srv.tvs.pressKey(tv.ID, *c.DatacastKey)
 	}
 	srv.tvs.changed()
 	latest, _ := srv.store.TV(tv.ID)

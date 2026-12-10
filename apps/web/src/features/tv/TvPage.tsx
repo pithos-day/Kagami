@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
   fetchTvSelf,
@@ -7,13 +7,18 @@ import {
   reportTvPlayback,
   startTvPairing,
   type Tv,
+  type TvDatacast,
+  type TvKey,
   type TvPairing,
+  type TvPlayback,
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
-import { retryDelay } from '../../lib/tvRemote.ts';
+import { nextDatacastKey, retryDelay, tvDatacastReport } from '../../lib/tvRemote.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
+import { type DatacastStatus, datacastDisabledReason } from '../datacast/availability.ts';
+import type { Remote } from '../datacast/DataBroadcast.tsx';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { LiveComments } from '../jikkyo/LiveComments.tsx';
 import type { JikkyoComment } from '../jikkyo/socket.ts';
@@ -22,6 +27,13 @@ import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
+import { signalLevel } from '../player/SignalBars.tsx';
+import type { Signal } from '../player/session.ts';
+
+// web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
+const DataBroadcast = lazy(() =>
+  import('../datacast/DataBroadcast.tsx').then((m) => ({ default: m.DataBroadcast })),
+);
 
 /** 登録の状態を聞き直す間隔 */
 const PAIRING_POLL_MS = 2000;
@@ -216,9 +228,18 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
     setFailures(0);
     setError(undefined);
   }
+  // server に知らせた再生の状態。受信状況とデータ放送の状態も一緒に送り直す（リモコンに出す）
+  const reported = useRef<TvPlayback>(undefined);
+  const report = (next: TvPlayback) => {
+    reported.current = next;
+    void reportTvPlayback(next);
+  };
+  const update = (patch: Partial<TvPlayback>) => {
+    if (reported.current?.channelId === channelId) report({ ...reported.current, ...patch });
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）も知らせる
   useEffect(() => {
-    void reportTvPlayback({ status: 'starting', channelId });
+    report({ status: 'starting', channelId });
   }, [channelId, attempt]);
   useEffect(() => {
     if (error === undefined) return;
@@ -252,19 +273,34 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
           quality={quality}
           captions={tv.settings.captions ?? false}
           muted={tv.settings.muted ?? false}
+          onSignal={(signal) => {
+            // アンテナの本数か色が変わったときだけ知らせる（リモコンにはそれしか出さない）
+            if (!sameLevel(reported.current?.signal, signal)) update({ signal });
+          }}
           onError={(e) => {
             setError(e.message);
             setFailures((f) => f + 1);
-            void reportTvPlayback({ status: 'error', error: e.message, channelId });
+            update({ status: 'error', error: e.message });
           }}
-          renderControls={(media) => (
+          renderControls={(media, _start, datacastUrl) => (
             <TvMedia
               media={media}
               volume={tv.settings.volume}
               comments={feed?.comments}
+              datacast={
+                <TvDatacastLayer
+                  url={datacastUrl}
+                  programId={program?.id}
+                  open={tv.datacastOpen ?? false}
+                  pressed={tv.datacastKey}
+                  video={media.video}
+                  sound={media.sound ?? media.video}
+                  onReport={(datacast) => update({ datacast })}
+                />
+              }
               onPlaying={() => {
                 setFailures(0);
-                void reportTvPlayback({ status: 'playing', channelId });
+                update({ status: 'playing', error: undefined });
               }}
               history={
                 program && {
@@ -306,12 +342,14 @@ const TvMedia = ({
   media,
   volume,
   comments,
+  datacast,
   onPlaying,
   history,
 }: {
   media: Media;
   volume: number;
   comments: JikkyoComment[] | undefined;
+  datacast: React.ReactNode;
   onPlaying: () => void;
   history: Parameters<typeof useWatchHistory>[1];
 }) => {
@@ -349,6 +387,7 @@ const TvMedia = ({
 
   return (
     <>
+      {datacast}
       {comments && <LiveComments media={media} comments={comments} />}
       {autoplayBlocked && (
         <button
@@ -363,6 +402,80 @@ const TvMedia = ({
         </button>
       )}
     </>
+  );
+};
+
+const sameLevel = (a: Signal | undefined, b: Signal) => {
+  if (!a) return false;
+  const x = signalLevel(a);
+  const y = signalLevel(b);
+  return x.bars === y.bars && x.tone === y.tone;
+};
+
+const IDLE: DatacastStatus = { kind: 'idle' };
+
+/**
+ * データ放送。スマホのリモコンで出し入れし（open）、押したキー（pressed）を文書に渡す。
+ * 出せるか、文書がどのキーを使うかを server に知らせ、リモコンで押せるボタンを決める。
+ * 受信の状態はセッションと番組ごと（useDataBroadcast と同じ）
+ */
+const TvDatacastLayer = ({
+  url,
+  programId,
+  open,
+  pressed,
+  video,
+  sound,
+  onReport,
+}: {
+  url: string | undefined;
+  programId: number | undefined;
+  open: boolean;
+  pressed: TvKey | undefined;
+  video: HTMLVideoElement;
+  sound: HTMLMediaElement;
+  onReport: (datacast: TvDatacast) => void;
+}) => {
+  const [status, setStatus] = useState<{ key: string; value: DatacastStatus }>();
+  const [remote, setRemote] = useState<Remote>();
+  const key = `${url}|${programId}`;
+  const current = url !== undefined && status?.key === key ? status.value : IDLE;
+  const disabledReason = datacastDisabledReason(url, current);
+  const active = open && disabledReason === undefined && url !== undefined;
+  const activeRemote = active ? remote : undefined;
+
+  const report = tvDatacastReport(disabledReason, activeRemote);
+  const reportKey = JSON.stringify(report);
+  const onReportRef = useRef(onReport);
+  onReportRef.current = onReport;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 中身（reportKey）が変わったときだけ知らせる
+  useEffect(() => {
+    onReportRef.current(report);
+  }, [reportKey]);
+
+  // 開いたときにあったキーは押さず、そのあとに押されたキーだけを押す
+  const seen = useRef(pressed?.seq ?? 0);
+  const remoteRef = useRef(activeRemote);
+  remoteRef.current = activeRemote;
+  useEffect(() => {
+    const code = nextDatacastKey(seen.current, pressed);
+    if (pressed) seen.current = Math.max(seen.current, pressed.seq);
+    if (code !== undefined) remoteRef.current?.press(code);
+  }, [pressed]);
+
+  return (
+    active && (
+      <Suspense fallback={null}>
+        <DataBroadcast
+          key={url}
+          url={url}
+          video={video}
+          sound={sound}
+          onStatus={(value) => setStatus({ key, value })}
+          onRemote={setRemote}
+        />
+      </Suspense>
+    )
   );
 };
 

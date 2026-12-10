@@ -16,12 +16,32 @@ export type TvSettings = {
   comments?: boolean;
 };
 
+/** チューナーの受信状況（直近 10 秒。プレイヤーの Signal と同じ形） */
+export type TvSignal = { packets: number; errors: number; idleSeconds: number };
+
+/** 視聴用ページのデータ放送の状態。リモコンのデータ放送のボタンを押せるかを決める */
+export type TvDatacast = {
+  /** データ放送を出せない理由（データ放送のない番組など） */
+  disabledReason?: string;
+  /** 出しているか */
+  open?: boolean;
+  loaded?: boolean;
+  visible?: boolean;
+  /** 文書が使うキーのグループ */
+  usedKeys?: string[];
+};
+
 /** 視聴用ページが報告した再生の状態 */
 export type TvPlayback = {
   status: 'starting' | 'playing' | 'error';
   error?: string;
   channelId: number;
+  signal?: TvSignal;
+  datacast?: TvDatacast;
 };
+
+/** リモコンで押したデータ放送のキー。seq は押すたびに増える */
+export type TvKey = { seq: number; key: number };
 
 export type Tv = {
   id: string;
@@ -34,6 +54,10 @@ export type Tv = {
   operator?: Person;
   settings: TvSettings;
   playback?: TvPlayback;
+  /** リモコンでデータ放送を出すようにしたか */
+  datacastOpen?: boolean;
+  /** リモコンで最後に押したデータ放送のキー */
+  datacastKey?: TvKey;
   /** TV につないだ端末のエージェント（kagami-tv）。つながっていなければない */
   agent?: { outdated?: boolean };
   /** TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど） */
@@ -48,6 +72,10 @@ export type TvControl = Partial<{
   muted: boolean;
   captions: boolean;
   comments: boolean;
+  /** データ放送を出すか */
+  datacast: boolean;
+  /** データ放送のキーを押す（RemoteKey） */
+  datacastKey: number;
 }>;
 
 const tvsKey = ['tvs'] as const;

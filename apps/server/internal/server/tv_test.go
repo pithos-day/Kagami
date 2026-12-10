@@ -292,6 +292,10 @@ func TestTVFallbackToRecording(t *testing.T) {
 	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"bad","channelId":5}`); code != 400 {
 		t.Fatalf("知らない状態は断る: %d", code)
 	}
+	// 視聴用ページは開き直すたびに starting を報告する
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"starting","channelId":5}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
 	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"error","error":"受信が止まりました","channelId":5}`); code != 204 {
 		t.Fatalf("報告: %d", code)
 	}
@@ -443,4 +447,67 @@ func (e *tvEnv) tvToken() string {
 	}
 	e.t.Fatal("TV の Cookie がない")
 	return ""
+}
+
+// 受信状況とデータ放送の状態は視聴用ページが報告し、データ放送の操作はスマホから視聴用ページへ渡す
+func TestTVDatacast(t *testing.T) {
+	e := newTVEnv(t)
+	e.connect()
+	if code, _ := e.control(e.member, `{"datacast":true}`); code != 409 {
+		t.Fatalf("オフのときはデータ放送を出せない: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	report := `{"status":"playing","channelId":5,"signal":{"packets":1000,"errors":2,"idleSeconds":0},` +
+		`"datacast":{"open":true,"loaded":true,"visible":true,"usedKeys":["basic","data-button"]}}`
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", report); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	v := e.view()
+	if p := v.Playback; p == nil || p.Signal == nil || p.Signal.Errors != 2 || p.Datacast == nil ||
+		!p.Datacast.Visible || len(p.Datacast.UsedKeys) != 2 {
+		t.Fatalf("報告した受信状況とデータ放送の状態をスマホに出す: %+v", v.Playback)
+	}
+	for _, bad := range []string{
+		`{"status":"playing","channelId":5,"signal":{"packets":-1,"errors":0,"idleSeconds":0}}`,
+		`{"status":"playing","channelId":5,"datacast":{"usedKeys":["1","2","3","4","5","6","7","8","9"]}}`,
+	} {
+		if code, _ := e.do(e.tv, "POST", "/api/tv/report", bad); code != 400 {
+			t.Fatalf("正しくない報告は断る: %d %s", code, bad)
+		}
+	}
+
+	for _, bad := range []string{`{"datacastKey":0}`, `{"datacastKey":25}`} {
+		if code, _ := e.control(e.member, bad); code != 400 {
+			t.Fatalf("知らないキーは断る: %d %s", code, bad)
+		}
+	}
+	if code, _ := e.control(e.member, `{"datacast":true}`); code != 200 {
+		t.Fatalf("データ放送を出す: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"datacastKey":21}`); code != 200 {
+		t.Fatalf("青を押す: %d", code)
+	}
+	v = e.view()
+	first := v.DatacastKey
+	if !v.DatacastOpen || first == nil || first.Key != 21 {
+		t.Fatalf("押したキーを視聴用ページに渡す: %+v", v)
+	}
+	if code, _ := e.control(e.member, `{"datacastKey":21}`); code != 200 {
+		t.Fatalf("もう一度押す: %d", code)
+	}
+	if v := e.view(); v.DatacastKey == nil || v.DatacastKey.Seq <= first.Seq {
+		t.Fatalf("同じキーでも押すたびに番号を増やす: %+v", v.DatacastKey)
+	}
+	// オフにしたら閉じる
+	if code, _ := e.control(e.member, `{"power":false}`); code != 200 {
+		t.Fatalf("消す: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	if v := e.view(); v.DatacastOpen {
+		t.Fatalf("オフにしたらデータ放送を閉じる: %+v", v)
+	}
 }

@@ -1,8 +1,8 @@
 import { cn } from 'cn';
 import { Captions, MessageSquareText, Power, Volume2, VolumeX } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { useChannels } from '../../api/epgstation/queries.ts';
+import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
   type Tv,
   type TvControl,
@@ -21,9 +21,16 @@ import {
   channelControl,
   powerUnavailableReason,
   remoteUnavailableReason,
+  tvRemoteState,
 } from '../../lib/tvRemote.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { OnAirList } from '../channels/OnAirList.tsx';
+import { DataRemote } from '../datacast/DataRemote.tsx';
+import { CommentList } from '../jikkyo/CommentList.tsx';
+import { useJikkyo } from '../jikkyo/useJikkyo.ts';
+import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
+import type { PlaybackHandle } from '../player/playbackHandle.tsx';
+import { SignalBars } from '../player/SignalBars.tsx';
 
 /**
  * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
@@ -103,6 +110,12 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
           <h2 className="truncate text-lg font-bold">{tv.name}</h2>
           <p className="text-sm text-muted-foreground">{status}</p>
         </div>
+        {/* TV で受信しているチャンネルの受信状況（プレイヤーと同じアンテナ） */}
+        {tv.power && tv.playback && (
+          <div className="shrink-0">
+            <SignalBars signal={tv.playback.signal} />
+          </div>
+        )}
         <Button
           size="lg"
           variant={tv.power ? 'outline' : 'default'}
@@ -184,6 +197,10 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
         />
       </div>
 
+      {tv.power && tv.channelId !== undefined && (
+        <TvLivePanels tv={tv} channelId={tv.channelId} disabled={disabled} send={send} />
+      )}
+
       <div>
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-base font-bold">{t('tv.remote.channels')}</h3>
@@ -197,6 +214,63 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
           onSelect={(channelId) => send(channelControl(tv, channelId))}
         />
       </div>
+    </div>
+  );
+};
+
+/**
+ * TV で見ている番組のデータ放送のリモコンと実況コメントのリスト（どちらもたためる）。
+ * データ放送は TV に出し、押したキーを server から TV に渡す。押せるボタンは TV が知らせた文書の状態で決める
+ */
+const TvLivePanels = ({
+  tv,
+  channelId,
+  disabled,
+  send,
+}: {
+  tv: Tv;
+  channelId: number;
+  disabled: boolean;
+  send: (c: TvControl) => void;
+}) => {
+  const broadcasting = useBroadcasting();
+  const schedule = broadcasting.data?.find((s) => s.channel.id === channelId);
+  const program = schedule?.programs[0];
+  const jikkyo = useJikkyo(
+    program && schedule
+      ? {
+          name: program.name,
+          startAt: program.startAt,
+          endAt: program.endAt,
+          channelType: schedule.channel.channelType,
+        }
+      : undefined,
+  );
+  const feed = useLiveCommentFeed(jikkyo.available ? jikkyo.channel.id : undefined);
+  // TV はライブだけを流すので、いままでのコメントを出す。時間を押しても TV の再生位置は動かさない
+  const handle = useRef<PlaybackHandle>({
+    wallTime: () => Date.now(),
+    seek: () => {},
+    ranges: () => [{ from: 0, to: Date.now() }],
+  });
+
+  const datacast = tv.playback?.channelId === channelId ? tv.playback.datacast : undefined;
+  const state = tvRemoteState(datacast);
+  const remote = state && {
+    ...state,
+    press: (key: number) => send({ datacastKey: key }),
+  };
+  const disabledReason = remoteUnavailableReason(tv) ?? datacast?.disabledReason;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <DataRemote
+        remote={disabled ? undefined : remote}
+        disabledReason={disabledReason}
+        onOpenChange={(open) => send({ datacast: open })}
+        keyboard={false}
+      />
+      {feed && <CommentList feed={feed} programStart={program?.startAt} handle={handle} live />}
     </div>
   );
 };

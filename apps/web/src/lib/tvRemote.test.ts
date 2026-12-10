@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   channelControl,
+  nextDatacastKey,
   powerUnavailableReason,
   remoteUnavailableReason,
   retryDelay,
+  tvDatacastReport,
+  tvRemoteState,
 } from './tvRemote.ts';
 
 describe('remoteUnavailableReason', () => {
@@ -46,5 +49,41 @@ describe('retryDelay', () => {
     expect(retryDelay(2)).toBe(10000);
     expect(retryDelay(3)).toBe(20000);
     expect(retryDelay(10)).toBe(60000);
+  });
+});
+
+describe('tvDatacastReport / tvRemoteState', () => {
+  it('出しているデータ放送の状態を、リモコンで同じ形に戻せる', () => {
+    const report = tvDatacastReport(undefined, {
+      loaded: true,
+      visible: false,
+      usedKeys: new Set(['basic', 'data-button']),
+    });
+    expect(JSON.parse(JSON.stringify(report))).toEqual({
+      open: true,
+      loaded: true,
+      visible: false,
+      usedKeys: ['basic', 'data-button'],
+    });
+    expect(tvRemoteState(report)).toEqual({
+      loaded: true,
+      visible: false,
+      usedKeys: new Set(['basic', 'data-button']),
+    });
+  });
+
+  it('出していなければ、出せない理由だけを知らせ、リモコンでは閉じている', () => {
+    const report = tvDatacastReport('データ放送のない番組です', undefined);
+    expect(report).toEqual({ disabledReason: 'データ放送のない番組です' });
+    expect(tvRemoteState(report)).toBeUndefined();
+    expect(tvRemoteState(undefined)).toBeUndefined();
+  });
+});
+
+describe('nextDatacastKey', () => {
+  it('開いたあとに押されたキーだけを押す', () => {
+    expect(nextDatacastKey(3, { seq: 3, key: 21 })).toBeUndefined();
+    expect(nextDatacastKey(3, { seq: 4, key: 21 })).toBe(21);
+    expect(nextDatacastKey(0, undefined)).toBeUndefined();
   });
 });

@@ -33,15 +33,18 @@ const DIGITS = Array.from({ length: 12 }, (_, i) => i + 1);
  * 押せないボタン（データ放送のない番組の d、今の文書が使わないキーなど）は薄くし、押したら理由を出す
  * - remote: データ放送を出しているあいだの文書の状態と、キーを押す関数。出していなければ undefined
  * - disabledReason: データ放送を出せない理由
+ * - keyboard: キーボードでも操作できることを出すか（TV のリモコンでは、キーボードの操作はないので出さない）
  */
 export const DataRemote = ({
   remote,
   disabledReason,
   onOpenChange,
+  keyboard = true,
 }: {
   remote: Remote | undefined;
   disabledReason: string | undefined;
   onOpenChange: (open: boolean) => void;
+  keyboard?: boolean;
 }) => {
   const expanded = expandedSetting.use();
   const [notice, setNotice] = useState<string>();
@@ -181,9 +184,11 @@ export const DataRemote = ({
             </div>
           </div>
           {/* タッチの端末では出さない */}
-          <p className="m-0 text-xs text-muted-foreground [@media(pointer:coarse)]:hidden">
-            {t('datacast.remote.keyboard')}
-          </p>
+          {keyboard && (
+            <p className="m-0 text-xs text-muted-foreground [@media(pointer:coarse)]:hidden">
+              {t('datacast.remote.keyboard')}
+            </p>
+          )}
         </div>
       )}
     </section>
