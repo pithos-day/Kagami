@@ -27,6 +27,9 @@ type config struct {
 	BrowserArgs []string `json:"browserArgs,omitempty"`
 	// DebugPort は Chromium の DevTools のポート（127.0.0.1 だけで開く）
 	DebugPort int `json:"debugPort,omitempty"`
+	// AudioDevice は音を出す ALSA のデバイス（hdmi:CARD=vc4hdmi1,DEV=0 など）。
+	// 空なら、つながっている HDMI の口を調べて決める（決められなければ Chromium に任せる）
+	AudioDevice string `json:"audioDevice,omitempty"`
 	// CEC を使うか（既定は使う。/dev/cec* と cec-ctl がなければ使わない）
 	CEC *bool `json:"cec,omitempty"`
 }

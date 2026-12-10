@@ -155,3 +155,29 @@ func TestDisableTranslate(t *testing.T) {
 		t.Fatalf("ほかの設定を残す: %s", b)
 	}
 }
+
+func TestHDMIAudioDevice(t *testing.T) {
+	root := t.TempDir()
+	put := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := hdmiAudioDevice(root); got != "" {
+		t.Fatalf("HDMI がなければ空: %q", got)
+	}
+	put("sys/class/drm/card1-HDMI-A-1/status", "disconnected\n")
+	put("sys/class/drm/card1-HDMI-A-2/status", "connected\n")
+	if got := hdmiAudioDevice(root); got != "" {
+		t.Fatalf("ALSA のカードがなければ空: %q", got)
+	}
+	put("proc/asound/vc4hdmi0/id", "vc4hdmi0\n")
+	put("proc/asound/vc4hdmi1/id", "vc4hdmi1\n")
+	if got := hdmiAudioDevice(root); got != "hdmi:CARD=vc4hdmi1,DEV=0" {
+		t.Fatalf("つながっている 2 番の口: %q", got)
+	}
+}

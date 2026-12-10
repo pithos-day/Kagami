@@ -163,6 +163,14 @@ func (a *agent) startBrowser() (*exec.Cmd, error) {
 		// 音ありで自動再生する（TV の前で再生のボタンを押す人はいない）
 		"--autoplay-policy=no-user-gesture-required",
 	)
+	audio := a.cfg.AudioDevice
+	if audio == "" {
+		audio = hdmiAudioDevice("/")
+	}
+	if audio != "" {
+		argv = append(argv, "--alsa-output-device="+audio)
+		a.log.Info("音を出す先", "device", audio)
+	}
 	argv = append(argv, a.cfg.BrowserArgs...)
 	argv = append(argv, "about:blank")
 	cmd := exec.Command(argv[0], argv[1:]...)
