@@ -394,9 +394,8 @@ const PendingArchiveRow = ({
       ? t('recorded.archive.encoding')
       : pending.state === 'waiting'
         ? t('recorded.archive.waiting')
-        : pending.error
-          ? t('recorded.archive.failed', { error: pending.error })
-          : t('recorded.archive.failedNoReason');
+        : t('recorded.archive.failed');
+  const error = pending.state === 'failed' ? pending.error : undefined;
   const blocked = pending.state === 'failed' ? pending.blocked : undefined;
   const label =
     pending.state === 'encoding'
@@ -406,9 +405,15 @@ const PendingArchiveRow = ({
         : t('recorded.archive.retry');
   return (
     <li className="list-row">
-      <div>
+      <div className="min-w-0">
         <p className="list-title">{fileLabel(archiveViewName)}</p>
         <p className={cn('list-meta', pending.state === 'failed' && 'error')}>{status}</p>
+        {/* エラーは長く、ログのまま読めるほうが分かりやすいので、折り返したコードブロックで出す */}
+        {error && (
+          <pre className="mt-1 rounded bg-muted px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap">
+            <code>{error}</code>
+          </pre>
+        )}
         {isAdmin && blocked && (
           <p className="list-meta">{t(`recorded.archive.blocked.${blocked}`)}</p>
         )}
