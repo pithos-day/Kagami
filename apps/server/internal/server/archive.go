@@ -111,7 +111,10 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 		return err
 	}
 	running := map[int64]archiveJob{}
+	// transcoder にあるジョブ。終わっていても、EPGStation が答えず結果を受け取れていないものは残っている
+	listed := map[int64]bool{}
 	for _, job := range jobs {
+		listed[job.RecordedID] = true
 		if job.State == "running" {
 			running[job.RecordedID] = job
 			if err := srv.keepTSStart(job); err != nil {
@@ -125,7 +128,7 @@ func (srv *Server) stepArchive(ctx context.Context) error {
 	}
 	// transcoder にジョブがないのにエンコード中の記録があれば、transcoder が途中で止まった（再起動など）
 	for id, a := range srv.store.Archives() {
-		if _, ok := running[id]; ok || a.State != store.ArchiveEncoding || a.StartedAt > listedAt {
+		if listed[id] || a.State != store.ArchiveEncoding || a.StartedAt > listedAt {
 			continue
 		}
 		a.State, a.Error = store.ArchiveFailed, "エンコードが途中で止まりました"
@@ -232,6 +235,11 @@ func (srv *Server) finishArchive(ctx context.Context, job archiveJob) error {
 	if ok && a.State == store.ArchiveEncoding {
 		if job.State == "done" {
 			err := srv.collectArchive(ctx, job, &a)
+			if errors.Is(err, errEPGStationUnavailable) {
+				// mp4 は登録できているかもしれないので、失敗にせずジョブを残し、次の回で受け取り直す
+				srv.cfg.Logger.Warn("エンコードした録画の結果を受け取れないので、あとでリトライします", "recordedId", job.RecordedID, "err", err)
+				return nil
+			}
 			if err != nil {
 				a.State, a.Error = store.ArchiveFailed, err.Error()
 			}
@@ -256,8 +264,11 @@ func (srv *Server) finishArchive(ctx context.Context, job archiveJob) error {
 
 func (srv *Server) collectArchive(ctx context.Context, job archiveJob, a *store.Archive) error {
 	rec, err := srv.archiveRecordedByID(ctx, job.RecordedID)
-	if err != nil {
+	if errors.Is(err, errRecordedNotFound) {
 		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errEPGStationUnavailable, err)
 	}
 	encoded, ok := latestArchiveFile(rec)
 	if !ok {
@@ -415,6 +426,9 @@ func (srv *Server) deleteArchivedTS(ctx context.Context) error {
 }
 
 var errRecordedNotFound = errors.New("録画がありません")
+
+// errEPGStationUnavailable は EPGStation が答えない・エラーを返す（止まっている、DB がロックされているなど）。あとでリトライすればよい
+var errEPGStationUnavailable = errors.New("EPGStation から録画を読めません")
 
 func (srv *Server) archiveRecordedByID(ctx context.Context, id int64) (archiveRecorded, error) {
 	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))

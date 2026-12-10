@@ -195,7 +195,7 @@ func (m *Manager) encodeWith(ctx context.Context, req Request, dir, videoURL str
 
 	if !req.DryRun {
 		progress(0.995)
-		if err := m.upload(ctx, req, filepath.Join(dir, videoFile)); err != nil {
+		if err := m.uploadWithRetry(ctx, req, filepath.Join(dir, videoFile)); err != nil {
 			return result{}, uploadError{err}
 		}
 	}

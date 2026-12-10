@@ -26,6 +26,8 @@ type fakeArchiveBackends struct {
 	follow  map[int64]*archiveJob
 	started []map[string]any
 	deleted []string
+	// unavailable なら EPGStation の録画の API が 500 を返す（DB がロックされたときの代わり）
+	unavailable bool
 }
 
 func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
@@ -54,6 +56,10 @@ func newFakeArchiveBackends(t *testing.T) (*fakeArchiveBackends, Config) {
 	epg.HandleFunc("GET /api/recorded/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.unavailable {
+			writeError(w, 500, "SQLITE_BUSY: database is locked")
+			return
+		}
 		for id, rec := range f.recorded {
 			if r.PathValue("id") == strconv.FormatInt(id, 10) {
 				writeJSON(w, 200, rec)
@@ -427,5 +433,39 @@ func TestArchiveEncodedStartFallsBackToTS(t *testing.T) {
 	}
 	if a, _ := s.Archive(1); a.State != store.ArchiveDone || a.EncodedStartAt != 70_000 {
 		t.Fatalf("mp4 の先頭は TS の先頭と同じ: %+v", a)
+	}
+}
+
+func TestArchiveWaitsForEPGStationToCollect(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s := newTestStore(t)
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{{ID: 11, Type: "ts"}}}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// エンコードは終わったが、EPGStation が答えないうちは失敗にせず、ジョブも消さない
+	f.recorded[1].VideoFiles = append(f.recorded[1].VideoFiles, archiveVideoFile{ID: 12, Type: "encoded", Name: archiveViewName})
+	f.job = &archiveJob{RecordedID: 1, State: "done"}
+	f.unavailable = true
+	for range 2 {
+		_ = srv.stepArchive(ctx)
+		if a, _ := s.Archive(1); a.State != store.ArchiveEncoding || a.Attempts != 1 {
+			t.Fatalf("EPGStation が答えない間の記録: %+v", a)
+		}
+		if f.job == nil {
+			t.Fatal("結果を受け取る前にジョブを消した")
+		}
+	}
+
+	// 答えるようになったら受け取る
+	f.unavailable = false
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.Archive(1); a.State != store.ArchiveDone || a.EncodedVideoFileID != 12 {
+		t.Fatalf("受け取ったあとの記録: %+v", a)
 	}
 }

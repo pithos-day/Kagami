@@ -119,6 +119,8 @@ type Manager struct {
 	// GPU で変換するときのデバイス
 	vaapiDevice string
 	now         func() time.Time
+	// EPGStation への登録をリトライするまでの時間。0 なら uploadRetryFirst と uploadRetryMax（テストで縮める）
+	uploadRetryFirst, uploadRetryMax time.Duration
 
 	mu   sync.Mutex
 	jobs map[int64]*job
