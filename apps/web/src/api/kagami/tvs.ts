@@ -50,37 +50,67 @@ export type TvControl = Partial<{
 
 const tvsKey = ['tvs'] as const;
 
-/** server からの SSE を受ける（同じ URL は 1 本だけつなぎ、使う画面が全部閉じたら切る） */
-const streams = new Map<string, { source: EventSource; users: number }>();
+/** SSE が切れてブラウザがつなぎ直すのをやめたとき（server の再起動中に 502 が返ったなど）に、つなぎ直すまでの時間 */
+const REOPEN_MS = 5000;
 
-export const subscribeEvents = <T>(url: string, onData: (data: T) => void) => {
-  let entry = streams.get(url);
-  if (!entry) {
-    entry = { source: new EventSource(url), users: 0 };
-    streams.set(url, entry);
-  }
-  entry.users++;
-  const { source } = entry;
-  const listener = (event: MessageEvent<string>) => onData(JSON.parse(event.data) as T);
-  source.addEventListener('message', listener);
-  return () => {
-    source.removeEventListener('message', listener);
-    const current = streams.get(url);
-    if (current && --current.users <= 0) {
-      current.source.close();
-      streams.delete(url);
-    }
+type Stream = {
+  source?: EventSource;
+  timer?: ReturnType<typeof setTimeout>;
+  listeners: Set<(data: string) => void>;
+};
+
+/**
+ * server からの SSE を受ける。同じ URL は 1 本だけつなぎ、使う画面が全部閉じたら切る。
+ * server はつながるたびに最初に全体を送るので、つなぎ直したら最新の状態に戻る
+ */
+const streams = new Map<string, Stream>();
+
+const open = (url: string, stream: Stream) => {
+  const source = new EventSource(url);
+  stream.source = source;
+  source.onmessage = (event: MessageEvent<string>) => {
+    for (const listener of stream.listeners) listener(event.data);
+  };
+  source.onerror = () => {
+    if (source.readyState !== EventSource.CLOSED) return;
+    source.close();
+    stream.timer = setTimeout(() => {
+      if (streams.get(url) === stream) open(url, stream);
+    }, REOPEN_MS);
   };
 };
 
-/** 登録した TV と状態。開いているあいだは変わるたびに更新する */
-export const useTvs = () => {
+const subscribeEvents = <T>(url: string, onData: (data: T) => void) => {
+  let stream = streams.get(url);
+  if (!stream) {
+    stream = { listeners: new Set() };
+    streams.set(url, stream);
+    open(url, stream);
+  }
+  const listener = (data: string) => onData(JSON.parse(data) as T);
+  stream.listeners.add(listener);
+  const current = stream;
+  return () => {
+    current.listeners.delete(listener);
+    if (current.listeners.size > 0) return;
+    clearTimeout(current.timer);
+    current.source?.close();
+    streams.delete(url);
+  };
+};
+
+/**
+ * 登録した TV と状態。live のあいだは server から受け取り続け、変わるたびに更新する
+ * （トップページは見えているときだけつなぐ）
+ */
+export const useTvs = (live = true) => {
   const client = useQueryClient();
-  useEffect(
-    () =>
-      subscribeEvents<Tv[]>('/api/kagami/tvs/events', (tvs) => client.setQueryData(tvsKey, tvs)),
-    [client],
-  );
+  useEffect(() => {
+    if (!live) return;
+    return subscribeEvents<Tv[]>('/api/kagami/tvs/events', (tvs) =>
+      client.setQueryData(tvsKey, tvs),
+    );
+  }, [client, live]);
   return useQuery({
     queryKey: tvsKey,
     queryFn: () => request<Tv[]>('/api/kagami/tvs'),

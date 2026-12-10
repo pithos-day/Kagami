@@ -20,7 +20,12 @@ type tvEnv struct {
 
 func newTVEnv(t *testing.T) *tvEnv {
 	t.Helper()
-	e := newEnv(t)
+	return newTVEnvWith(t, nil)
+}
+
+func newTVEnvWith(t *testing.T, configure func(*Config)) *tvEnv {
+	t.Helper()
+	e := newEnvWith(t, configure)
 	admin := e.client()
 	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
 		t.Fatalf("初期設定: %d %s", code, body)
@@ -74,8 +79,8 @@ func newTVEnv(t *testing.T) *tvEnv {
 	return te
 }
 
-// connect は TV の SSE につなぎ、つながったと数えられるまで待つ。テストの終わりに切る
-func (e *tvEnv) connect() {
+// connect は TV の SSE につなぎ、つながったと数えられるまで待つ。返した関数かテストの終わりで切る
+func (e *tvEnv) connect() func() {
 	e.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	e.t.Cleanup(cancel)
@@ -94,6 +99,26 @@ func (e *tvEnv) connect() {
 	}
 	if v := e.view(); !v.Connected {
 		e.t.Fatalf("つないだら connected: %+v", v)
+	}
+	return func() {
+		cancel()
+		res.Body.Close()
+	}
+}
+
+// waitView は TV の状態が ok を満たすまで待つ
+func (e *tvEnv) waitView(what string, ok func(tvView) bool) tvView {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v := e.view()
+		if ok(v) {
+			return v
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("%s: %+v", what, v)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -212,6 +237,21 @@ func TestTVAccess(t *testing.T) {
 	if code, _ := e.do(e.tv, "GET", "/api/tv/self", ""); code != 200 {
 		t.Fatalf("自分の状態は読める: %d", code)
 	}
+	// 消したあとも、再生を止めること（セッションの終了）だけはできる
+	if code, _ := e.control(e.member, `{"power":false}`); code != 200 {
+		t.Fatalf("消す: %d", code)
+	}
+	if code, _ := e.do(e.tv, "DELETE", "/api/play/sessions/abc", ""); code != 201 {
+		t.Fatalf("消したあとのセッションの終了は transcoder に届く: %d", code)
+	}
+	for _, p := range []string{"/api/play/sessions/abc/heartbeat", "/api/play/sessions/abc/hls/index.m3u8"} {
+		if code, _ := e.do(e.tv, "GET", p, ""); code != 401 {
+			t.Fatalf("消したあとの %s は通さない: %d", p, code)
+		}
+	}
+	if code, _ := e.do(e.client(), "DELETE", "/api/play/sessions/abc", ""); code != 401 {
+		t.Fatalf("登録していない端末はセッションを止められない: %d", code)
+	}
 	// 登録を消したら、TV は何もできなくなる
 	if code, _ := e.do(e.admin, "DELETE", "/api/kagami/tvs/"+e.tvID, ""); code != 204 {
 		t.Fatalf("登録を消す: %d", code)
@@ -226,7 +266,20 @@ func TestTVAccess(t *testing.T) {
 // チューナーに空きがなくて止まったら、録画中のチャンネル（テストでは 7）へ移す
 func TestTVFallbackToRecording(t *testing.T) {
 	e := newTVEnv(t)
+	// チャンネル 5 を受信しているあいだは、一時的な失敗として移らない
+	e.tunerChannels = `[5]`
 	e.connect()
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"error","error":"x","channelId":5}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if v := e.view(); v.ChannelID != 5 {
+		t.Fatalf("受信しているチャンネルからは移らない: %+v", v)
+	}
+	e.tunerChannels = `[7]`
 	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
 		t.Fatalf("つける: %d", code)
 	}
@@ -269,5 +322,31 @@ func TestFallbackChannel(t *testing.T) {
 	}
 	if got := fallbackChannel(nil, 5); got != 0 {
 		t.Fatalf("録画がなければ移らない: %d", got)
+	}
+}
+
+// 接続が切れたまま猶予を過ぎたら、TV をオフにする（次に起動したときに勝手に再生しない）。猶予のうちにつなぎ直せば続ける
+func TestTVOffline(t *testing.T) {
+	e := newTVEnvWith(t, func(c *Config) { c.TVOfflineGrace = 300 * time.Millisecond })
+	disconnect := e.connect()
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	disconnect()
+	e.waitView("切れたら connected が false", func(v tvView) bool { return !v.Connected })
+	if code, _ := e.control(e.member, `{"channelId":9}`); code != 409 {
+		t.Fatalf("つながっていない TV のチャンネルは変えられない: %d", code)
+	}
+	// 猶予のうちにつなぎ直したら、オンのまま
+	disconnect = e.connect()
+	time.Sleep(500 * time.Millisecond)
+	if v := e.view(); !v.Power || v.ChannelID != 5 {
+		t.Fatalf("猶予のうちにつなぎ直したらオンのまま: %+v", v)
+	}
+	disconnect()
+	e.waitView("猶予を過ぎたらオフ", func(v tvView) bool { return !v.Power && !v.Connected })
+	// つながっていなくても消すことはできる
+	if code, _ := e.control(e.member, `{"power":false}`); code != 200 {
+		t.Fatalf("つながっていない TV も消せる: %d", code)
 	}
 }

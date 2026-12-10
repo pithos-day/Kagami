@@ -17,7 +17,11 @@ import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
-import { channelControl, remoteUnavailableReason } from '../../lib/tvRemote.ts';
+import {
+  channelControl,
+  powerUnavailableReason,
+  remoteUnavailableReason,
+} from '../../lib/tvRemote.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { OnAirList } from '../channels/OnAirList.tsx';
 
@@ -102,7 +106,7 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
         <Button
           size="lg"
           variant={tv.power ? 'outline' : 'default'}
-          disabled={disabled}
+          disabled={powerUnavailableReason(tv) !== undefined || control.isPending}
           onClick={() => send({ power: !tv.power })}
         >
           <Power aria-hidden />

@@ -67,6 +67,8 @@ type Config struct {
 	// Programs は終わった番組を残しておく（nil なら番組表に足さない）
 	Programs *ProgramArchive
 	Logger   *slog.Logger
+	// TVOfflineGrace は視聴用ページとの接続が切れてから TV をオフにするまでの時間（0 なら 90 秒）
+	TVOfflineGrace time.Duration
 }
 
 type Server struct {
@@ -109,7 +111,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 // newHandler は New と同じものと、その Server（テストで裏の処理を待つのに使う）
 func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
-	srv.tvs.init()
+	srv.startTVs()
 	srv.epg = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(cfg.EPGStationURL)

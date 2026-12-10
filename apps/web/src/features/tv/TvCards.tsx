@@ -3,11 +3,13 @@ import { ChevronRight, Tv as TvIcon } from 'lucide-react';
 import { Link } from 'react-router';
 import { type Tv, useTvs } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
+import { usePageVisible } from '../../lib/usePageVisible.ts';
 import { useTvStatusLabel } from './RemotePage.tsx';
 
 /** トップページに出す、登録した TV と状態。押すとリモコンのページへ移る。TV がなければ何も出さない */
 export const TvCards = () => {
-  const tvs = useTvs();
+  // タブが隠れているあいだは SSE を切る（同じサイトへの接続の数には上限がある）
+  const tvs = useTvs(usePageVisible());
   if (!tvs.data || tvs.data.length === 0) return null;
   return (
     <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">

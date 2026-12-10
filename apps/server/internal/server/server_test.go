@@ -53,6 +53,12 @@ func (b *lockedBuffer) String() string {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+// newEnvWith は設定を変えた newEnv
+func newEnvWith(t *testing.T, configure func(*Config)) *env {
+	t.Helper()
 	e := &env{t: t, tunerChannels: `[5]`}
 	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.epgPaths = append(e.epgPaths, r.Method+" "+r.URL.Path)
@@ -92,7 +98,11 @@ func newEnv(t *testing.T) *env {
 	e.store = s
 	epgURL, _ := url.Parse(epg.URL)
 	trURL, _ := url.Parse(transcoder.URL)
-	e.srv = serveTest(t, Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.NewTextHandler(&e.logs, nil))}, s)
+	cfg := Config{EPGStationURL: epgURL, TranscoderURL: trURL, AvatarDir: filepath.Join(t.TempDir(), "avatars"), Logger: slog.New(slog.NewTextHandler(&e.logs, nil))}
+	if configure != nil {
+		configure(&cfg)
+	}
+	e.srv = serveTest(t, cfg, s)
 	t.Cleanup(e.srv.Close)
 	return e
 }
@@ -104,6 +114,7 @@ func serveTest(t *testing.T, cfg Config, s *store.Store) *httptest.Server {
 	h, srv := newHandler(cfg, s)
 	ts := httptest.NewServer(h)
 	t.Cleanup(srv.background.Wait)
+	t.Cleanup(srv.tvs.stopTimers)
 	t.Cleanup(ts.Close)
 	return ts
 }

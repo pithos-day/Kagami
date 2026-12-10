@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { channelControl, remoteUnavailableReason, retryDelay } from './tvRemote.ts';
+import {
+  channelControl,
+  powerUnavailableReason,
+  remoteUnavailableReason,
+  retryDelay,
+} from './tvRemote.ts';
 
 describe('remoteUnavailableReason', () => {
   it('つながっていない TV は操作できない', () => {
@@ -9,6 +14,16 @@ describe('remoteUnavailableReason', () => {
 
   it('つながっていればオフでも操作できる', () => {
     expect(remoteUnavailableReason({ connected: true, power: false })).toBeUndefined();
+  });
+});
+
+describe('powerUnavailableReason', () => {
+  it('つながっていなくても、オンなら消せる', () => {
+    expect(powerUnavailableReason({ connected: false, power: true })).toBeUndefined();
+  });
+
+  it('つながっていなければ、つけられない', () => {
+    expect(powerUnavailableReason({ connected: false, power: false })).toBeDefined();
   });
 });
 

@@ -8,6 +8,10 @@ type TvLike = { connected: boolean; power: boolean };
 export const remoteUnavailableReason = (tv: TvLike) =>
   tv.connected ? undefined : t('tv.remote.offline');
 
+/** 電源のボタンを押せない理由。つながっていない TV も、オンなら消せる（server も消すことだけは受け付ける） */
+export const powerUnavailableReason = (tv: TvLike) =>
+  tv.power ? undefined : remoteUnavailableReason(tv);
+
 /**
  * チャンネルを選んだときに送る操作。オフなら電源も入れる（チャンネルだけを送ると server は断る）
  */

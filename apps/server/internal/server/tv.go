@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,9 @@ const (
 	tvKeepAlive = 25 * time.Second
 	// 録画中のチャンネルへ移すかを決めるときの、チューナーと録画の問い合わせの時間切れ
 	tvFallbackTimeout = 10 * time.Second
+	// 視聴用ページとの接続が切れてからオフにするまでの時間。server の再起動（デプロイ）では切らない長さにする。
+	// 端末の電源を抜いたままにしても、次に起動したときに勝手に再生を始めないようにする
+	defaultTVOfflineGrace = 90 * time.Second
 )
 
 // 視聴用ページが報告する再生の状態
@@ -89,6 +93,11 @@ type tvHub struct {
 	playback map[string]tvPlayback
 	notices  map[string]string
 	subs     map[chan struct{}]struct{}
+	// offline は接続が切れた TV をオフにするタイマー（つなぎ直したら止める）
+	offline map[string]*time.Timer
+	// onOffline は猶予を過ぎても接続がない TV で呼ぶ（Server が設定する）
+	onOffline func(tvID string)
+	grace     time.Duration
 }
 
 func (h *tvHub) init() {
@@ -97,6 +106,33 @@ func (h *tvHub) init() {
 	h.playback = map[string]tvPlayback{}
 	h.notices = map[string]string{}
 	h.subs = map[chan struct{}]struct{}{}
+	h.offline = map[string]*time.Timer{}
+}
+
+// watchOfflineLocked は、猶予のあいだに TV がつながらなければ onOffline を呼ぶ。h.mu を持って呼ぶ
+func (h *tvHub) watchOfflineLocked(tvID string) {
+	if h.onOffline == nil || h.offline[tvID] != nil || h.conns[tvID] > 0 {
+		return
+	}
+	h.offline[tvID] = time.AfterFunc(h.grace, func() {
+		h.mu.Lock()
+		stillOffline := h.offline[tvID] != nil && h.conns[tvID] == 0
+		delete(h.offline, tvID)
+		h.mu.Unlock()
+		if stillOffline {
+			h.onOffline(tvID)
+		}
+	})
+}
+
+// stopTimers は待っているタイマーを全部止める（テストの終わり）
+func (h *tvHub) stopTimers() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, t := range h.offline {
+		t.Stop()
+		delete(h.offline, id)
+	}
 }
 
 // changed は SSE で待っている全員に、状態を送り直すよう知らせる
@@ -117,6 +153,10 @@ func (h *tvHub) subscribe(tvID string) chan struct{} {
 	h.subs[ch] = struct{}{}
 	if tvID != "" {
 		h.conns[tvID]++
+		if t := h.offline[tvID]; t != nil {
+			t.Stop()
+			delete(h.offline, tvID)
+		}
 	}
 	h.mu.Unlock()
 	if tvID != "" {
@@ -133,6 +173,7 @@ func (h *tvHub) unsubscribe(ch chan struct{}, tvID string) {
 		if h.conns[tvID] <= 0 {
 			delete(h.conns, tvID)
 			delete(h.playback, tvID)
+			h.watchOfflineLocked(tvID)
 		}
 	}
 	h.mu.Unlock()
@@ -205,6 +246,37 @@ func newSecret() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return fmt.Sprintf("%x", b)
+}
+
+// startTVs は TV の中継を始める。オンのまま止まっていた TV も、猶予のあいだにつながらなければオフにする
+func (srv *Server) startTVs() {
+	srv.tvs.init()
+	srv.tvs.grace = srv.cfg.TVOfflineGrace
+	if srv.tvs.grace <= 0 {
+		srv.tvs.grace = defaultTVOfflineGrace
+	}
+	srv.tvs.onOffline = srv.turnOffDisconnectedTV
+	srv.tvs.mu.Lock()
+	for _, tv := range srv.store.TVs() {
+		if tv.Power {
+			srv.tvs.watchOfflineLocked(tv.ID)
+		}
+	}
+	srv.tvs.mu.Unlock()
+}
+
+func (srv *Server) turnOffDisconnectedTV(tvID string) {
+	tv, ok := srv.store.TV(tvID)
+	if !ok || !tv.Power {
+		return
+	}
+	if err := srv.store.SetTVState(tvID, store.TVState{}); err != nil {
+		srv.cfg.Logger.Warn("つながらない TV をオフにできません", "err", err)
+		return
+	}
+	srv.cfg.Logger.Info("つながらない TV をオフにしました", "tv", tv.Name)
+	srv.tvs.setNotice(tvID, "")
+	srv.tvs.changed()
 }
 
 // ---- 登録 ----
@@ -446,9 +518,12 @@ func (srv *Server) tvFallback(tvID string, failed int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), tvFallbackTimeout)
 	defer cancel()
 	var tuners struct {
-		Free int `json:"free"`
+		Free     int     `json:"free"`
+		Channels []int64 `json:"channels"`
 	}
-	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil || tuners.Free > 0 {
+	// 空きがあるか、見られなかったチャンネルをまだ受信している（一時的な失敗）なら、移らずに開き直させる
+	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil ||
+		tuners.Free > 0 || slices.Contains(tuners.Channels, failed) {
 		return
 	}
 	recs, err := srv.recordings(ctx)
@@ -509,7 +584,9 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, store.ErrTVNotFound.Error())
 		return
 	}
-	if !srv.tvs.connected(tv.ID) {
+	// つながっていない TV も、消すことだけはできる（つながったときに再生を始めないように）
+	turningOff := c.Power != nil && !*c.Power
+	if !srv.tvs.connected(tv.ID) && !turningOff {
 		writeError(w, http.StatusConflict, errTVOffline.Error())
 		return
 	}
@@ -604,6 +681,11 @@ func (srv *Server) requireViewer(allow func(*http.Request) bool, next http.Handl
 		u, ok := srv.currentUser(r)
 		if !ok && (allow == nil || allow(r)) {
 			u, ok = srv.tvOperator(r)
+			// 消したあとに TV が再生を止めるとき、操作した人はもういない。登録した TV ならセッションの終了だけは通す
+			if !ok && tvStopsSession(r) {
+				_, ok = srv.currentTV(r)
+				u = store.User{Role: store.Member}
+			}
 		}
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "ログインしてください")
@@ -611,6 +693,11 @@ func (srv *Server) requireViewer(allow func(*http.Request) bool, next http.Handl
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
 	})
+}
+
+func tvStopsSession(r *http.Request) bool {
+	return r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/play/sessions/") &&
+		strings.Count(r.URL.Path, "/") == 4
 }
 
 // tvEPGAllowed は TV から読めるチャンネルと番組の情報

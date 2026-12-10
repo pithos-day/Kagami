@@ -31,8 +31,6 @@ const RECONNECT_MS = 5000;
 const BANNER_MS = 6000;
 /** TV が自分でチャンネルを変えたときの知らせを出しておく時間 */
 const NOTICE_MS = 10000;
-/** 音ありの自動再生が止められたかを確かめるまでの時間 */
-const AUTOPLAY_CHECK_MS = 3000;
 
 type SelfState =
   | { status: 'loading' }
@@ -332,15 +330,19 @@ const TvMedia = ({
     return () => video.removeEventListener('playing', handler);
   }, [video]);
 
-  // キオスクの Chromium は音ありで自動再生できるようにして起動する。普通のブラウザで開いたときは、音を消して再生する
+  // キオスクの Chromium は音ありで自動再生できるようにして起動する。
+  // 普通のブラウザで開いて音ありの再生を止められたとき（NotAllowedError）だけ、音を消して再生する
   useEffect(() => {
-    const id = setTimeout(() => {
-      if (!video.paused || video.muted) return;
+    let cancelled = false;
+    video.play().catch((e: unknown) => {
+      if (cancelled || !(e instanceof DOMException) || e.name !== 'NotAllowedError') return;
       video.muted = true;
       void video.play().catch(() => {});
       setAutoplayBlocked(true);
-    }, AUTOPLAY_CHECK_MS);
-    return () => clearTimeout(id);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [video]);
 
   useWatchHistory(video, history);
