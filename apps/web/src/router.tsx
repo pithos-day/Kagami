@@ -30,8 +30,12 @@ import {
 import { AppearancePage } from './features/settings/AppearancePage.tsx';
 import { ExperimentalPage } from './features/settings/ExperimentalPage.tsx';
 import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
+import { RemotePage } from './features/tv/RemotePage.tsx';
+import { TvPage } from './features/tv/TvPage.tsx';
 
 export const router = createBrowserRouter([
+  // テレビにつないだ端末で全画面に開く視聴用ページ。ログインせず、管理者が登録した TV のトークンで動く
+  { path: 'tv', element: <TvPage /> },
   {
     element: <Layout />,
     children: [
@@ -143,6 +147,9 @@ export const router = createBrowserRouter([
         ],
       },
       { path: 'about', element: <AboutPage /> },
+      // スマホから TV を操作するページ
+      { path: 'remote', element: <RemotePage /> },
+      { path: 'remote/:tvId', element: <RemotePage /> },
     ],
   },
 ]);

@@ -109,6 +109,8 @@ type data struct {
 	Preferences map[string]map[string]string `json:"preferences,omitempty"`
 	// クリップの ID → クリップ
 	Clips map[string]Clip `json:"clips,omitempty"`
+	// テレビにつないだ視聴用の端末（登録した順）
+	TVs []TV `json:"tvs,omitempty"`
 }
 
 var (

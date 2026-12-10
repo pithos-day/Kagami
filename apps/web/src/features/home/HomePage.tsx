@@ -10,6 +10,7 @@ import { OnAirList } from '../channels/OnAirList.tsx';
 import { useChannelFilter } from '../channels/useChannelFilter.ts';
 import { useQualities } from '../player/backend.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
+import { TvCards } from '../tv/TvCards.tsx';
 import { RecentRecorded } from './RecentRecorded.tsx';
 import { UpcomingReservesSection } from './UpcomingReserves.tsx';
 
@@ -32,6 +33,8 @@ export const HomePage = () => (
   <section className="mx-auto grid max-w-[110rem] gap-6 p-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
     <div className="flex min-w-0 flex-col gap-6">
       <HomeHero />
+      {/* テレビにつないだ視聴用ページの状態。押すとスマホから操作するページへ移る */}
+      <TvCards />
       {/* 狭い画面では、プレーヤーの下に放送中の番組を出す（ここから視聴画面へ移る） */}
       <div className="xl:hidden">
         <h2 className="mb-2 text-lg font-bold">放送中</h2>

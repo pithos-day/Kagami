@@ -1,0 +1,273 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// tvEnv は管理者・一般ユーザー・登録済みの TV（Cookie だけを持つクライアント）
+type tvEnv struct {
+	*env
+	admin, member, tv *http.Client
+	adminID           string
+	tvID              string
+}
+
+func newTVEnv(t *testing.T) *tvEnv {
+	t.Helper()
+	e := newEnv(t)
+	admin := e.client()
+	if code, body := e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`); code != 200 {
+		t.Fatalf("初期設定: %d %s", code, body)
+	}
+	if code, body := e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`); code != 201 {
+		t.Fatalf("ユーザーの作成: %d %s", code, body)
+	}
+	member := e.login("家族", "password1")
+	te := &tvEnv{env: e, admin: admin, member: member, tv: e.client()}
+	for _, u := range e.store.Users() {
+		if u.Name == "pithos" {
+			te.adminID = u.ID
+		}
+	}
+
+	// TV がコードを出し、管理者がそのコードで登録する
+	code, body := e.do(te.tv, "POST", "/api/tv/pairing", "")
+	if code != 201 {
+		t.Fatalf("コードの発行: %d %s", code, body)
+	}
+	var pairing struct{ ID, Code string }
+	_ = json.Unmarshal([]byte(body), &pairing)
+	if code, body := e.do(te.tv, "GET", "/api/tv/pairing/"+pairing.ID, ""); code != 200 || !strings.Contains(body, "pending") {
+		t.Fatalf("登録前は pending: %d %s", code, body)
+	}
+	if code, _ := e.do(member, "POST", "/api/kagami/tvs", `{"code":"`+pairing.Code+`","name":"リビング"}`); code != 403 {
+		t.Fatalf("一般ユーザーは TV を登録できない: %d", code)
+	}
+	if code, _ := e.do(admin, "POST", "/api/kagami/tvs", `{"code":"000000x","name":"リビング"}`); code != 404 {
+		t.Fatalf("違うコードは 404: %d", code)
+	}
+	if code, body := e.do(admin, "POST", "/api/kagami/tvs", `{"code":"`+pairing.Code+`","name":"リビング"}`); code != 201 {
+		t.Fatalf("管理者は TV を登録できる: %d %s", code, body)
+	}
+	if code, body := e.do(te.tv, "GET", "/api/tv/pairing/"+pairing.ID, ""); code != 200 || !strings.Contains(body, "approved") {
+		t.Fatalf("登録したら approved: %d %s", code, body)
+	}
+	if code, _ := e.do(te.tv, "GET", "/api/tv/pairing/"+pairing.ID, ""); code != 404 {
+		t.Fatalf("トークンは一度だけ渡す: %d", code)
+	}
+	code, body = e.do(te.tv, "GET", "/api/tv/self", "")
+	if code != 200 {
+		t.Fatalf("登録した TV は自分の状態を読める: %d %s", code, body)
+	}
+	var self tvView
+	_ = json.Unmarshal([]byte(body), &self)
+	te.tvID = self.ID
+	if self.Name != "リビング" || self.Power || !self.Settings.Captions || self.Settings.Volume != 50 {
+		t.Fatalf("登録したばかりの TV: %+v", self)
+	}
+	return te
+}
+
+// connect は TV の SSE につなぎ、つながったと数えられるまで待つ。テストの終わりに切る
+func (e *tvEnv) connect() {
+	e.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	e.t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/tv/events", nil)
+	res, err := e.tv.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { res.Body.Close() })
+	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+		e.t.Fatalf("TV の SSE: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	line, err := bufio.NewReader(res.Body).ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "data: ") {
+		e.t.Fatalf("最初に状態を送る: %q %v", line, err)
+	}
+	if v := e.view(); !v.Connected {
+		e.t.Fatalf("つないだら connected: %+v", v)
+	}
+}
+
+func (e *tvEnv) view() tvView {
+	e.t.Helper()
+	code, body := e.do(e.member, "GET", "/api/kagami/tvs", "")
+	if code != 200 {
+		e.t.Fatalf("TV の一覧: %d %s", code, body)
+	}
+	var views []tvView
+	_ = json.Unmarshal([]byte(body), &views)
+	if len(views) != 1 {
+		e.t.Fatalf("TV は 1 台: %s", body)
+	}
+	return views[0]
+}
+
+func (e *tvEnv) control(c *http.Client, body string) (int, string) {
+	return e.do(c, "POST", "/api/kagami/tvs/"+e.tvID+"/control", body)
+}
+
+func TestTVControl(t *testing.T) {
+	e := newTVEnv(t)
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 409 {
+		t.Fatalf("TV がつながっていなければ操作できない: %d", code)
+	}
+	e.connect()
+
+	if code, _ := e.control(e.member, `{"channelId":5}`); code != 409 {
+		t.Fatalf("オフのときはチャンネルを変えられない: %d", code)
+	}
+	if code, _ := e.control(e.member, `{"volume":101}`); code != 400 {
+		t.Fatalf("音量は 100 まで: %d", code)
+	}
+	if code, body := e.control(e.member, `{"power":true,"channelId":5,"volume":30,"comments":false}`); code != 200 {
+		t.Fatalf("つける: %d %s", code, body)
+	}
+	v := e.view()
+	if !v.Power || v.ChannelID != 5 || v.Operator == nil || v.Operator.DisplayName != "家族" ||
+		v.Settings.Volume != 30 || v.Settings.Comments || !v.Settings.Captions {
+		t.Fatalf("つけた人が視聴者になる: %+v", v)
+	}
+	// 音量だけ変えても、視聴者は変わらない
+	if code, _ := e.control(e.admin, `{"muted":true}`); code != 200 {
+		t.Fatalf("消音: %d", code)
+	}
+	if v := e.view(); v.Operator.DisplayName != "家族" || !v.Settings.Muted {
+		t.Fatalf("音の操作では視聴者は変わらない: %+v", v)
+	}
+	// チャンネルを変えた人が視聴者になる
+	if code, _ := e.control(e.admin, `{"channelId":9}`); code != 200 {
+		t.Fatalf("チャンネルを変える: %d", code)
+	}
+	if v := e.view(); v.ChannelID != 9 || v.Operator.DisplayName != "pithos" {
+		t.Fatalf("チャンネルを変えた人が視聴者になる: %+v", v)
+	}
+	if code, _ := e.control(e.member, `{"power":false}`); code != 200 {
+		t.Fatalf("消す: %d", code)
+	}
+	if v := e.view(); v.Power || v.ChannelID != 0 || v.Operator != nil {
+		t.Fatalf("消したらチャンネルと視聴者も消える: %+v", v)
+	}
+	// チャンネルを指定せずにつけると、トップページと同じチャンネル（だれかが見ているチャンネル）にする
+	if code, _ := e.control(e.member, `{"power":true}`); code != 200 {
+		t.Fatalf("チャンネルを指定せずにつける: %d", code)
+	}
+	if v := e.view(); v.ChannelID != 5 {
+		t.Fatalf("トップページと同じチャンネル: %+v", v)
+	}
+}
+
+// TV のトークンで使えるのは視聴に要る API だけで、権限は一般ユーザーに落とす
+func TestTVAccess(t *testing.T) {
+	e := newTVEnv(t)
+	e.connect()
+	if code, _ := e.do(e.tv, "POST", "/api/play/sessions", `{"source":{"kind":"live","channelId":5}}`); code != 401 {
+		t.Fatalf("オフの TV は再生できない: %d", code)
+	}
+	// 管理者がつけても、TV からは管理者の権限を使えない
+	if code, _ := e.control(e.admin, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	access := []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", "/api/epg/channels", "", 200},
+		{"GET", "/api/epg/schedules/broadcasting", "", 200},
+		{"POST", "/api/play/sessions", `{"source":{"kind":"live","channelId":5}}`, 201},
+		{"POST", "/api/play/sessions/abc/heartbeat", "", 201},
+		{"POST", "/api/epg/reserves", `{}`, 401},
+		{"GET", "/api/epg/rules", "", 401},
+		{"GET", "/api/epg/recorded", "", 401},
+		{"GET", "/api/play/antenna/1", "", 401},
+		{"GET", "/api/play/tuners", "", 401},
+		{"GET", "/api/users", "", 401},
+		{"GET", "/api/kagami/tvs", "", 401},
+		{"POST", "/api/kagami/tvs/" + e.tvID + "/control", `{"power":false}`, 401},
+		{"PUT", "/api/kagami/experimental", `{"enabled":true}`, 401},
+		{"GET", "/api/kagami/history", "", 401},
+		{"GET", "/api/auth/status", "", 200},
+	}
+	for _, a := range access {
+		code, body := e.do(e.tv, a.method, a.path, a.body)
+		if code != a.want {
+			t.Fatalf("TV から %s %s が %d（期待は %d）: %s", a.method, a.path, code, a.want, body)
+		}
+		if a.path == "/api/auth/status" && strings.Contains(body, `"user"`) {
+			t.Fatalf("TV はログインしていることにならない: %s", body)
+		}
+	}
+	// 再生はつけた人として数える
+	if code, _ := e.do(e.tv, "POST", "/api/play/sessions", `{"source":{"kind":"live","channelId":5}}`); code != 201 || e.viewerSeen != e.adminID {
+		t.Fatalf("再生はつけた人として数える: %d %q", code, e.viewerSeen)
+	}
+	if code, _ := e.do(e.tv, "GET", "/api/tv/self", ""); code != 200 {
+		t.Fatalf("自分の状態は読める: %d", code)
+	}
+	// 登録を消したら、TV は何もできなくなる
+	if code, _ := e.do(e.admin, "DELETE", "/api/kagami/tvs/"+e.tvID, ""); code != 204 {
+		t.Fatalf("登録を消す: %d", code)
+	}
+	for _, p := range []string{"/api/tv/self", "/api/epg/channels"} {
+		if code, _ := e.do(e.tv, "GET", p, ""); code != 401 {
+			t.Fatalf("消した TV から %s: %d", p, code)
+		}
+	}
+}
+
+// チューナーに空きがなくて止まったら、録画中のチャンネル（テストでは 7）へ移す
+func TestTVFallbackToRecording(t *testing.T) {
+	e := newTVEnv(t)
+	e.connect()
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"bad","channelId":5}`); code != 400 {
+		t.Fatalf("知らない状態は断る: %d", code)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"error","error":"受信が止まりました","channelId":5}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v := e.view()
+		if v.ChannelID == 7 {
+			if v.Notice == "" || v.Operator == nil || v.Operator.DisplayName != "家族" {
+				t.Fatalf("移したことを知らせ、視聴者はそのまま: %+v", v)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("録画中のチャンネルへ移らない: %+v", v)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// 操作したら知らせは消える
+	if code, _ := e.control(e.member, `{"channelId":5}`); code != 200 {
+		t.Fatalf("チャンネルを変える: %d", code)
+	}
+	if v := e.view(); v.Notice != "" {
+		t.Fatalf("操作したら知らせは消える: %+v", v)
+	}
+}
+
+func TestFallbackChannel(t *testing.T) {
+	recs := []recordingItem{{ChannelID: 7}, {ChannelID: 8}}
+	if got := fallbackChannel(recs, 5); got != 7 {
+		t.Fatalf("録画中のチャンネルへ移る: %d", got)
+	}
+	if got := fallbackChannel(recs, 8); got != 0 {
+		t.Fatalf("見ていたチャンネルを録画しているなら移らない: %d", got)
+	}
+	if got := fallbackChannel(nil, 5); got != 0 {
+		t.Fatalf("録画がなければ移らない: %d", got)
+	}
+}

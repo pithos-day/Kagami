@@ -1,0 +1,629 @@
+package server
+
+// テレビにつないだ端末（ラズパイの Chromium など）で開く視聴用ページと、スマホからの操作。
+//
+//   - 登録: TV の画面に出したコードを管理者が入力すると、TV に TV 用のトークン（Cookie）を渡す
+//   - 操作: スマホが POST /api/kagami/tvs/{id}/control で電源・チャンネル・音量などを変える
+//   - 中継: TV とスマホは SSE で TV の状態を受け取り、変わるたびに全体を送り直す
+//   - 再生: TV は電源を入れた人（操作した人）として再生する。視聴履歴と視聴中の表示はその人に付く。
+//     TV のトークンで使えるのは視聴に要る API だけで、権限は一般ユーザーに落とす
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/store"
+)
+
+const (
+	tvCookieName = "kagami_tv"
+	// TV は置きっぱなしなので、登録し直さなくて済むよう長くする（消すときは管理者が登録を消す）
+	tvCookieTTL = 10 * 365 * 24 * time.Hour
+	// 登録用のコードの有効期間と、同時に出せる数
+	tvPairingTTL = 10 * time.Minute
+	maxTVPairing = 16
+	// SSE の接続を保つために送る空のイベントの間隔
+	tvKeepAlive = 25 * time.Second
+	// 録画中のチャンネルへ移すかを決めるときの、チューナーと録画の問い合わせの時間切れ
+	tvFallbackTimeout = 10 * time.Second
+)
+
+// 視聴用ページが報告する再生の状態
+const (
+	tvStarting = "starting"
+	tvPlaying  = "playing"
+	tvError    = "error"
+)
+
+var errTVOffline = errors.New("TV がつながっていません。TV の電源と、視聴用ページが開いているかを確かめてください")
+
+// tvPlayback は視聴用ページが報告した再生の状態
+type tvPlayback struct {
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	ChannelID int64  `json:"channelId"`
+}
+
+func (p tvPlayback) valid() bool {
+	switch p.Status {
+	case tvStarting, tvPlaying, tvError:
+		return len(p.Error) <= 1024
+	}
+	return false
+}
+
+// tvView は TV の状態。スマホと TV の両方に同じものを送る
+type tvView struct {
+	ID        string           `json:"id"`
+	Name      string           `json:"name"`
+	Connected bool             `json:"connected"`
+	Power     bool             `json:"power"`
+	ChannelID int64            `json:"channelId,omitempty"`
+	Operator  *person          `json:"operator,omitempty"`
+	Settings  store.TVSettings `json:"settings"`
+	Playback  *tvPlayback      `json:"playback,omitempty"`
+	// Notice は TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど）。次に操作すると消える
+	Notice string `json:"notice,omitempty"`
+}
+
+type tvPairing struct {
+	code    string
+	expires time.Time
+	// 管理者が登録したら、TV が次に聞きに来たときに渡すトークン
+	token string
+}
+
+// tvHub は登録中のコード、TV の接続、報告された再生の状態（メモリだけに持つもの）と、変わったことの知らせ
+type tvHub struct {
+	mu       sync.Mutex
+	pairings map[string]*tvPairing
+	conns    map[string]int
+	playback map[string]tvPlayback
+	notices  map[string]string
+	subs     map[chan struct{}]struct{}
+}
+
+func (h *tvHub) init() {
+	h.pairings = map[string]*tvPairing{}
+	h.conns = map[string]int{}
+	h.playback = map[string]tvPlayback{}
+	h.notices = map[string]string{}
+	h.subs = map[chan struct{}]struct{}{}
+}
+
+// changed は SSE で待っている全員に、状態を送り直すよう知らせる
+func (h *tvHub) changed() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (h *tvHub) subscribe(tvID string) chan struct{} {
+	ch := make(chan struct{}, 1)
+	h.mu.Lock()
+	h.subs[ch] = struct{}{}
+	if tvID != "" {
+		h.conns[tvID]++
+	}
+	h.mu.Unlock()
+	if tvID != "" {
+		h.changed()
+	}
+	return ch
+}
+
+func (h *tvHub) unsubscribe(ch chan struct{}, tvID string) {
+	h.mu.Lock()
+	delete(h.subs, ch)
+	if tvID != "" {
+		h.conns[tvID]--
+		if h.conns[tvID] <= 0 {
+			delete(h.conns, tvID)
+			delete(h.playback, tvID)
+		}
+	}
+	h.mu.Unlock()
+	if tvID != "" {
+		h.changed()
+	}
+}
+
+func (h *tvHub) connected(tvID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.conns[tvID] > 0
+}
+
+func (h *tvHub) setPlayback(tvID string, p tvPlayback) {
+	h.mu.Lock()
+	h.playback[tvID] = p
+	h.mu.Unlock()
+	h.changed()
+}
+
+func (h *tvHub) setNotice(tvID, notice string) {
+	h.mu.Lock()
+	if notice == "" {
+		delete(h.notices, tvID)
+	} else {
+		h.notices[tvID] = notice
+	}
+	h.mu.Unlock()
+}
+
+// newPairing は TV の画面に出す 6 桁のコードを作る
+func (h *tvHub) newPairing(now time.Time) (string, *tvPairing, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, p := range h.pairings {
+		if now.After(p.expires) {
+			delete(h.pairings, id)
+		}
+	}
+	if len(h.pairings) >= maxTVPairing {
+		return "", nil, errors.New("登録の待ちが多すぎます。しばらくしてからやり直してください")
+	}
+	for {
+		n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+		if err != nil {
+			return "", nil, err
+		}
+		code := fmt.Sprintf("%06d", n.Int64())
+		if h.findPairingLocked(code, now) != nil {
+			continue
+		}
+		p := &tvPairing{code: code, expires: now.Add(tvPairingTTL)}
+		id := newSecret()
+		h.pairings[id] = p
+		return id, p, nil
+	}
+}
+
+func (h *tvHub) findPairingLocked(code string, now time.Time) *tvPairing {
+	for _, p := range h.pairings {
+		if p.code == code && now.Before(p.expires) && p.token == "" {
+			return p
+		}
+	}
+	return nil
+}
+
+func newSecret() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
+// ---- 登録 ----
+
+// startTVPairing は視聴用ページが最初に呼ぶ。画面に出すコードと、登録されたかを聞くための ID を返す
+func (srv *Server) startTVPairing(w http.ResponseWriter, _ *http.Request) {
+	id, p, err := srv.tvs.newPairing(time.Now())
+	if err != nil {
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "code": p.code, "expiresAt": p.expires.UnixMilli()})
+}
+
+// pollTVPairing は登録されたかを返す。登録されていれば TV 用のトークンを Cookie にして渡す
+func (srv *Server) pollTVPairing(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	srv.tvs.mu.Lock()
+	p, ok := srv.tvs.pairings[id]
+	if ok && time.Now().After(p.expires) {
+		delete(srv.tvs.pairings, id)
+		ok = false
+	}
+	var token string
+	if ok && p.token != "" {
+		token = p.token
+		delete(srv.tvs.pairings, id)
+	}
+	srv.tvs.mu.Unlock()
+	switch {
+	case !ok:
+		writeJSON(w, http.StatusNotFound, map[string]string{"status": "expired", "error": "コードの期限が切れました"})
+	case token == "":
+		writeJSON(w, http.StatusOK, map[string]string{"status": "pending"})
+	default:
+		http.SetCookie(w, &http.Cookie{
+			Name:     tvCookieName,
+			Value:    token,
+			Path:     "/",
+			MaxAge:   int(tvCookieTTL.Seconds()),
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "approved"})
+	}
+}
+
+// registerTV は TV の画面に出ているコードで TV を登録する（管理者だけ）
+func (srv *Server) registerTV(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Code string `json:"code"`
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	code := strings.TrimSpace(body.Code)
+	srv.tvs.mu.Lock()
+	p := srv.tvs.findPairingLocked(code, time.Now())
+	srv.tvs.mu.Unlock()
+	if p == nil {
+		writeError(w, http.StatusNotFound, "コードが見つかりません。TV の画面に出ている 6 桁の数字を入れてください（10 分で変わります）")
+		return
+	}
+	tv, token, err := srv.store.CreateTV(strings.TrimSpace(body.Name))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	srv.tvs.mu.Lock()
+	p.token = token
+	srv.tvs.mu.Unlock()
+	srv.tvs.changed()
+	writeJSON(w, http.StatusCreated, srv.tvView(tv))
+}
+
+func (srv *Server) renameTV(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := srv.store.RenameTV(r.PathValue("id"), strings.TrimSpace(body.Name)); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	srv.tvs.changed()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (srv *Server) deleteTV(w http.ResponseWriter, r *http.Request) {
+	if err := srv.store.DeleteTV(r.PathValue("id")); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	// TV の SSE は次の知らせで登録が消えたことに気づいて切れる
+	srv.tvs.changed()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- 状態 ----
+
+func (srv *Server) tvView(tv store.TV) tvView {
+	v := tvView{
+		ID: tv.ID, Name: tv.Name, Connected: srv.tvs.connected(tv.ID),
+		Power: tv.Power, ChannelID: tv.ChannelID, Settings: tv.Settings,
+	}
+	if u, ok := srv.store.User(tv.OperatorID); ok && tv.Power {
+		v.Operator = &person{ID: u.ID, DisplayName: u.Shown(), AvatarVersion: avatarVersion(u)}
+	}
+	srv.tvs.mu.Lock()
+	if p, ok := srv.tvs.playback[tv.ID]; ok && tv.Power {
+		v.Playback = &p
+	}
+	v.Notice = srv.tvs.notices[tv.ID]
+	srv.tvs.mu.Unlock()
+	return v
+}
+
+func (srv *Server) tvViews() []tvView {
+	tvs := srv.store.TVs()
+	out := make([]tvView, len(tvs))
+	for i, tv := range tvs {
+		out[i] = srv.tvView(tv)
+	}
+	return out
+}
+
+func (srv *Server) listTVs(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, srv.tvViews())
+}
+
+// tvEvents はスマホ向け。TV の一覧と状態を、変わるたびに送る
+func (srv *Server) tvEvents(w http.ResponseWriter, r *http.Request) {
+	srv.serveTVEvents(w, r, "", func() (any, bool) { return srv.tvViews(), true })
+}
+
+// selfTV は視聴用ページ向け。登録されていれば自分の状態を返す
+func (srv *Server) selfTV(w http.ResponseWriter, r *http.Request) {
+	tv, ok := srv.currentTV(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "この TV は登録されていません")
+		return
+	}
+	writeJSON(w, http.StatusOK, srv.tvView(tv))
+}
+
+// selfTVEvents は視聴用ページ向け。自分の状態を、変わるたびに送る。つないでいるあいだは「つながっている」と数える
+func (srv *Server) selfTVEvents(w http.ResponseWriter, r *http.Request) {
+	tv, ok := srv.currentTV(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "この TV は登録されていません")
+		return
+	}
+	srv.serveTVEvents(w, r, tv.ID, func() (any, bool) {
+		latest, ok := srv.store.TV(tv.ID)
+		if !ok {
+			return nil, false
+		}
+		return srv.tvView(latest), true
+	})
+}
+
+// serveTVEvents は snapshot を SSE で送り、変わるたびに送り直す。snapshot が false を返したら終える
+func (srv *Server) serveTVEvents(w http.ResponseWriter, r *http.Request, tvID string, snapshot func() (any, bool)) {
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+
+	ch := srv.tvs.subscribe(tvID)
+	defer srv.tvs.unsubscribe(ch, tvID)
+	ticker := time.NewTicker(tvKeepAlive)
+	defer ticker.Stop()
+
+	send := func() bool {
+		v, ok := snapshot()
+		if !ok {
+			return false
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return false
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+	if !send() {
+		return
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ch:
+			if !send() {
+				return
+			}
+		case <-ticker.C:
+			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil || rc.Flush() != nil {
+				return
+			}
+		}
+	}
+}
+
+// reportTV は視聴用ページが再生の状態を知らせる。録画にチューナーを取られて止まったら、録画中のチャンネルへ移す
+func (srv *Server) reportTV(w http.ResponseWriter, r *http.Request) {
+	tv, ok := srv.currentTV(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "この TV は登録されていません")
+		return
+	}
+	var p tvPlayback
+	if !readJSON(w, r, &p) {
+		return
+	}
+	if !p.valid() {
+		writeError(w, http.StatusBadRequest, "再生の状態が正しくありません")
+		return
+	}
+	srv.tvs.setPlayback(tv.ID, p)
+	if p.Status == tvError && tv.Power && p.ChannelID == tv.ChannelID {
+		srv.background.Add(1)
+		go func() {
+			defer srv.background.Done()
+			srv.tvFallback(tv.ID, p.ChannelID)
+		}()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// tvFallback はチューナーに空きがないために見られなかったとき、録画中のチャンネルへ移す
+// （録画しているチャンネルはチューナーを増やさずに見られる）。いまのチャンネルを録画しているなら動かさない
+func (srv *Server) tvFallback(tvID string, failed int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), tvFallbackTimeout)
+	defer cancel()
+	var tuners struct {
+		Free int `json:"free"`
+	}
+	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil || tuners.Free > 0 {
+		return
+	}
+	recs, err := srv.recordings(ctx)
+	if err != nil {
+		return
+	}
+	target := fallbackChannel(recs, failed)
+	if target == 0 {
+		return
+	}
+	tv, ok := srv.store.TV(tvID)
+	// 待っているあいだにチャンネルを変えられていたら、そちらを優先する
+	if !ok || !tv.Power || tv.ChannelID != failed {
+		return
+	}
+	if err := srv.store.SetTVState(tvID, store.TVState{Power: true, ChannelID: target, OperatorID: tv.OperatorID}); err != nil {
+		srv.cfg.Logger.Warn("TV のチャンネルを変えられません", "err", err)
+		return
+	}
+	srv.tvs.setNotice(tvID, "チューナーに空きがないため、録画中のチャンネルに切り替えました")
+	srv.tvs.changed()
+}
+
+// fallbackChannel は移る先の録画中のチャンネル。見られなかったチャンネルを録画しているなら 0（移っても同じ）
+func fallbackChannel(recs []recordingItem, failed int64) int64 {
+	for _, rec := range recs {
+		if rec.ChannelID == failed {
+			return 0
+		}
+	}
+	for _, rec := range recs {
+		if rec.ChannelID > 0 {
+			return rec.ChannelID
+		}
+	}
+	return 0
+}
+
+// ---- 操作 ----
+
+// tvControl はスマホからの操作。指定した項目だけを変える
+type tvControl struct {
+	Power     *bool  `json:"power"`
+	ChannelID *int64 `json:"channelId"`
+	Volume    *int   `json:"volume"`
+	Muted     *bool  `json:"muted"`
+	Captions  *bool  `json:"captions"`
+	Comments  *bool  `json:"comments"`
+}
+
+func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
+	var c tvControl
+	if !readJSON(w, r, &c) {
+		return
+	}
+	tv, ok := srv.store.TV(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, store.ErrTVNotFound.Error())
+		return
+	}
+	if !srv.tvs.connected(tv.ID) {
+		writeError(w, http.StatusConflict, errTVOffline.Error())
+		return
+	}
+	if c.ChannelID != nil && *c.ChannelID <= 0 {
+		writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+		return
+	}
+	user := userFrom(r.Context())
+
+	settings := tv.Settings
+	if c.Volume != nil {
+		settings.Volume = *c.Volume
+	}
+	if c.Muted != nil {
+		settings.Muted = *c.Muted
+	}
+	if c.Captions != nil {
+		settings.Captions = *c.Captions
+	}
+	if c.Comments != nil {
+		settings.Comments = *c.Comments
+	}
+	if settings != tv.Settings {
+		if err := srv.store.SetTVSettings(tv.ID, settings); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	power := tv.Power
+	if c.Power != nil {
+		power = *c.Power
+	}
+	if c.ChannelID != nil && !power {
+		writeError(w, http.StatusConflict, "TV がオフです。先に TV をつけてください")
+		return
+	}
+	// 電源を入れたかチャンネルを変えた人を、そこからの視聴者にする
+	if power != tv.Power || c.ChannelID != nil {
+		st := store.TVState{Power: power, ChannelID: tv.ChannelID, OperatorID: user.ID}
+		if c.ChannelID != nil {
+			st.ChannelID = *c.ChannelID
+		}
+		if power && st.ChannelID == 0 {
+			ch, _, err := srv.homeChannel(r.Context())
+			if err != nil || ch == 0 {
+				writeError(w, http.StatusBadGateway, "最初に映すチャンネルを決められません。チャンネルを選んでください")
+				return
+			}
+			st.ChannelID = ch
+		}
+		if err := srv.store.SetTVState(tv.ID, st); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		srv.tvs.setNotice(tv.ID, "")
+	}
+	srv.tvs.changed()
+	latest, _ := srv.store.TV(tv.ID)
+	writeJSON(w, http.StatusOK, srv.tvView(latest))
+}
+
+// ---- TV の認証 ----
+
+func (srv *Server) currentTV(r *http.Request) (store.TV, bool) {
+	c, err := r.Cookie(tvCookieName)
+	if err != nil {
+		return store.TV{}, false
+	}
+	return srv.store.TVByToken(c.Value)
+}
+
+// tvOperator は TV がいま代わりに視聴している人。オフのとき、操作した人が消されたときは false。
+// 権限は一般ユーザーに落とす（TV の前の人が、操作した管理者の権限を使えないように）
+func (srv *Server) tvOperator(r *http.Request) (store.User, bool) {
+	tv, ok := srv.currentTV(r)
+	if !ok || !tv.Power || tv.OperatorID == "" {
+		return store.User{}, false
+	}
+	u, ok := srv.store.User(tv.OperatorID)
+	if !ok {
+		return store.User{}, false
+	}
+	u.Role = store.Member
+	return u, true
+}
+
+// requireViewer はログインしているか、オンの TV から視聴に要る操作（allow が true を返すもの）をしているときに通す。
+// TV からのときは、操作した人（一般ユーザーの権限）として扱う。allow が nil ならそのルートは全部 TV から使える
+func (srv *Server) requireViewer(allow func(*http.Request) bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := srv.currentUser(r)
+		if !ok && (allow == nil || allow(r)) {
+			u, ok = srv.tvOperator(r)
+		}
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "ログインしてください")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+	})
+}
+
+// tvEPGAllowed は TV から読めるチャンネルと番組の情報
+func tvEPGAllowed(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	p := epgPath(r.URL.Path)
+	return p == "/api/channels" || strings.HasPrefix(p, "/api/channels/") || strings.HasPrefix(p, "/api/schedules")
+}
+
+// tvPlayAllowed は TV から使える再生の操作（自分のセッションの状態・HLS・データ放送と、画質の一覧）
+func tvPlayAllowed(r *http.Request) bool {
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/api/play/sessions/") || (r.Method == http.MethodGet && p == "/api/play/qualities")
+}

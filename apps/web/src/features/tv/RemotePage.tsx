@@ -1,0 +1,338 @@
+import { cn } from 'cn';
+import { Captions, MessageSquareText, Power, Volume2, VolumeX } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useChannels } from '../../api/epgstation/queries.ts';
+import {
+  type Tv,
+  type TvControl,
+  useControlTv,
+  useDeleteTv,
+  useRegisterTv,
+  useRenameTv,
+  useTvs,
+} from '../../api/kagami/tvs.ts';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { Button } from '../../components/ui/button.tsx';
+import { Input } from '../../components/ui/input.tsx';
+import { Slider } from '../../components/ui/slider.tsx';
+import { t } from '../../i18n/index.ts';
+import { channelControl, remoteUnavailableReason } from '../../lib/tvRemote.ts';
+import { useIsAdmin } from '../auth/currentUser.ts';
+import { OnAirList } from '../channels/OnAirList.tsx';
+
+/**
+ * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
+ * 管理者は TV の登録（TV の画面に出ているコードを入れる）、名前の変更、登録の削除もここで行う
+ */
+export const RemotePage = () => {
+  const params = useParams();
+  const navigate = useNavigate();
+  const tvs = useTvs();
+  const isAdmin = useIsAdmin();
+
+  if (tvs.error) return <p className="error p-4">{tvs.error.message}</p>;
+  if (!tvs.data) return <p className="muted p-4">{t('common.loading')}</p>;
+
+  const selected = tvs.data.find((tv) => tv.id === params.tvId) ?? tvs.data[0];
+
+  return (
+    <section className="mx-auto flex max-w-3xl flex-col gap-6 p-4">
+      <h1 className="text-xl font-bold">{t('tv.remote.title')}</h1>
+      {tvs.data.length === 0 && (
+        <p className="text-muted-foreground">
+          {t('tv.remote.empty', { url: `${window.location.origin}/tv` })}
+        </p>
+      )}
+      {tvs.data.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="tablist">
+          {tvs.data.map((tv) => (
+            <Button
+              key={tv.id}
+              role="tab"
+              aria-selected={tv.id === selected?.id}
+              variant={tv.id === selected?.id ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => navigate(`/remote/${tv.id}`, { replace: true })}
+            >
+              {tv.name}
+            </Button>
+          ))}
+        </div>
+      )}
+      {selected && <TvRemote key={selected.id} tv={selected} />}
+      {isAdmin && (
+        <div className="flex flex-col gap-4 border-t pt-4">
+          {selected && <TvAdmin tv={selected} />}
+          <RegisterTvForm onRegistered={(tv) => navigate(`/remote/${tv.id}`, { replace: true })} />
+        </div>
+      )}
+    </section>
+  );
+};
+
+/** TV の状態の説明（だれが何を見ているか、オフか、つながっていないか） */
+export const useTvStatusLabel = (tv: Tv) => {
+  const channels = useChannels();
+  if (!tv.connected) return t('tv.status.offline');
+  if (!tv.power) return t('tv.status.off');
+  const channel = channels.data?.find((c) => c.id === tv.channelId)?.name ?? '';
+  return tv.operator
+    ? t('tv.status.watching', { name: tv.operator.displayName, channel })
+    : t('tv.status.on', { channel });
+};
+
+const TvRemote = ({ tv }: { tv: Tv }) => {
+  const control = useControlTv();
+  const status = useTvStatusLabel(tv);
+  const unavailable = remoteUnavailableReason(tv);
+  const disabled = unavailable !== undefined || control.isPending;
+  // つまみを動かしているあいだは手元の値を出し、離したときに送る
+  const [dragging, setDragging] = useState<number>();
+  const send = (c: TvControl) => control.mutate({ id: tv.id, control: c });
+  const { settings } = tv;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg font-bold">{tv.name}</h2>
+          <p className="text-sm text-muted-foreground">{status}</p>
+        </div>
+        <Button
+          size="lg"
+          variant={tv.power ? 'outline' : 'default'}
+          disabled={disabled}
+          onClick={() => send({ power: !tv.power })}
+        >
+          <Power aria-hidden />
+          {tv.power ? t('tv.remote.powerOff') : t('tv.remote.powerOn')}
+        </Button>
+      </div>
+
+      {unavailable && (
+        <p
+          role="status"
+          className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+        >
+          {unavailable}
+        </p>
+      )}
+      {tv.notice && (
+        <p role="status" className="rounded-md border px-3 py-2 text-sm">
+          {tv.notice}
+        </p>
+      )}
+      {tv.power && tv.playback?.status === 'error' && (
+        <p role="alert" className="error text-sm">
+          {t('tv.remote.playbackError', { error: tv.playback.error ?? '' })}
+        </p>
+      )}
+      {control.error && (
+        <p role="alert" className="error text-sm">
+          {control.error.message}
+        </p>
+      )}
+
+      <div className="flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          disabled={disabled}
+          aria-label={settings.muted ? t('tv.remote.unmute') : t('tv.remote.mute')}
+          aria-pressed={settings.muted ?? false}
+          onClick={() => send({ muted: !settings.muted })}
+        >
+          {settings.muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
+        </Button>
+        <Slider
+          aria-label={t('tv.remote.volume')}
+          min={0}
+          max={100}
+          step={1}
+          disabled={disabled}
+          value={[dragging ?? settings.volume]}
+          onValueChange={([v]) => setDragging(v)}
+          onValueCommit={([v]) => {
+            setDragging(undefined);
+            if (v !== undefined) send({ volume: v });
+          }}
+        />
+        <span className="w-10 shrink-0 text-right text-sm tabular-nums">
+          {dragging ?? settings.volume}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <ToggleButton
+          icon={<Captions aria-hidden />}
+          label={t('tv.remote.captions')}
+          pressed={settings.captions ?? false}
+          disabled={disabled}
+          onToggle={() => send({ captions: !settings.captions })}
+        />
+        <ToggleButton
+          icon={<MessageSquareText aria-hidden />}
+          label={t('tv.remote.comments')}
+          pressed={settings.comments ?? false}
+          disabled={disabled}
+          onToggle={() => send({ comments: !settings.comments })}
+        />
+      </div>
+
+      <div>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h3 className="text-base font-bold">{t('tv.remote.channels')}</h3>
+          <Link to="/guide" className="text-sm">
+            {t('tv.remote.guide')}
+          </Link>
+        </div>
+        <OnAirList
+          currentChannelId={tv.power ? tv.channelId : undefined}
+          disabled={disabled}
+          onSelect={(channelId) => send(channelControl(tv, channelId))}
+        />
+      </div>
+    </div>
+  );
+};
+
+const ToggleButton = ({
+  icon,
+  label,
+  pressed,
+  disabled,
+  onToggle,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  pressed: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) => (
+  <Button
+    variant={pressed ? 'default' : 'outline'}
+    aria-pressed={pressed}
+    disabled={disabled}
+    onClick={onToggle}
+  >
+    {icon}
+    {label}
+  </Button>
+);
+
+/** TV の名前の変更と登録の削除（管理者だけ） */
+const TvAdmin = ({ tv }: { tv: Tv }) => {
+  const rename = useRenameTv();
+  const remove = useDeleteTv();
+  const [name, setName] = useState(tv.name);
+  const [confirming, setConfirming] = useState(false);
+  const trimmed = name.trim();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h2 className="text-base font-bold">{t('tv.admin.title', { name: tv.name })}</h2>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          rename.mutate({ id: tv.id, name: trimmed });
+        }}
+      >
+        <Input
+          aria-label={t('tv.admin.name')}
+          value={name}
+          maxLength={32}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={trimmed === '' || trimmed === tv.name || rename.isPending}
+        >
+          {t('tv.admin.rename')}
+        </Button>
+        <Button type="button" variant="destructive" onClick={() => setConfirming(true)}>
+          {t('common.delete')}
+        </Button>
+      </form>
+      {(rename.error ?? remove.error) && (
+        <p role="alert" className="error text-sm">
+          {(rename.error ?? remove.error)?.message}
+        </p>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={t('tv.admin.deleteTitle', { name: tv.name })}
+          confirmLabel={t('common.delete')}
+          danger
+          onConfirm={() => {
+            setConfirming(false);
+            remove.mutate(tv.id);
+          }}
+          onCancel={() => setConfirming(false)}
+        >
+          {t('tv.admin.deleteDescription')}
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+};
+
+/** TV の画面に出ている 6 桁のコードで TV を登録する（管理者だけ） */
+const RegisterTvForm = ({ onRegistered }: { onRegistered: (tv: Tv) => void }) => {
+  const register = useRegisterTv();
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const validCode = /^\d{6}$/.test(code);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    register.mutate(
+      { code, name: name.trim() },
+      {
+        onSuccess: (tv) => {
+          setCode('');
+          setName('');
+          onRegistered(tv);
+        },
+      },
+    );
+  };
+
+  return (
+    <form className="flex flex-col gap-2" onSubmit={submit}>
+      <h2 className="text-base font-bold">{t('tv.register.title')}</h2>
+      <p className="text-sm text-muted-foreground">
+        {t('tv.register.howto', { url: `${window.location.origin}/tv` })}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          className={cn('w-32 font-mono tracking-widest')}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="000000"
+          aria-label={t('tv.register.code')}
+          value={code}
+          maxLength={6}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+        />
+        <Input
+          className="min-w-40 flex-1"
+          placeholder={t('tv.register.namePlaceholder')}
+          aria-label={t('tv.register.name')}
+          value={name}
+          maxLength={32}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Button type="submit" disabled={!validCode || name.trim() === '' || register.isPending}>
+          {t('tv.register.submit')}
+        </Button>
+      </div>
+      {register.error && (
+        <p role="alert" className="error text-sm">
+          {register.error.message}
+        </p>
+      )}
+    </form>
+  );
+};

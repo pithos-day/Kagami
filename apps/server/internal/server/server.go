@@ -88,6 +88,8 @@ type Server struct {
 	// ruleSwapMu は、ルールの並べ替えを同時にしないようにする
 	ruleSwapMu sync.Mutex
 	ruleSkips  ruleSkips
+	// tvs はテレビにつないだ視聴用ページの接続と、登録を待っているコード
+	tvs tvHub
 	// background は応答を返したあとも続ける処理（テストで終わるのを待つ）
 	background sync.WaitGroup
 }
@@ -107,6 +109,7 @@ func New(cfg Config, s *store.Store) http.Handler {
 // newHandler は New と同じものと、その Server（テストで裏の処理を待つのに使う）
 func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
+	srv.tvs.init()
 	srv.epg = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(cfg.EPGStationURL)
@@ -159,9 +162,9 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PUT /api/kagami/storage", srv.requireAdmin(http.HandlerFunc(srv.updateStorageLimit)))
 	mux.Handle("GET /api/kagami/encoding", srv.requireAdmin(http.HandlerFunc(srv.encoding)))
 	mux.Handle("PUT /api/kagami/encoding", srv.requireAdmin(http.HandlerFunc(srv.updateEncoding)))
-	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireUser(http.HandlerFunc(srv.jikkyoChannels)))
+	mux.Handle("GET /api/kagami/jikkyo/channels", srv.requireViewer(nil, http.HandlerFunc(srv.jikkyoChannels)))
 	mux.Handle("GET /api/kagami/jikkyo/users", srv.requireUser(http.HandlerFunc(srv.jikkyoUsers)))
-	mux.Handle("GET /api/kagami/jikkyo/{id}/comments", srv.requireUser(http.HandlerFunc(srv.jikkyoComments)))
+	mux.Handle("GET /api/kagami/jikkyo/{id}/comments", srv.requireViewer(nil, http.HandlerFunc(srv.jikkyoComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/related", srv.requireUser(http.HandlerFunc(srv.relatedRecordings)))
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireUser(http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail-scene", srv.requireUser(http.HandlerFunc(srv.thumbnailScene)))
@@ -185,10 +188,10 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/rawts", srv.requireUser(http.HandlerFunc(srv.rawCoverage)))
 	mux.Handle("POST /api/kagami/rawts/save", srv.requireUser(http.HandlerFunc(srv.saveFromRawTS)))
 	mux.Handle("GET /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.history)))
-	mux.Handle("POST /api/kagami/history", srv.requireUser(http.HandlerFunc(srv.recordHistory)))
+	mux.Handle("POST /api/kagami/history", srv.requireViewer(nil, http.HandlerFunc(srv.recordHistory)))
 	mux.Handle("DELETE /api/kagami/history/{id}", srv.requireUser(http.HandlerFunc(srv.deleteHistory)))
 	mux.Handle("GET /api/kagami/history/{id}/thumbnail", srv.requireUser(http.HandlerFunc(srv.historyThumbnail)))
-	mux.Handle("PUT /api/kagami/history/{id}/thumbnail", srv.requireUser(http.HandlerFunc(srv.putHistoryThumbnail)))
+	mux.Handle("PUT /api/kagami/history/{id}/thumbnail", srv.requireViewer(nil, http.HandlerFunc(srv.putHistoryThumbnail)))
 	mux.Handle("GET /api/kagami/preferences", srv.requireUser(http.HandlerFunc(srv.preferences)))
 	mux.Handle("PUT /api/kagami/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.putPreference)))
 	mux.Handle("GET /api/kagami/history-settings", srv.requireUser(http.HandlerFunc(srv.historySettings)))
@@ -224,14 +227,28 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("POST /api/kagami/trash/{id}/restore", srv.requireAdmin(http.HandlerFunc(srv.restoreTrash)))
 	mux.Handle("DELETE /api/kagami/trash/{id}", srv.requireAdmin(http.HandlerFunc(srv.purgeTrashHandler)))
 
-	mux.Handle("/api/epg/", srv.requireUser(http.HandlerFunc(srv.proxyEPG)))
+	// TV の視聴用ページはログインしていないので、TV から使う API は requireViewer で通す（tv.go）
+	mux.Handle("/api/epg/", srv.requireViewer(tvEPGAllowed, http.HandlerFunc(srv.proxyEPG)))
 	mux.Handle("/socket.io/", srv.requireUser(srv.socket))
 	// セッションの一覧には他人のセッション ID が含まれうるので、外には出さない（/api/kagami/tuner を使う）
 	mux.Handle("GET /api/play/sessions", http.NotFoundHandler())
-	mux.Handle("POST /api/play/sessions", srv.requireUser(http.HandlerFunc(srv.createPlaySession)))
+	mux.Handle("POST /api/play/sessions", srv.requireViewer(nil, http.HandlerFunc(srv.createPlaySession)))
 	// アンテナの調整（チャンネルを選んで受信状況を測る）はチューナーを使うので、管理者だけにする
 	mux.Handle("/api/play/antenna/", srv.requireAdmin(srv.transcoder))
-	mux.Handle("/api/play/", srv.requireUser(srv.transcoder))
+	mux.Handle("/api/play/", srv.requireViewer(tvPlayAllowed, srv.transcoder))
+
+	// テレビにつないだ視聴用ページ。/api/tv/* は TV が自分のトークン（Cookie）で使い、/api/kagami/tvs/* はスマホから使う
+	mux.HandleFunc("POST /api/tv/pairing", srv.startTVPairing)
+	mux.HandleFunc("GET /api/tv/pairing/{id}", srv.pollTVPairing)
+	mux.HandleFunc("GET /api/tv/self", srv.selfTV)
+	mux.HandleFunc("GET /api/tv/events", srv.selfTVEvents)
+	mux.HandleFunc("POST /api/tv/report", srv.reportTV)
+	mux.Handle("GET /api/kagami/tvs", srv.requireUser(http.HandlerFunc(srv.listTVs)))
+	mux.Handle("GET /api/kagami/tvs/events", srv.requireUser(http.HandlerFunc(srv.tvEvents)))
+	mux.Handle("POST /api/kagami/tvs", srv.requireAdmin(http.HandlerFunc(srv.registerTV)))
+	mux.Handle("PATCH /api/kagami/tvs/{id}", srv.requireAdmin(http.HandlerFunc(srv.renameTV)))
+	mux.Handle("DELETE /api/kagami/tvs/{id}", srv.requireAdmin(http.HandlerFunc(srv.deleteTV)))
+	mux.Handle("POST /api/kagami/tvs/{id}/control", srv.requireUser(http.HandlerFunc(srv.controlTV)))
 
 	// ヘルスチェックは頻繁に来るので、ログに残さない
 	root := http.NewServeMux()
@@ -917,7 +934,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrFolderNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrFolderNotFound), errors.Is(err, store.ErrTVNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrAlreadySetup),
 		errors.Is(err, store.ErrFolderNameTaken):

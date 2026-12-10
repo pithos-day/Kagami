@@ -14,9 +14,19 @@ import { useChannelFilter } from './useChannelFilter.ts';
 
 /**
  * いま放送中の番組をチャンネルごとに並べる（視聴ページの右側とトップページのサイドパネル）。
- * 放送していない本チャンネルは「放送休止中」として出す
+ * 放送していない本チャンネルは「放送休止中」として出す。
+ * onSelect を渡すと、視聴ページへ移る代わりに選んだチャンネルを知らせる（TV のリモコン）
  */
-export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) => {
+export const OnAirList = ({
+  currentChannelId,
+  onSelect,
+  disabled,
+}: {
+  currentChannelId?: number;
+  onSelect?: (channelId: number) => void;
+  /** onSelect を使うときに、選べなくする */
+  disabled?: boolean;
+}) => {
   const broadcasting = useBroadcasting();
   const jikkyoChannels = useJikkyoChannels();
   const channels = useChannels();
@@ -46,46 +56,55 @@ export const OnAirList = ({ currentChannelId }: { currentChannelId?: number }) =
         const jikkyo =
           program &&
           onAirJikkyo({ ...program, channelType: channel.channelType }, jikkyoChannels.data);
+        const className = cn(
+          'flex w-full gap-3 rounded-lg p-2 text-left text-inherit no-underline hover:bg-accent disabled:opacity-50 disabled:hover:bg-transparent',
+          channel.id === currentChannelId && 'bg-accent',
+        );
+        const content = (
+          <>
+            <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <p className="min-w-0 truncate">
+                  {channel.name}
+                  {program && `　${formatTime(program.startAt)}〜${formatTime(program.endAt)}`}
+                </p>
+                {jikkyo && <JikkyoBadge jikkyo={jikkyo} />}
+              </div>
+              <p className="line-clamp-2 text-sm font-semibold leading-snug">
+                {program?.name ?? t('live.offAir')}
+              </p>
+              {program?.description && (
+                <p className="line-clamp-2 text-xs text-muted-foreground">{program.description}</p>
+              )}
+              {program && (
+                <div className="mt-1 h-0.5 overflow-hidden rounded bg-border">
+                  <div
+                    className="h-full bg-primary"
+                    style={{ width: `${programProgress(program, now) * 100}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </>
+        );
         return (
           <li key={channel.id}>
-            <Link
-              to={`/live/${channel.id}`}
-              className={cn(
-                'flex gap-3 rounded-lg p-2 text-inherit no-underline hover:bg-accent',
-                channel.id === currentChannelId && 'bg-accent',
-              )}
-            >
-              <ChannelLogo
-                channelId={channel.id}
-                name={channel.name}
-                hasLogo={channel.hasLogoData}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <p className="min-w-0 truncate">
-                    {channel.name}
-                    {program && `　${formatTime(program.startAt)}〜${formatTime(program.endAt)}`}
-                  </p>
-                  {jikkyo && <JikkyoBadge jikkyo={jikkyo} />}
-                </div>
-                <p className="line-clamp-2 text-sm font-semibold leading-snug">
-                  {program?.name ?? t('live.offAir')}
-                </p>
-                {program?.description && (
-                  <p className="line-clamp-2 text-xs text-muted-foreground">
-                    {program.description}
-                  </p>
-                )}
-                {program && (
-                  <div className="mt-1 h-0.5 overflow-hidden rounded bg-border">
-                    <div
-                      className="h-full bg-primary"
-                      style={{ width: `${programProgress(program, now) * 100}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-            </Link>
+            {onSelect ? (
+              <button
+                type="button"
+                className={className}
+                disabled={disabled}
+                aria-current={channel.id === currentChannelId || undefined}
+                onClick={() => onSelect(channel.id)}
+              >
+                {content}
+              </button>
+            ) : (
+              <Link to={`/live/${channel.id}`} className={className}>
+                {content}
+              </Link>
+            )}
           </li>
         );
       })}

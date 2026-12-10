@@ -1385,6 +1385,140 @@
     color: #ccc;
   }
 
+  /*
+   * テレビにつないだ視聴用ページ（features/tv/TvPage.tsx）。画面いっぱいに映し、マウスのカーソルを出さない。
+   * 離れて見るので、文字は画面の幅に合わせて大きくする
+   */
+  .tv-page {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #000;
+    color: #fff;
+    cursor: none;
+  }
+
+  .tv-page .player {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    border-radius: 0;
+  }
+
+  .tv-page .player .player-video,
+  .tv-page .player .player-placeholder {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    font-size: 2vw;
+  }
+
+  .tv-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2vw;
+    height: 100%;
+    padding: 4vw;
+    text-align: center;
+  }
+
+  .tv-title {
+    font-size: 3vw;
+    font-weight: 700;
+  }
+
+  .tv-text {
+    max-width: 70vw;
+    font-size: 1.8vw;
+  }
+
+  .tv-muted {
+    color: #aaa;
+  }
+
+  .tv-error {
+    color: #f88;
+  }
+
+  .tv-code {
+    font-family: ui-monospace, monospace;
+    font-size: 9vw;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+  }
+
+  .tv-clock {
+    font-size: 10vw;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 番組の情報・知らせ・再生の状態は、映像の下の端に重ねる */
+  .tv-banner {
+    position: absolute;
+    bottom: 4vh;
+    left: 3vw;
+    display: flex;
+    align-items: center;
+    gap: 1.5vw;
+    max-width: 70vw;
+    padding: 1.2vw 1.8vw;
+    border-radius: 1vw;
+    background: rgb(0 0 0 / 0.7);
+  }
+
+  .tv-banner img {
+    width: 6vw;
+    height: auto;
+  }
+
+  .tv-banner-sub {
+    font-size: 1.4vw;
+    color: #ccc;
+  }
+
+  .tv-banner-title {
+    font-size: 2vw;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .tv-notice,
+  .tv-status,
+  .tv-offline {
+    position: absolute;
+    right: 3vw;
+    padding: 0.8vw 1.4vw;
+    border: 0;
+    border-radius: 0.8vw;
+    background: rgb(0 0 0 / 0.7);
+    color: #fff;
+    font-size: 1.4vw;
+  }
+
+  .tv-notice {
+    top: 4vh;
+  }
+
+  .tv-status {
+    bottom: 4vh;
+  }
+
+  .tv-offline {
+    top: 4vh;
+    left: 3vw;
+    right: auto;
+    color: #fc6;
+  }
+
+  /* 音を出すボタンは押せるようにカーソルを出す（普通のブラウザで開いたとき） */
+  .tv-unmute {
+    cursor: pointer;
+  }
+
   .player-controls {
     display: flex;
     flex-wrap: wrap;
