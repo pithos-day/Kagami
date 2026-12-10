@@ -4,11 +4,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { RECORDED_PAGE_SIZE, useRecordedByIds } from '../../api/epgstation/queries.ts';
 import { useDeleteFolder, useFolders, useRenameFolder } from '../../api/kagami/folders.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { EditableTitle } from '../../components/EditableTitle.tsx';
 import { t } from '../../i18n/index.ts';
-import { folderPageIds } from '../../lib/folders.ts';
+import { folderNameError, folderPageIds } from '../../lib/folders.ts';
 import { pageFromParams, withPage } from '../../lib/pageParam.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
-import { FolderNameDialog } from './FolderNameDialog.tsx';
 import { Pager } from './Pager.tsx';
 import { RecordedCard } from './RecordedCard.tsx';
 
@@ -23,7 +23,7 @@ export const RecordedFolderPage = () => {
   // ページは URL に持たせ、詳細から戻ったときに同じページを開く
   const [searchParams, setSearchParams] = useSearchParams();
   const page = pageFromParams(searchParams);
-  const [dialog, setDialog] = useState<'rename' | 'delete'>();
+  const [deleting, setDeleting] = useState(false);
 
   const folder = folders.data?.folders.find((f) => f.id === folderId);
   const { ids, total } = folderPageIds(
@@ -48,55 +48,46 @@ export const RecordedFolderPage = () => {
       {folder && (
         <>
           <div className="page-header">
-            <h1>
-              {folder.name} {t('recorded.count', { count: total })}
-            </h1>
-            {/* 名前の変更と削除は管理者だけ（server でも断る） */}
+            {/* 名前の変更と削除は管理者だけ（server でも断る）。名前は右の鉛筆から変える（クリップのタイトルと同じ） */}
+            <EditableTitle
+              value={folder.name}
+              editLabel={isAdmin ? t('folder.rename') : undefined}
+              inputLabel={t('folder.name')}
+              submitLabel={t('folder.rename.submit')}
+              problem={(name) => folderNameError(name, folders.data?.folders ?? [], folder.id)}
+              pending={rename.isPending}
+              error={null}
+              onSubmit={(name, done) => rename.mutate({ id: folder.id, name }, { onSuccess: done })}
+            >
+              <h1>
+                {folder.name} {t('recorded.count', { count: total })}
+              </h1>
+            </EditableTitle>
             {isAdmin && (
               <div className="list-actions">
                 <button
                   type="button"
-                  disabled={rename.isPending}
-                  onClick={() => setDialog('rename')}
-                >
-                  {t('folder.rename')}
-                </button>
-                <button
-                  type="button"
                   className="danger"
                   disabled={remove.isPending}
-                  onClick={() => setDialog('delete')}
+                  onClick={() => setDeleting(true)}
                 >
                   {t('common.delete')}
                 </button>
               </div>
             )}
           </div>
-          {dialog === 'rename' && (
-            <FolderNameDialog
-              title={t('folder.rename')}
-              confirmLabel={t('folder.rename.submit')}
-              folder={folder}
-              folders={folders.data?.folders}
-              onConfirm={(name) => {
-                rename.mutate({ id: folder.id, name });
-                setDialog(undefined);
-              }}
-              onCancel={() => setDialog(undefined)}
-            />
-          )}
-          {dialog === 'delete' && (
+          {deleting && (
             <ConfirmDialog
               title={t('folder.delete.confirm', { name: folder.name })}
               confirmLabel={t('common.delete')}
               danger
               onConfirm={() => {
-                setDialog(undefined);
+                setDeleting(false);
                 remove.mutate(folder.id, {
                   onSuccess: () => navigate('/recorded', { replace: true }),
                 });
               }}
-              onCancel={() => setDialog(undefined)}
+              onCancel={() => setDeleting(false)}
             >
               <p className="program-dialog-meta">{t('folder.delete.note')}</p>
             </ConfirmDialog>

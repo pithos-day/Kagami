@@ -8,25 +8,16 @@ import { folderNameError } from '../../lib/folders.ts';
 type Props = {
   title: string;
   confirmLabel: string;
-  /** 名前を変えるときのフォルダ。作るときは undefined */
-  folder?: Folder;
   /** 名前が重ならないかを見るフォルダの一覧。まだ取れていなければ undefined（server に任せる） */
   folders: Folder[] | undefined;
   onConfirm: (name: string) => void;
   onCancel: () => void;
 };
 
-/** フォルダの名前を入れるダイアログ（作る・名前を変える） */
-export const FolderNameDialog = ({
-  title,
-  confirmLabel,
-  folder,
-  folders,
-  onConfirm,
-  onCancel,
-}: Props) => {
-  const [name, setName] = useState(folder?.name ?? '');
-  const error = name.trim() === '' ? undefined : folderNameError(name, folders ?? [], folder?.id);
+/** 作るフォルダの名前を入れるダイアログ（名前を変えるときは、フォルダのページの鉛筆から） */
+export const FolderNameDialog = ({ title, confirmLabel, folders, onConfirm, onCancel }: Props) => {
+  const [name, setName] = useState('');
+  const error = name.trim() === '' ? undefined : folderNameError(name, folders ?? []);
   return (
     <ConfirmDialog
       title={title}
