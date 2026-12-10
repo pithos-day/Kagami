@@ -219,3 +219,49 @@ func TestThumbnailsWithFFmpeg(t *testing.T) {
 		t.Fatal("プレイリストがない")
 	}
 }
+
+// TestAudioGapWithFFmpeg は放送の音声が数秒途切れても（受信を始めた直後など）、どのセグメントにも音声が入ることを確かめる。
+// 映像だけのセグメントがあると、ブラウザはそこで再生が止まる
+func TestAudioGapWithFFmpeg(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg がありません")
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe がありません")
+	}
+	dir := t.TempDir()
+	// 1.5〜5 秒の音声を抜いた（時刻はそのまま飛ぶ）TS
+	in, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-f", "lavfi", "-i", "testsrc2=s=1440x1080:r=30000/1001:d=8", "-f", "lavfi", "-i", "sine=d=8",
+		"-af", "aselect='not(between(t,1.5,5))'",
+		"-c:v", "mpeg2video", "-c:a", "aac", "-f", "mpegts", "pipe:1").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, _ := FindQuality("480p")
+	s := liveWith(encoding.Software)
+	s.Preset = "ultrafast"
+	cmd := exec.Command(ffmpeg, Encoder{Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], false)...)
+	cmd.Dir = dir
+	cmd.Stdin = bytes.NewReader(in)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	segments, _ := filepath.Glob(filepath.Join(dir, "seg*.ts"))
+	if len(segments) < 5 {
+		t.Fatalf("セグメントが少ない: %v", segments)
+	}
+	// 最後のセグメントは映像の端数だけのことがあるので見ない
+	for _, seg := range segments[:len(segments)-1] {
+		out, err := exec.Command(ffprobe, "-v", "error", "-select_streams", "a",
+			"-show_entries", "packet=pts_time", "-of", "csv=p=0", seg).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(bytes.TrimSpace(out)) == 0 {
+			t.Errorf("%s に音声がない", filepath.Base(seg))
+		}
+	}
+}

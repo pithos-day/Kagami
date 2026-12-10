@@ -64,6 +64,9 @@ func (e Encoder) settings() encoding.Live {
 	return e.Settings
 }
 
+// AudioGapFilter は音声の途切れを無音で埋め、最初の音声が映像より遅れて始まるときも頭を無音で補うフィルター
+const AudioGapFilter = "aresample=async=1:first_pts=0"
+
 // DeinterlaceFilter は CPU で変換するときの、インターレース解除のフィルター（後ろにつなぐ , まで）。none なら空
 func DeinterlaceFilter(mode string) string {
 	if mode == "none" {
@@ -140,7 +143,10 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []st
 	if src.Kind == Live {
 		args = append(args, "-force_key_frames", initKeyFrames())
 	}
+	// 放送の音声が途切れた区間（受信を始めた直後に数秒ないことがある）は無音で埋める。
+	// 映像だけのセグメントがあると、ブラウザは映像と音声がそろった区間しか再生できず、そこで止まる
 	args = append(args,
+		"-af", AudioGapFilter,
 		"-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", strconv.Itoa(q.AudioBitrate)+"k",
 	)
 
