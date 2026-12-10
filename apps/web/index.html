@@ -8,7 +8,7 @@
     <!-- アプリ名は設定（APP_NAME）で変えられるので、読み込んでから付ける -->
     <title></title>
     <script>
-      // 外観設定のテーマを描画の前に付ける（src/lib/theme.ts と同じ判定）
+      // 外観設定のテーマを描画の前に付ける（src/lib/theme.ts と同じ判定。既定の system は src/lib/settingDefaults.ts）
       try {
         const stored = localStorage.getItem('kagami.theme');
         const dark =

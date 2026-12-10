@@ -1,8 +1,8 @@
 import { createStoredFlag, createStoredStore } from '../../lib/storedStore.ts';
 import { type CommentColumn, type CommentColumns, parseCommentColumns } from './commentList.ts';
 
-/** コメントリストを開いているか。最初は閉じておき、アカウントに保存する */
-const openSetting = createStoredFlag('kagami.commentList.open', false, { sync: true });
+/** コメントリストを開いているか。アカウントに保存する */
+const openSetting = createStoredFlag('kagami.commentList.open', { sync: true });
 
 export const useCommentListOpen = () => [openSetting.use(), openSetting.set] as const;
 

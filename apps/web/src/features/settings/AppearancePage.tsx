@@ -9,12 +9,9 @@ import { Label } from '../../components/ui/label.tsx';
 import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { type ThemeSetting, useThemeSetting } from '../../lib/theme.ts';
-import {
-  DEFAULT_COMMENT_APPEARANCE,
-  setCommentAppearance,
-  useCommentAppearance,
-} from '../jikkyo/commentStyle.ts';
+import { setCommentAppearance, useCommentAppearance } from '../jikkyo/commentStyle.ts';
 import { type ScreenshotOverlay, screenshotOverlaySetting } from '../player/playerPrefs.ts';
 import { clipboardImageUnavailable } from '../player/screenshot.ts';
 import { useScreenshotClipboardSetting } from '../player/useScreenshotSetting.ts';
@@ -127,7 +124,10 @@ const CommentSettings = () => {
       title={t('appearance.comments')}
       description={t('appearance.comments.description')}
       footer={
-        <Button variant="outline" onClick={() => setCommentAppearance(DEFAULT_COMMENT_APPEARANCE)}>
+        <Button
+          variant="outline"
+          onClick={() => setCommentAppearance(settingDefaults['kagami.commentAppearance'])}
+        >
           {t('appearance.reset')}
         </Button>
       }

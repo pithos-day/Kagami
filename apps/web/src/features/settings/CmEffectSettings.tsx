@@ -3,7 +3,8 @@ import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
-import { type CmEffect, DEFAULT_CM_EFFECT } from '../../lib/cmEffect.ts';
+import type { CmEffect } from '../../lib/cmEffect.ts';
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 import { cmEffectSetting } from '../player/playerPrefs.ts';
 
@@ -11,6 +12,8 @@ import { cmEffectSetting } from '../player/playerPrefs.ts';
  * ライブ・録画の CM の間の音量と明るさ（0〜100 %）。再生バーに黄色で出している CM の区間に効く。
  * 試験的な機能を表示していなければ効かないので、選べないようにする
  */
+const DEFAULT_CM_EFFECT = settingDefaults['kagami.player.cmEffect'];
+
 export const CmEffectSettings = () => {
   const effect = cmEffectSetting.use();
   const shown = useExperimental();

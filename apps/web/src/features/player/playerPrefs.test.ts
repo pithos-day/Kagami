@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  clampRate,
-  DEFAULT_SCREENSHOT_OVERLAY,
-  formatRate,
-  parseScreenshotOverlay,
-} from './playerPrefs.ts';
+import { settingDefaults } from '../../lib/settingDefaults.ts';
+import { clampRate, formatRate, parseScreenshotOverlay } from './playerPrefs.ts';
+
+const DEFAULT_SCREENSHOT_OVERLAY = settingDefaults['kagami.screenshot.overlay'];
 
 describe('parseScreenshotOverlay', () => {
   it('保存がなければすべて重ねる', () => {

@@ -1,12 +1,11 @@
 import type { Span } from './cmDetect.ts';
+import { settingDefaults } from './settingDefaults.ts';
 
 /**
  * CM の区間を再生している間の音量と映像の明るさ（試験的な機能。0〜100 %）。
- * 再生バーに黄色で出している CM の区間に入ったら下げ、出たら戻す。既定はどちらも 100 %（変えない）
+ * 再生バーに黄色で出している CM の区間に入ったら下げ、出たら戻す
  */
 export type CmEffect = { volume: number; brightness: number };
-
-export const DEFAULT_CM_EFFECT: CmEffect = { volume: 100, brightness: 100 };
 
 const percentOr = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value)
@@ -23,9 +22,10 @@ export const parseCmEffect = (stored: string | null): CmEffect => {
   } catch {
     // 既定を使う
   }
+  const fallback = settingDefaults['kagami.player.cmEffect'];
   return {
-    volume: percentOr(value.volume, DEFAULT_CM_EFFECT.volume),
-    brightness: percentOr(value.brightness, DEFAULT_CM_EFFECT.brightness),
+    volume: percentOr(value.volume, fallback.volume),
+    brightness: percentOr(value.brightness, fallback.brightness),
   };
 };
 

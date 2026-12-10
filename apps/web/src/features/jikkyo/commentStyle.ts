@@ -1,3 +1,4 @@
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { createStoredStore } from '../../lib/storedStore.ts';
 
 /** コメントの表示の設定。アカウントにも保存する */
@@ -16,15 +17,8 @@ export type CommentAppearance = {
   positions: boolean;
 };
 
-const STORAGE_KEY = 'kagami.commentAppearance';
-export const DEFAULT_COMMENT_APPEARANCE: CommentAppearance = {
-  opacity: 0.7,
-  scale: 1,
-  heatmap: true,
-  colors: true,
-  sizes: true,
-  positions: true,
-};
+const STORAGE_KEY = 'kagami.commentAppearance' as const;
+const DEFAULT_COMMENT_APPEARANCE = settingDefaults[STORAGE_KEY];
 
 const flag = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
 

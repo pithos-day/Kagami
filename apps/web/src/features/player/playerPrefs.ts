@@ -1,18 +1,17 @@
 import { parseCmEffect } from '../../lib/cmEffect.ts';
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { createStoredFlag, createStoredStore } from '../../lib/storedStore.ts';
 
-/** 録画で放送当時の時刻を右上に出すか。既定は出さない */
-export const clockSetting = createStoredFlag('kagami.player.clock', false, { sync: true });
+/** 録画で放送当時の時刻を右上に出すか */
+export const clockSetting = createStoredFlag('kagami.player.clock', { sync: true });
 
-/** ライブで、放送中の番組の開始より前（巻き戻せる前の番組）を再生バーとコメントリストに出すか。既定は出す */
-export const beforeProgramSetting = createStoredFlag('kagami.player.beforeProgram', true, {
-  sync: true,
-});
+/** ライブで、放送中の番組の開始より前（巻き戻せる前の番組）を再生バーとコメントリストに出すか */
+export const beforeProgramSetting = createStoredFlag('kagami.player.beforeProgram', { sync: true });
 
-/** 録画で、番組の途中から録った・途中で止まったときに、録っていない部分まで再生バーを伸ばすか。既定は出す */
-export const unrecordedSetting = createStoredFlag('kagami.player.unrecorded', true, { sync: true });
+/** 録画で、番組の途中から録った・途中で止まったときに、録っていない部分まで再生バーを伸ばすか */
+export const unrecordedSetting = createStoredFlag('kagami.player.unrecorded', { sync: true });
 
-/** CM の区間を再生している間の音量と明るさ（試験的な機能）。既定はどちらも 100 % */
+/** CM の区間を再生している間の音量と明るさ（試験的な機能） */
 export const cmEffectSetting = createStoredStore(
   'kagami.player.cmEffect',
   parseCmEffect,
@@ -22,12 +21,6 @@ export const cmEffectSetting = createStoredStore(
 
 /** スクリーンショットに重ねるもの。どれもプレイヤーで表示しているときだけ重ねる */
 export type ScreenshotOverlay = { captions: boolean; comments: boolean; clock: boolean };
-
-export const DEFAULT_SCREENSHOT_OVERLAY: ScreenshotOverlay = {
-  captions: true,
-  comments: true,
-  clock: true,
-};
 
 /** 保存された値を読む。壊れていたり欠けていたりすれば、その項目は既定にする */
 export const parseScreenshotOverlay = (stored: string | null): ScreenshotOverlay => {
@@ -40,7 +33,7 @@ export const parseScreenshotOverlay = (stored: string | null): ScreenshotOverlay
   }
   const flag = (key: keyof ScreenshotOverlay) => {
     const v = value[key];
-    return typeof v === 'boolean' ? v : DEFAULT_SCREENSHOT_OVERLAY[key];
+    return typeof v === 'boolean' ? v : settingDefaults['kagami.screenshot.overlay'][key];
   };
   return { captions: flag('captions'), comments: flag('comments'), clock: flag('clock') };
 };

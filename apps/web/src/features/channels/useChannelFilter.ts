@@ -4,10 +4,10 @@ import { mainChannelIds } from '../../lib/channels.ts';
 import { createStoredFlag } from '../../lib/storedStore.ts';
 
 /** サブチャンネルを出すか。アカウントにも保存する */
-const showSubSetting = createStoredFlag('kagami.showSubChannels', false, { sync: true });
+const showSubSetting = createStoredFlag('kagami.showSubChannels', { sync: true });
 
 /**
- * サブチャンネル（札幌テレビ2 など）を出すかどうか。既定は出さない。
+ * サブチャンネル（札幌テレビ2 など）を出すかどうか。
  * 番組表・視聴ページ・トップページで同じ設定を使う
  */
 export const useChannelFilter = () => {

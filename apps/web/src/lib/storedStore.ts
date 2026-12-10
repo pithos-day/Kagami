@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from 'react';
+import { type FlagKey, settingDefaults } from './settingDefaults.ts';
 
 /** アカウントにも保存する設定（preferenceSync が server と同期する） */
 type SyncedStore = {
   key: string;
+  /** いまの値 */
+  get: () => unknown;
   /** server の値で置き換える（ブラウザにも保存する。server には送り返さない） */
   applyRemote: (stored: string) => void;
 };
@@ -60,16 +63,16 @@ export const createStoredStore = <T>(
     store(next, stored);
     if (sync) onLocalChange?.(key, stored);
   };
-  if (sync) synced.set(key, { key, applyRemote: (stored) => store(parse(stored), stored) });
+  if (sync) synced.set(key, { key, get, applyRemote: (stored) => store(parse(stored), stored) });
   const use = () => useSyncExternalStore(subscribe, get, get);
   return { get, set, use, subscribe };
 };
 
-/** on / off の設定（保存の形は useStoredFlag と同じ 'on' / 'off'） */
-export const createStoredFlag = (key: string, initial: boolean, options?: { sync?: boolean }) =>
+/** on / off の設定（保存の形は useStoredFlag と同じ 'on' / 'off'）。既定は settingDefaults の値 */
+export const createStoredFlag = (key: FlagKey, options?: { sync?: boolean }) =>
   createStoredStore(
     key,
-    (stored) => (stored === null ? initial : stored === 'on'),
+    (stored) => (stored === null ? settingDefaults[key] : stored === 'on'),
     (value) => (value ? 'on' : 'off'),
     options,
   );

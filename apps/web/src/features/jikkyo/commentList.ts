@@ -1,3 +1,4 @@
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { MINUTE_MS } from '../../lib/time.ts';
 import type { Range } from '../player/timeline.ts';
 
@@ -74,15 +75,6 @@ export type CommentColumn = (typeof COMMENT_COLUMNS)[number];
 
 export type CommentColumns = Record<CommentColumn, boolean>;
 
-export const DEFAULT_COMMENT_COLUMNS: CommentColumns = {
-  no: false,
-  icon: false,
-  name: false,
-  userId: false,
-  badge: false,
-  time: true,
-};
-
 /** 保存された列の設定を読む。壊れていたり足りない項目は既定にする */
 export const parseCommentColumns = (stored: string | null): CommentColumns => {
   let value: Partial<Record<string, unknown>> = {};
@@ -94,7 +86,7 @@ export const parseCommentColumns = (stored: string | null): CommentColumns => {
   } catch {
     // 既定を使う
   }
-  const columns = { ...DEFAULT_COMMENT_COLUMNS };
+  const columns = { ...settingDefaults['kagami.commentList.columns'] };
   for (const key of COMMENT_COLUMNS) {
     const v = value[key];
     if (typeof v === 'boolean') columns[key] = v;

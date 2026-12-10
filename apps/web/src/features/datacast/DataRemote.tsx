@@ -13,7 +13,7 @@ import {
 } from './remote.ts';
 
 /** リモコンのボタンを並べているか。最初はたたんでおく（この端末だけに覚える） */
-const expandedSetting = createStoredFlag('kagami.datacast.remoteExpanded', false);
+const expandedSetting = createStoredFlag('kagami.datacast.remoteExpanded');
 
 /** 押せない理由を出しておく時間 */
 const NOTICE_MS = 3000;

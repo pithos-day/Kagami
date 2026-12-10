@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { type FlagKey, settingDefaults } from './settingDefaults.ts';
 
-/** on / off の設定。切り替えたらこのブラウザに覚えておく（保存できなくても、そのページの間は効く） */
-export const useStoredFlag = (key: string, initial: boolean) => {
+/** on / off の設定。切り替えたらこのブラウザに覚えておく（保存できなくても、そのページの間は効く）。既定は settingDefaults の値 */
+export const useStoredFlag = (key: FlagKey) => {
+  const initial = settingDefaults[key];
   const [value, setValue] = useState(() => {
     try {
       const stored = localStorage.getItem(key);

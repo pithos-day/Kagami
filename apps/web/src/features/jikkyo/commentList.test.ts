@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import {
   commentBadge,
   commentForce,
   commentOrigin,
   commentRowHeight,
   commentsInRanges,
-  DEFAULT_COMMENT_COLUMNS,
   displayUserId,
   estimateCommentLines,
   lastIndexAtOrBefore,
   parseCommentColumns,
   rawNicoId,
 } from './commentList.ts';
+
+const DEFAULT_COMMENT_COLUMNS = settingDefaults['kagami.commentList.columns'];
 
 describe('commentOrigin', () => {
   it('nicolive: で始まればニコニコ実況、それ以外は NX-Jikkyo', () => {

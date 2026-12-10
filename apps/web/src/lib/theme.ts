@@ -1,3 +1,4 @@
+import { settingDefaults } from './settingDefaults.ts';
 import { createStoredStore } from './storedStore.ts';
 
 export type ThemeSetting = 'system' | 'light' | 'dark';
@@ -14,7 +15,10 @@ export const resolveTheme = (setting: ThemeSetting, systemDark: boolean) =>
  */
 const themeSetting = createStoredStore<ThemeSetting>(
   'kagami.theme',
-  (stored) => (stored === 'light' || stored === 'dark' ? stored : 'system'),
+  (stored) =>
+    stored === 'system' || stored === 'light' || stored === 'dark'
+      ? stored
+      : settingDefaults['kagami.theme'],
   (value) => value,
   { sync: true },
 );

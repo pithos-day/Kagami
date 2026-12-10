@@ -1,0 +1,78 @@
+import type { CommentColumns } from '../features/jikkyo/commentList.ts';
+import type { CommentAppearance } from '../features/jikkyo/commentStyle.ts';
+import type { ScreenshotOverlay } from '../features/player/playerPrefs.ts';
+import type { CmEffect } from './cmEffect.ts';
+import type { ThemeSetting } from './theme.ts';
+
+/** 設定ごとの値の型（キーはブラウザの保存先と同じ。アカウントに保存する設定は server の preferenceValidators とも同じ） */
+type SettingValues = {
+  'kagami.theme': ThemeSetting;
+  'kagami.captions': boolean;
+  'kagami.comments': boolean;
+  'kagami.showSubChannels': boolean;
+  'kagami.player.clock': boolean;
+  'kagami.player.beforeProgram': boolean;
+  'kagami.player.unrecorded': boolean;
+  'kagami.player.cmEffect': CmEffect;
+  'kagami.screenshot.overlay': ScreenshotOverlay;
+  'kagami.screenshot.clipboard': boolean;
+  'kagami.commentAppearance': CommentAppearance;
+  'kagami.commentList.open': boolean;
+  'kagami.commentList.columns': CommentColumns;
+  'kagami.experimental.show': boolean;
+  'kagami.datacast.remoteExpanded': boolean;
+};
+
+export type SettingKey = keyof SettingValues;
+
+/** on / off の設定のキー */
+export type FlagKey = {
+  [K in SettingKey]: SettingValues[K] extends boolean ? K : never;
+}[SettingKey];
+
+/**
+ * 設定の既定値。ユーザーがまだ変えていない設定（保存された値が壊れているときも）はこの値になる。
+ * 既定を変えるときはここだけ直す（ja.ts の文言と同じく、各画面には書かない）。
+ * テーマの既定は index.html の先頭のスクリプトにも同じ判定がある
+ */
+export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValues[K]> } = {
+  // 外観
+  'kagami.theme': 'system',
+  'kagami.showSubChannels': false,
+  'kagami.experimental.show': false,
+
+  // プレイヤー
+  'kagami.captions': false,
+  // 録画で放送当時の時刻を右上に出すか
+  'kagami.player.clock': false,
+  // ライブで、放送中の番組の開始より前（巻き戻せる前の番組）を再生バーとコメントリストに出すか
+  'kagami.player.beforeProgram': true,
+  // 録画で、録っていない部分まで再生バーを伸ばすか
+  'kagami.player.unrecorded': true,
+  // CM の区間を再生している間の音量と明るさ（%）。100 なら変えない
+  'kagami.player.cmEffect': { volume: 100, brightness: 100 },
+  // スクリーンショットに重ねるもの（どれもプレイヤーで表示しているときだけ重ねる）
+  'kagami.screenshot.overlay': { captions: true, comments: true, clock: true },
+  'kagami.screenshot.clipboard': false,
+  'kagami.datacast.remoteExpanded': false,
+
+  // 実況コメント
+  'kagami.comments': false,
+  'kagami.commentAppearance': {
+    opacity: 0.7,
+    scale: 1,
+    heatmap: true,
+    colors: true,
+    sizes: true,
+    positions: true,
+  },
+  'kagami.commentList.open': false,
+  'kagami.commentList.columns': {
+    no: false,
+    icon: false,
+    name: false,
+    userId: false,
+    badge: false,
+    time: true,
+  },
+};
