@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { Folder as FolderIcon, LoaderCircle, Star } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   useChannels,
@@ -14,6 +14,7 @@ import { useFolders, useSetRecordedFolder } from '../../api/kagami/folders.ts';
 import {
   type RecordedArchive,
   useRecordedMeta,
+  useRetryArchive,
   useSetFavorite,
 } from '../../api/kagami/recorded.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
@@ -29,7 +30,7 @@ import { CommentList } from '../jikkyo/CommentList.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useRecordedCm } from '../player/cmMarks.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
-import { archiveGaveUp } from './archive.ts';
+import { archiveGaveUp, type PendingArchive, pendingArchive } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
 import { fileStartAt, startedLate } from './recordingStart.ts';
@@ -43,7 +44,11 @@ export const RecordedDetailPage = () => {
   const setProtected = useSetRecordedProtected();
   const deleteRecorded = useDeleteRecorded();
   const isAdmin = useIsAdmin();
-  const meta = useRecordedMeta();
+  // 保存用のエンコードが終わるか、あきらめるまで、記録を取り直して状態を出す
+  const meta = useRecordedMeta((data) => {
+    const state = pendingArchive(data.archives[recordedId], { isRecording: false })?.state;
+    return state === 'encoding' || state === 'waiting';
+  });
   const owner = meta.data?.owners[recordedId];
   const archive = meta.data?.archives[recordedId];
   const [playingFileId, setPlayingFileId] = useState<number>();
@@ -60,6 +65,13 @@ export const RecordedDetailPage = () => {
 
   // 開いたらすぐ再生する。エンコード済みの mp4 があればそちらを選ぶ（TS は変換が要り、始まるまで時間がかかる）
   const files = recorded.data?.videoFiles;
+  // エンコードが終わったら、登録された mp4 がファイルの一覧に出るよう録画を取り直す
+  const encodedId = archive?.state === 'done' ? archive.encodedVideoFileId : undefined;
+  const encodedListed = encodedId === undefined || files?.some((file) => file.id === encodedId);
+  const refetchRecorded = recorded.refetch;
+  useEffect(() => {
+    if (!encodedListed) void refetchRecorded();
+  }, [encodedListed, refetchRecorded]);
   const playingFile =
     files?.find((file) => file.id === playingFileId) ??
     // Kagami がエンコードした mp4 は字幕と副音声も使えるので、ほかの mp4 より先に選ぶ
@@ -99,6 +111,7 @@ export const RecordedDetailPage = () => {
   const thumbnail = item.thumbnails?.[0];
   const error = setProtected.error ?? deleteRecorded.error;
   const drop = item.dropLog;
+  const pending = pendingArchive(archive, item);
   // 保存用のエンコードが終わった元の TS を消す日時（保護していれば消さない）
   const tsDeleteAt =
     archive?.state === 'done' &&
@@ -249,6 +262,7 @@ export const RecordedDetailPage = () => {
                   </div>
                 </li>
               ))}
+              {pending && <PendingArchiveRow recordedId={item.id} pending={pending} />}
             </ul>
             {drop && (
               <p className="list-meta">
@@ -281,7 +295,8 @@ export const RecordedDetailPage = () => {
 };
 
 /** Kagami がエンコードした mp4 は、EPGStation では見分けられるよう「Kagami H.264」と登録している */
-const fileLabel = (name: string) => (name === 'Kagami H.264' ? 'MP4 (H.264)' : name);
+const archiveViewName = 'Kagami H.264';
+const fileLabel = (name: string) => (name === archiveViewName ? 'MP4 (H.264)' : name);
 
 /** Kagami が保存用にエンコードした mp4 に、別に残したもの */
 const archiveExtras = (archive: RecordedArchive) =>
@@ -358,5 +373,58 @@ const FavoriteButton = ({ recordedId }: { recordedId: number }) => {
       <Star className={cn(on && 'fill-amber-400 text-amber-400')} />
       <span className="tabular-nums">{count}</span>
     </Button>
+  );
+};
+
+/**
+ * まだできていない「MP4 (H.264)」の項目。エンコードの状態を出し、あきらめた録画は管理者が再試行できる。
+ * やり直しても失敗する録画（録画中、元の TS がない）は、押せなくして理由を出す
+ */
+const PendingArchiveRow = ({
+  recordedId,
+  pending,
+}: {
+  recordedId: number;
+  pending: PendingArchive;
+}) => {
+  const isAdmin = useIsAdmin();
+  const retry = useRetryArchive();
+  const status =
+    pending.state === 'encoding'
+      ? t('recorded.archive.encoding')
+      : pending.state === 'waiting'
+        ? t('recorded.archive.waiting')
+        : pending.error
+          ? t('recorded.archive.failed', { error: pending.error })
+          : t('recorded.archive.failedNoReason');
+  const blocked = pending.state === 'failed' ? pending.blocked : undefined;
+  const label =
+    pending.state === 'encoding'
+      ? t('recorded.archive.encodingButton')
+      : pending.state === 'waiting' || retry.isPending
+        ? t('recorded.archive.waitingButton')
+        : t('recorded.archive.retry');
+  return (
+    <li className="list-row">
+      <div>
+        <p className="list-title">{fileLabel(archiveViewName)}</p>
+        <p className={cn('list-meta', pending.state === 'failed' && 'error')}>{status}</p>
+        {isAdmin && blocked && (
+          <p className="list-meta">{t(`recorded.archive.blocked.${blocked}`)}</p>
+        )}
+        {retry.error && <p className="error">{retry.error.message}</p>}
+      </div>
+      {isAdmin && (
+        <div className="list-actions">
+          <button
+            type="button"
+            disabled={pending.state !== 'failed' || blocked !== undefined || retry.isPending}
+            onClick={() => retry.mutate(recordedId)}
+          >
+            {label}
+          </button>
+        </div>
+      )}
+    </li>
   );
 };

@@ -99,6 +99,15 @@ export const ja = {
   'recorded.archive.captions': '字幕',
   'recorded.archive.subAudio': '副音声',
   'recorded.archive.separator': '・',
+  'recorded.archive.encoding': '保存用にエンコードしています',
+  'recorded.archive.waiting': 'エンコードに失敗したので、もう一度エンコードするのを待っています',
+  'recorded.archive.failed': 'エンコードに失敗しました: {error}',
+  'recorded.archive.failedNoReason': 'エンコードに失敗しました',
+  'recorded.archive.retry': 'エンコードを再試行',
+  'recorded.archive.encodingButton': 'エンコード中…',
+  'recorded.archive.waitingButton': 'エンコードを再試行中…',
+  'recorded.archive.blocked.recording': '録画が終わってから再試行できます',
+  'recorded.archive.blocked.noTs': '元の TS が残っていないので再試行できません',
 
   // クリップ
   'clip.start': 'クリップを作成（X）',

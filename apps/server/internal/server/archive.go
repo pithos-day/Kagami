@@ -536,3 +536,54 @@ func (srv *Server) serveArchiveFile(name string) http.HandlerFunc {
 		http.ServeFile(w, r, path)
 	}
 }
+
+// archiveGaveUp は、エンコードに失敗して、もう自動ではやり直さない記録か
+func archiveGaveUp(a store.Archive) bool {
+	return a.State == store.ArchiveFailed && (a.Permanent || a.Attempts >= archiveMaxAttempts)
+}
+
+// retryArchive は、エンコードをあきらめた録画を、もう一度上限まで自動でやり直すようにする（管理者だけ）。
+// すぐには始めず、録画が終わってからのエンコードの順番（1 本ずつ）に入れる
+func (srv *Server) retryArchive(w http.ResponseWriter, r *http.Request) {
+	id, ok := recordedID(w, r)
+	if !ok {
+		return
+	}
+	a, ok := srv.store.Archive(id)
+	if !ok || !archiveGaveUp(a) {
+		writeError(w, http.StatusConflict, "エンコードに失敗した録画ではありません")
+		return
+	}
+	if a.Source == store.ArchiveSourceRawTS {
+		writeError(w, http.StatusConflict, "視聴したときの TS から保存した録画は、元の TS がないのでやり直せません")
+		return
+	}
+	if srv.store.IsTrashed(id) {
+		writeError(w, http.StatusConflict, "ゴミ箱の録画はやり直せません")
+		return
+	}
+	rec, err := srv.archiveRecordedByID(r.Context(), id)
+	if errors.Is(err, errRecordedNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, errEPGStationUnavailable.Error())
+		return
+	}
+	if rec.IsRecording {
+		writeError(w, http.StatusConflict, "録画中はやり直せません")
+		return
+	}
+	if _, ok := rec.ts(); !ok {
+		writeError(w, http.StatusConflict, "元の TS が残っていないのでやり直せません")
+		return
+	}
+	a.Attempts, a.Permanent, a.Error = 0, false, ""
+	if err := srv.store.SetArchive(id, a); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	srv.cfg.Logger.Info("録画のエンコードをやり直します", "recordedId", id)
+	w.WriteHeader(http.StatusNoContent)
+}

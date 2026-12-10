@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveGaveUp } from './archive.ts';
+import { archiveGaveUp, pendingArchive } from './archive.ts';
 
 describe('archiveGaveUp', () => {
   const failed = { state: 'failed', tsVideoFileId: 1, attempts: 1 } as const;
@@ -15,5 +15,45 @@ describe('archiveGaveUp', () => {
 
   it('失敗していなければ false', () => {
     expect(archiveGaveUp({ ...failed, state: 'done', attempts: 3 })).toBe(false);
+  });
+});
+
+describe('pendingArchive', () => {
+  const ts = { isRecording: false, videoFiles: [{ type: 'ts' }] };
+  const gaveUp = {
+    state: 'failed',
+    tsVideoFileId: 1,
+    attempts: 3,
+    error: 'EPGStation に登録できません',
+  } as const;
+
+  it('エンコードが終わっているか、記録がなければ出さない', () => {
+    expect(pendingArchive(undefined, ts)).toBeUndefined();
+    expect(pendingArchive({ ...gaveUp, state: 'done' }, ts)).toBeUndefined();
+  });
+
+  it('エンコード中と、自動でやり直すのを待っている失敗', () => {
+    expect(pendingArchive({ ...gaveUp, state: 'encoding' }, ts)).toEqual({ state: 'encoding' });
+    expect(pendingArchive({ ...gaveUp, attempts: 0, error: undefined }, ts)).toEqual({
+      state: 'waiting',
+    });
+  });
+
+  it('あきらめた失敗は、理由と一緒に返し、やり直せる', () => {
+    expect(pendingArchive(gaveUp, ts)).toEqual({
+      state: 'failed',
+      error: 'EPGStation に登録できません',
+      blocked: undefined,
+    });
+  });
+
+  it('録画中と、元の TS が残っていない録画はやり直せない', () => {
+    expect(pendingArchive(gaveUp, { ...ts, isRecording: true })).toMatchObject({
+      blocked: 'recording',
+    });
+    expect(
+      pendingArchive(gaveUp, { isRecording: false, videoFiles: [{ type: 'encoded' }] }),
+    ).toMatchObject({ blocked: 'noTs' });
+    expect(pendingArchive(gaveUp, { isRecording: false })).toMatchObject({ blocked: 'noTs' });
   });
 });

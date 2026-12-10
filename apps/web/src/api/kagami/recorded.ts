@@ -42,11 +42,28 @@ export type RecordedArchive = {
 
 const metaKey = ['recordedMeta'] as const;
 
-export const useRecordedMeta = () =>
+/**
+ * 録画ごとの記録。poll を渡すと、それが true のあいだ取り直し続ける（エンコードの進み具合を待つときなど）
+ */
+export const useRecordedMeta = (poll?: (meta: RecordedMeta) => boolean) =>
   useQuery({
     queryKey: metaKey,
     queryFn: () => request<RecordedMeta>('/api/kagami/recorded-meta'),
+    refetchInterval: (query) =>
+      poll && query.state.data && poll(query.state.data) ? META_POLL_MS : false,
   });
+
+const META_POLL_MS = 15 * 1000;
+
+/** エンコードをあきらめた録画を、もう一度エンコードするよう頼む（管理者だけ） */
+export const useRetryArchive = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (recordedId: number) =>
+      request<void>(`/api/kagami/recorded/${recordedId}/archive/retry`, { method: 'POST' }),
+    onSettled: () => client.invalidateQueries({ queryKey: metaKey }),
+  });
+};
 
 /** お気に入りにする・外す。押してすぐ表示に反映する */
 export const useSetFavorite = () => {

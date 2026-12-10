@@ -180,6 +180,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireUser(http.HandlerFunc(srv.putProgress)))
 	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireUser(srv.serveArchiveFile(captionsFile)))
 	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
+	mux.Handle("POST /api/kagami/recorded/{id}/archive/retry", srv.requireAdmin(http.HandlerFunc(srv.retryArchive)))
 
 	mux.Handle("GET /api/kagami/rawts", srv.requireUser(http.HandlerFunc(srv.rawCoverage)))
 	mux.Handle("POST /api/kagami/rawts/save", srv.requireUser(http.HandlerFunc(srv.saveFromRawTS)))

@@ -469,3 +469,69 @@ func TestArchiveWaitsForEPGStationToCollect(t *testing.T) {
 		t.Fatalf("受け取ったあとの記録: %+v", a)
 	}
 }
+
+func TestRetryArchive(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s := newTestStore(t)
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ctx := context.Background()
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: 100, VideoFiles: []archiveVideoFile{
+		{ID: 11, Type: "ts"},
+		// 前の失敗で残った mp4
+		{ID: 12, Type: "encoded", Name: archiveViewName},
+	}}
+	retry := func() int {
+		req := httptest.NewRequest(http.MethodPost, "/api/kagami/recorded/1/archive/retry", nil)
+		req.SetPathValue("id", "1")
+		w := httptest.NewRecorder()
+		srv.retryArchive(w, req)
+		return w.Code
+	}
+
+	// 自動でやり直す失敗のうちはボタンでは受け付けない
+	_ = s.SetArchive(1, store.Archive{State: store.ArchiveFailed, TSVideoFileID: 11, Attempts: 1, Error: "止まりました"})
+	if code := retry(); code != http.StatusConflict {
+		t.Fatalf("まだ自動でやり直す失敗: %d", code)
+	}
+
+	gaveUp := store.Archive{State: store.ArchiveFailed, TSVideoFileID: 11, Attempts: archiveMaxAttempts, Error: "EPGStation に登録できません"}
+	_ = s.SetArchive(1, gaveUp)
+	// 録画中と、TS が残っていない録画は断る
+	f.recorded[1].IsRecording = true
+	if code := retry(); code != http.StatusConflict {
+		t.Fatalf("録画中: %d", code)
+	}
+	f.recorded[1].IsRecording = false
+	files := f.recorded[1].VideoFiles
+	f.recorded[1].VideoFiles = files[1:]
+	if code := retry(); code != http.StatusConflict {
+		t.Fatalf("TS がない: %d", code)
+	}
+	f.recorded[1].VideoFiles = files
+	// EPGStation が答えなければ、確かめられないので断る
+	f.unavailable = true
+	if code := retry(); code != http.StatusBadGateway {
+		t.Fatalf("EPGStation が答えない: %d", code)
+	}
+	f.unavailable = false
+	if a, _ := s.Archive(1); a.Attempts != archiveMaxAttempts {
+		t.Fatalf("断ったのに記録を変えた: %+v", a)
+	}
+
+	// 受け付けたら回数を戻し、次の回で前の mp4 を消してから始める
+	if code := retry(); code != http.StatusNoContent {
+		t.Fatalf("やり直し: %d", code)
+	}
+	if a, _ := s.Archive(1); a.State != store.ArchiveFailed || a.Attempts != 0 || a.Error != "" {
+		t.Fatalf("受け付けたあとの記録: %+v", a)
+	}
+	if err := srv.stepArchive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.started) != 1 || f.started[0]["recordedId"] != 1.0 || len(f.deleted) != 1 || f.deleted[0] != "12" {
+		t.Fatalf("始めたジョブ: %+v、消したファイル: %v", f.started, f.deleted)
+	}
+	if a, _ := s.Archive(1); a.State != store.ArchiveEncoding || a.Attempts != 1 {
+		t.Fatalf("始めたあとの記録: %+v", a)
+	}
+}
