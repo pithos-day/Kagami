@@ -1,6 +1,5 @@
-import { cn } from 'cn';
-import { Captions, MessageSquareText, Power, Volume2, VolumeX } from 'lucide-react';
-import { type FormEvent, useRef, useState } from 'react';
+import { Captions, MessageSquareText, Plus, Power, Volume2, VolumeX } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
@@ -41,6 +40,7 @@ export const RemotePage = () => {
   const navigate = useNavigate();
   const tvs = useTvs();
   const isAdmin = useIsAdmin();
+  const [registering, setRegistering] = useState(false);
 
   if (tvs.error) return <p className="error p-4">{tvs.error.message}</p>;
   if (!tvs.data) return <p className="muted p-4">{t('common.loading')}</p>;
@@ -55,20 +55,36 @@ export const RemotePage = () => {
           {t('tv.remote.empty', { url: `${window.location.origin}/tv` })}
         </p>
       )}
-      {tvs.data.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="tablist">
-          {tvs.data.map((tv) => (
+      {/* TV の切り替え。管理者には、右端に TV を登録する「＋」を出す */}
+      {(tvs.data.length > 1 || isAdmin) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {tvs.data.length > 1 && (
+            <div className="contents" role="tablist">
+              {tvs.data.map((tv) => (
+                <Button
+                  key={tv.id}
+                  role="tab"
+                  aria-selected={tv.id === selected?.id}
+                  variant={tv.id === selected?.id ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => navigate(`/remote/${tv.id}`, { replace: true })}
+                >
+                  {tv.name}
+                </Button>
+              ))}
+            </div>
+          )}
+          {isAdmin && (
             <Button
-              key={tv.id}
-              role="tab"
-              aria-selected={tv.id === selected?.id}
-              variant={tv.id === selected?.id ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => navigate(`/remote/${tv.id}`, { replace: true })}
+              variant="outline"
+              size="icon-sm"
+              aria-label={t('tv.register.title')}
+              title={t('tv.register.title')}
+              onClick={() => setRegistering(true)}
             >
-              {tv.name}
+              <Plus aria-hidden />
             </Button>
-          ))}
+          )}
         </div>
       )}
       {selected && <TvRemote key={selected.id} tv={selected} />}
@@ -76,8 +92,16 @@ export const RemotePage = () => {
         <div className="flex flex-col gap-4 border-t pt-4">
           {/* TV を切り替えたら、名前の入力欄も選んだ TV のものにする */}
           {selected && <TvAdmin key={selected.id} tv={selected} />}
-          <RegisterTvForm onRegistered={(tv) => navigate(`/remote/${tv.id}`, { replace: true })} />
         </div>
+      )}
+      {registering && (
+        <RegisterTvDialog
+          onRegistered={(tv) => {
+            setRegistering(false);
+            navigate(`/remote/${tv.id}`, { replace: true });
+          }}
+          onCancel={() => setRegistering(false)}
+        />
       )}
     </section>
   );
@@ -365,60 +389,55 @@ const TvAdmin = ({ tv }: { tv: Tv }) => {
   );
 };
 
-/** TV の画面に出ている 6 桁のコードで TV を登録する（管理者だけ） */
-const RegisterTvForm = ({ onRegistered }: { onRegistered: (tv: Tv) => void }) => {
+/** TV の画面に出ている 6 桁のコードで TV を登録するダイアログ（管理者だけ） */
+const RegisterTvDialog = ({
+  onRegistered,
+  onCancel,
+}: {
+  onRegistered: (tv: Tv) => void;
+  onCancel: () => void;
+}) => {
   const register = useRegisterTv();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const validCode = /^\d{6}$/.test(code);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    register.mutate(
-      { code, name: name.trim() },
-      {
-        onSuccess: (tv) => {
-          setCode('');
-          setName('');
-          onRegistered(tv);
-        },
-      },
-    );
-  };
 
   return (
-    <form className="flex flex-col gap-2" onSubmit={submit}>
-      <h2 className="text-base font-bold">{t('tv.register.title')}</h2>
-      <p className="text-sm text-muted-foreground">
+    <ConfirmDialog
+      title={t('tv.register.title')}
+      confirmLabel={t('tv.register.submit')}
+      confirmDisabled={!validCode || name.trim() === '' || register.isPending}
+      onConfirm={() => register.mutate({ code, name: name.trim() }, { onSuccess: onRegistered })}
+      onCancel={onCancel}
+    >
+      <p className="program-dialog-meta">
         {t('tv.register.howto', { url: `${window.location.origin}/tv` })}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2">
         <Input
-          className={cn('w-32 font-mono tracking-widest')}
+          className="font-mono tracking-widest"
           inputMode="numeric"
           autoComplete="off"
           placeholder="000000"
           aria-label={t('tv.register.code')}
+          data-autofocus
           value={code}
           maxLength={6}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
         />
         <Input
-          className="min-w-40 flex-1"
           placeholder={t('tv.register.namePlaceholder')}
           aria-label={t('tv.register.name')}
           value={name}
           maxLength={32}
           onChange={(e) => setName(e.target.value)}
         />
-        <Button type="submit" disabled={!validCode || name.trim() === '' || register.isPending}>
-          {t('tv.register.submit')}
-        </Button>
+        {register.error && (
+          <p role="alert" className="error m-0 text-sm">
+            {register.error.message}
+          </p>
+        )}
       </div>
-      {register.error && (
-        <p role="alert" className="error text-sm">
-          {register.error.message}
-        </p>
-      )}
-    </form>
+    </ConfirmDialog>
   );
 };
