@@ -12,6 +12,7 @@ import {
   useTvs,
 } from '../../api/kagami/tvs.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { EditableTitle } from '../../components/EditableTitle.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
@@ -88,10 +89,10 @@ export const RemotePage = () => {
         </div>
       )}
       {selected && <TvRemote key={selected.id} tv={selected} />}
-      {isAdmin && (
+      {isAdmin && selected && (
         <div className="flex flex-col gap-4 border-t pt-4">
-          {/* TV を切り替えたら、名前の入力欄も選んだ TV のものにする */}
-          {selected && <TvAdmin key={selected.id} tv={selected} />}
+          {/* TV を切り替えたら、削除の確認も閉じる */}
+          <TvAdmin key={selected.id} tv={selected} />
         </div>
       )}
       {registering && (
@@ -132,7 +133,7 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-lg font-bold">{tv.name}</h2>
+          <TvName tv={tv} />
           <p className="text-sm text-muted-foreground">{status}</p>
         </div>
         {/* TV で受信しているチャンネルの受信状況（プレイヤーと同じアンテナ） */}
@@ -324,13 +325,32 @@ const ToggleButton = ({
   </Button>
 );
 
-/** TV の名前の変更と登録の削除（管理者だけ） */
-const TvAdmin = ({ tv }: { tv: Tv }) => {
+/** TV の名前。管理者は右の鉛筆から変えられる（クリップのタイトルと同じ） */
+const TvName = ({ tv }: { tv: Tv }) => {
+  const isAdmin = useIsAdmin();
   const rename = useRenameTv();
+  return (
+    <EditableTitle
+      // TV を切り替えたら、入力中の名前は捨てる
+      key={tv.id}
+      value={tv.name}
+      editLabel={isAdmin ? t('tv.admin.rename') : undefined}
+      inputLabel={t('tv.admin.name')}
+      submitLabel={t('tv.admin.renameSubmit')}
+      maxLength={32}
+      pending={rename.isPending}
+      error={rename.error}
+      onSubmit={(name, done) => rename.mutate({ id: tv.id, name }, { onSuccess: done })}
+    >
+      <h2 className="min-w-0 truncate text-lg font-bold">{tv.name}</h2>
+    </EditableTitle>
+  );
+};
+
+/** TV の登録の削除と、端末のエージェントの状態（管理者だけ） */
+const TvAdmin = ({ tv }: { tv: Tv }) => {
   const remove = useDeleteTv();
-  const [name, setName] = useState(tv.name);
   const [confirming, setConfirming] = useState(false);
-  const trimmed = name.trim();
 
   return (
     <div className="flex flex-col gap-2">
@@ -342,33 +362,14 @@ const TvAdmin = ({ tv }: { tv: Tv }) => {
             ? t('tv.admin.agentOutdated')
             : t('tv.admin.agentReady')}
       </p>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          rename.mutate({ id: tv.id, name: trimmed });
-        }}
-      >
-        <Input
-          aria-label={t('tv.admin.name')}
-          value={name}
-          maxLength={32}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          disabled={trimmed === '' || trimmed === tv.name || rename.isPending}
-        >
-          {t('tv.admin.rename')}
-        </Button>
+      <div>
         <Button type="button" variant="destructive" onClick={() => setConfirming(true)}>
           {t('common.delete')}
         </Button>
-      </form>
-      {(rename.error ?? remove.error) && (
+      </div>
+      {remove.error && (
         <p role="alert" className="error text-sm">
-          {(rename.error ?? remove.error)?.message}
+          {remove.error.message}
         </p>
       )}
       {confirming && (

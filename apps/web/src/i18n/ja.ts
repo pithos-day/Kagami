@@ -536,6 +536,7 @@ export const ja = {
   'tv.admin.agentOutdated': '端末のエージェントは更新待ちです（しばらくすると自分で更新します）',
   'tv.admin.agentReady': '端末のエージェントはつながっていて、最新です',
   'tv.admin.rename': '名前を変える',
+  'tv.admin.renameSubmit': '変える',
   'tv.admin.deleteTitle': '{name} の登録を消しますか？',
   'tv.admin.deleteDescription':
     'TV の画面は登録用のコードに戻ります。もう一度使うときは、コードを入れて登録し直してください。',

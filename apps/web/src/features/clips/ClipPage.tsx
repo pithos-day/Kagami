@@ -1,6 +1,6 @@
 import { cn } from 'cn';
-import { Link as LinkIcon, Pencil, Star } from 'lucide-react';
-import { type FormEvent, useRef, useState } from 'react';
+import { Link as LinkIcon, Star } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   type Clip,
@@ -10,6 +10,7 @@ import {
   useSetClipFavorite,
   useTrashClip,
 } from '../../api/kagami/clips.ts';
+import { EditableTitle } from '../../components/EditableTitle.tsx';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { t } from '../../i18n/index.ts';
@@ -194,56 +195,19 @@ const ClipCommentList = ({
 /** タイトル。作った人と管理者は変えられる */
 const ClipTitle = ({ clip, canManage }: { clip: Clip; canManage: boolean }) => {
   const rename = useRenameClip();
-  const [editing, setEditing] = useState<string>();
-  if (editing === undefined) {
-    return (
-      <div className="flex items-start gap-1">
-        <h1 className="min-w-0">{clip.title}</h1>
-        {canManage && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="shrink-0 text-muted-foreground"
-            aria-label={t('clip.rename')}
-            title={t('clip.rename')}
-            onClick={() => setEditing(clip.title)}
-          >
-            <Pencil />
-          </Button>
-        )}
-      </div>
-    );
-  }
-  const valid = validClipTitle(editing);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!valid) return;
-    rename.mutate(
-      { id: clip.id, title: editing.trim() },
-      { onSuccess: () => setEditing(undefined) },
-    );
-  };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        <input
-          className="min-w-0 flex-1"
-          value={editing}
-          onChange={(e) => setEditing(e.target.value)}
-          aria-label={t('clip.editor.titleLabel')}
-          // biome-ignore lint/a11y/noAutofocus: 押したボタンの代わりに出す入力欄なので、そのまま入力できるようにする
-          autoFocus
-        />
-        <button type="submit" className="primary" disabled={!valid || rename.isPending}>
-          {t('clip.rename.submit')}
-        </button>
-        <button type="button" onClick={() => setEditing(undefined)}>
-          {t('common.cancel')}
-        </button>
-      </div>
-      {!valid && <p className="error">{t('clip.problem.title')}</p>}
-      {rename.error && <p className="error">{rename.error.message}</p>}
-    </form>
+    <EditableTitle
+      value={clip.title}
+      editLabel={canManage ? t('clip.rename') : undefined}
+      inputLabel={t('clip.editor.titleLabel')}
+      submitLabel={t('clip.rename.submit')}
+      problem={(title) => (validClipTitle(title) ? undefined : t('clip.problem.title'))}
+      pending={rename.isPending}
+      error={rename.error}
+      onSubmit={(title, done) => rename.mutate({ id: clip.id, title }, { onSuccess: done })}
+    >
+      <h1 className="min-w-0">{clip.title}</h1>
+    </EditableTitle>
   );
 };
 
