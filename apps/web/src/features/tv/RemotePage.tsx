@@ -74,7 +74,8 @@ export const RemotePage = () => {
       {selected && <TvRemote key={selected.id} tv={selected} />}
       {isAdmin && (
         <div className="flex flex-col gap-4 border-t pt-4">
-          {selected && <TvAdmin tv={selected} />}
+          {/* TV を切り替えたら、名前の入力欄も選んだ TV のものにする */}
+          {selected && <TvAdmin key={selected.id} tv={selected} />}
           <RegisterTvForm onRegistered={(tv) => navigate(`/remote/${tv.id}`, { replace: true })} />
         </div>
       )}
