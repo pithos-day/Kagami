@@ -400,6 +400,11 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     void reportTvPlayback(next);
   };
   const fail = (message: string) => {
+    // 終わりの近くで止まったのなら、開き直しても終わりから流すだけなので、終わりまで流したとする
+    if (reachedRecordedEnd(positionRef.current, duration.data)) {
+      report({ status: 'ended' });
+      return;
+    }
     setError(message);
     setFailures((f) => f + 1);
     report({ status: 'error', error: message });
