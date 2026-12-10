@@ -1,7 +1,13 @@
 package main
 
-// マウスカーソルを消す。cage はカーソルを消す設定を持たず、Chromium がカーソルを決めるまで（ページで cursor: none に
-// していても、マウスを動かすまで）自分のカーソルを描く。透明なカーソルだけのテーマを作り、cage と Chromium に使わせる
+// マウスカーソルを消す。cage はカーソルを消す設定を持たず、ページで cursor: none にしていても、
+// マウスを動かすと自分のカーソルを描く。Pi では CEC の入力デバイス（vc4-hdmi）が相対移動の軸を持つので、
+// マウスをつないでいなくても cage はポインタがあるものとして扱う。
+//
+// cage（wlroots）はテーマの名前を指定せずにカーソルを読むので、XCURSOR_PATH の中の default というテーマを使い、
+// 見つからなければ wlroots に組み込みの矢印を描く（XCURSOR_THEME は見ない）。
+// そこで透明なカーソルだけのテーマを default という名前で作り、XCURSOR_PATH をそこだけにする。
+// Chromium も同じテーマを使う（XCURSOR_THEME）
 
 import (
 	"bytes"
@@ -10,7 +16,8 @@ import (
 	"path/filepath"
 )
 
-const hiddenCursorTheme = "kagami-hidden"
+// cage は名前を指定せずに読むので、default でなければならない
+const hiddenCursorTheme = "default"
 
 // cage（wlroots）と Chromium が使うカーソルの名前
 var cursorNames = []string{"default", "left_ptr", "pointer", "text", "hand2", "xterm"}
