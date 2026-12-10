@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -135,6 +136,9 @@ func (a *agent) session(parent context.Context) error {
 }
 
 func (a *agent) startBrowser() (*exec.Cmd, error) {
+	if err := disableTranslate(a.st.path("chromium")); err != nil {
+		a.log.Warn("Chromium の翻訳を切れません", "err", err)
+	}
 	argv := append([]string{}, a.cfg.browser()...)
 	cache := filepath.Join(os.TempDir(), "kagami-tv-cache")
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
@@ -153,6 +157,9 @@ func (a *agent) startBrowser() (*exec.Cmd, error) {
 		"--disable-session-crashed-bubble",
 		"--disable-infobars",
 		"--disable-features=Translate,MediaRouter",
+		// 視聴用ページは日本語。UI の言語（OS のロケール）と違うと、Chromium が翻訳を勧めてくる
+		"--lang=ja",
+		"--accept-lang=ja",
 		// 音ありで自動再生する（TV の前で再生のボタンを押す人はいない）
 		"--autoplay-policy=no-user-gesture-required",
 	)
@@ -345,4 +352,35 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	case <-time.After(d):
 		return nil
 	}
+}
+
+// disableTranslate はプロファイルの設定で翻訳を切る（今の Chromium では --disable-features=Translate が効かない）。
+// ほかの設定は Chromium が書いたものを残す
+func disableTranslate(profile string) error {
+	path := filepath.Join(profile, "Default", "Preferences")
+	prefs := map[string]any{}
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &prefs); err != nil {
+			prefs = map[string]any{}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	translate, _ := prefs["translate"].(map[string]any)
+	if translate == nil {
+		translate = map[string]any{}
+	}
+	if translate["enabled"] == false {
+		return nil
+	}
+	translate["enabled"] = false
+	prefs["translate"] = translate
+	b, err := json.Marshal(prefs)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o600)
 }

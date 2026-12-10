@@ -134,3 +134,24 @@ func TestUpdater(t *testing.T) {
 		t.Fatalf("同じなら何もしない: %v", err)
 	}
 }
+
+func TestDisableTranslate(t *testing.T) {
+	dir := t.TempDir()
+	if err := disableTranslate(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "Default", "Preferences")
+	if b, _ := os.ReadFile(path); string(b) != `{"translate":{"enabled":false}}` {
+		t.Fatalf("新しく書く: %s", b)
+	}
+	// Chromium が書いたほかの設定は残す
+	if err := os.WriteFile(path, []byte(`{"profile":{"name":"x"},"translate":{"enabled":true,"x":1}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := disableTranslate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != `{"profile":{"name":"x"},"translate":{"enabled":false,"x":1}}` {
+		t.Fatalf("ほかの設定を残す: %s", b)
+	}
+}
