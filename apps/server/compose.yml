@@ -1,6 +1,8 @@
 services:
   server:
-    build: .
+    build:
+      context: ../..
+      dockerfile: apps/server/Dockerfile
     image: kagami-server:local
     container_name: kagami-server
     environment:

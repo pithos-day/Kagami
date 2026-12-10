@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "pnpm --filter @kagami/web dev",
     "build": "pnpm -r build",
-    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder apps/server apps/tuner-signal)\"",
-    "lint:fix": "biome check --write . && gofmt -w apps/transcoder apps/server apps/tuner-signal",
+    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder apps/server apps/tuner-signal apps/tv-agent)\"",
+    "lint:fix": "biome check --write . && gofmt -w apps/transcoder apps/server apps/tuner-signal apps/tv-agent",
     "prepare": "husky",
     "knip": "knip",
-    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./... && go -C apps/server vet ./... && go -C apps/tuner-signal vet ./...",
+    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./... && go -C apps/server vet ./... && go -C apps/tuner-signal vet ./... && go -C apps/tv-agent vet ./...",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip",
-    "test": "pnpm -r test && go -C apps/transcoder test ./... && go -C apps/server test ./... && go -C apps/tuner-signal test ./..."
+    "test": "pnpm -r test && go -C apps/transcoder test ./... && go -C apps/server test ./... && go -C apps/tuner-signal test ./... && go -C apps/tv-agent test ./..."
   },
   "author": "pithos",
   "license": "MIT",

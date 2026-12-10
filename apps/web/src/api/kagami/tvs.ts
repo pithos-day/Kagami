@@ -34,6 +34,8 @@ export type Tv = {
   operator?: Person;
   settings: TvSettings;
   playback?: TvPlayback;
+  /** TV につないだ端末のエージェント（kagami-tv）。つながっていなければない */
+  agent?: { outdated?: boolean };
   /** TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど） */
   notice?: string;
 };

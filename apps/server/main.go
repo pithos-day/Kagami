@@ -117,6 +117,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		ClipsDir:           filepath.Join(dataDir, "clips"),
 		ThumbnailsDir:      filepath.Join(dataDir, "thumbnails"),
 		AppName:            env("APP_NAME", ""),
+		TVAgentDir:         env("TV_AGENT_DIR", ""),
 		AppIcon:            appIcon,
 		HideAbout:          about == "off",
 		Archive:            archive == "on",

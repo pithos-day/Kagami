@@ -67,6 +67,8 @@ type Config struct {
 	// Programs は終わった番組を残しておく（nil なら番組表に足さない）
 	Programs *ProgramArchive
 	Logger   *slog.Logger
+	// TVAgentDir は配る kagami-tv のバイナリ（kagami-tv-linux-arm64 など）の置き場所（空なら /usr/local/share/kagami-tv）
+	TVAgentDir string
 	// TVOfflineGrace は視聴用ページとの接続が切れてから TV をオフにするまでの時間（0 なら 90 秒）
 	TVOfflineGrace time.Duration
 }
@@ -92,6 +94,8 @@ type Server struct {
 	ruleSkips  ruleSkips
 	// tvs はテレビにつないだ視聴用ページの接続と、登録を待っているコード
 	tvs tvHub
+	// agents は配る kagami-tv のバイナリ
+	agents tvAgents
 	// background は応答を返したあとも続ける処理（テストで終わるのを待つ）
 	background sync.WaitGroup
 }
@@ -112,6 +116,10 @@ func New(cfg Config, s *store.Store) http.Handler {
 func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 10 * time.Second}}
 	srv.startTVs()
+	srv.agents.dir = cfg.TVAgentDir
+	if srv.agents.dir == "" {
+		srv.agents.dir = defaultTVAgentDir
+	}
 	srv.epg = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(cfg.EPGStationURL)
@@ -245,6 +253,11 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.HandleFunc("GET /api/tv/self", srv.selfTV)
 	mux.HandleFunc("GET /api/tv/events", srv.selfTVEvents)
 	mux.HandleFunc("POST /api/tv/report", srv.reportTV)
+	// TV につないだ端末で動く kagami-tv の配布と接続（tv_agent.go）
+	mux.HandleFunc("GET /api/tv/agent/manifest", srv.tvAgentManifest)
+	mux.HandleFunc("GET /api/tv/agent/install.sh", srv.tvAgentInstall)
+	mux.HandleFunc("GET /api/tv/agent/events", srv.tvAgentEvents)
+	mux.HandleFunc("GET /api/tv/agent/{file}", srv.tvAgentBinary)
 	mux.Handle("GET /api/kagami/tvs", srv.requireUser(http.HandlerFunc(srv.listTVs)))
 	mux.Handle("GET /api/kagami/tvs/events", srv.requireUser(http.HandlerFunc(srv.tvEvents)))
 	mux.Handle("POST /api/kagami/tvs", srv.requireAdmin(http.HandlerFunc(srv.registerTV)))

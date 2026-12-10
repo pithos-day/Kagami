@@ -76,6 +76,14 @@ type tvView struct {
 	Playback  *tvPlayback      `json:"playback,omitempty"`
 	// Notice は TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど）。次に操作すると消える
 	Notice string `json:"notice,omitempty"`
+	// Agent は端末で動く kagami-tv（Chromium の起動と CEC を受け持つ）がつながっているか。
+	// Connected は視聴用ページのほうで、操作できるかはそちらで決める
+	Agent *tvAgentView `json:"agent,omitempty"`
+}
+
+type tvAgentView struct {
+	// Outdated は server が配っているものと違うバイナリで動いている（更新を待っている）
+	Outdated bool `json:"outdated,omitempty"`
 }
 
 type tvPairing struct {
@@ -93,6 +101,8 @@ type tvHub struct {
 	playback map[string]tvPlayback
 	notices  map[string]string
 	subs     map[chan struct{}]struct{}
+	// agents は TV ごとの kagami-tv の接続と、名乗ったバイナリの SHA-256
+	agents map[string]map[chan struct{}]string
 	// offline は接続が切れた TV をオフにするタイマー（つなぎ直したら止める）
 	offline map[string]*time.Timer
 	// onOffline は猶予を過ぎても接続がない TV で呼ぶ（Server が設定する）
@@ -107,6 +117,41 @@ func (h *tvHub) init() {
 	h.notices = map[string]string{}
 	h.subs = map[chan struct{}]struct{}{}
 	h.offline = map[string]*time.Timer{}
+	h.agents = map[string]map[chan struct{}]string{}
+}
+
+func (h *tvHub) subscribeAgent(tvID, sha string) chan struct{} {
+	ch := make(chan struct{}, 1)
+	h.mu.Lock()
+	h.subs[ch] = struct{}{}
+	if h.agents[tvID] == nil {
+		h.agents[tvID] = map[chan struct{}]string{}
+	}
+	h.agents[tvID][ch] = sha
+	h.mu.Unlock()
+	h.changed()
+	return ch
+}
+
+func (h *tvHub) unsubscribeAgent(ch chan struct{}, tvID string) {
+	h.mu.Lock()
+	delete(h.subs, ch)
+	delete(h.agents[tvID], ch)
+	if len(h.agents[tvID]) == 0 {
+		delete(h.agents, tvID)
+	}
+	h.mu.Unlock()
+	h.changed()
+}
+
+// agentSHA は TV の kagami-tv が名乗った SHA-256。つながっていなければ false
+func (h *tvHub) agentSHA(tvID string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, sha := range h.agents[tvID] {
+		return sha, true
+	}
+	return "", false
 }
 
 // watchOfflineLocked は、猶予のあいだに TV がつながらなければ onOffline を呼ぶ。h.mu を持って呼ぶ
@@ -394,6 +439,9 @@ func (srv *Server) tvView(tv store.TV) tvView {
 	}
 	v.Notice = srv.tvs.notices[tv.ID]
 	srv.tvs.mu.Unlock()
+	if sha, ok := srv.tvs.agentSHA(tv.ID); ok {
+		v.Agent = &tvAgentView{Outdated: !srv.agents.current(sha)}
+	}
 	return v
 }
 
@@ -412,7 +460,7 @@ func (srv *Server) listTVs(w http.ResponseWriter, _ *http.Request) {
 
 // tvEvents はスマホ向け。TV の一覧と状態を、変わるたびに送る
 func (srv *Server) tvEvents(w http.ResponseWriter, r *http.Request) {
-	srv.serveTVEvents(w, r, "", func() (any, bool) { return srv.tvViews(), true })
+	srv.serveTVEvents(w, r, srv.tvs.attach(""), func() (any, bool) { return srv.tvViews(), true })
 }
 
 // selfTV は視聴用ページ向け。登録されていれば自分の状態を返す
@@ -432,24 +480,36 @@ func (srv *Server) selfTVEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "この TV は登録されていません")
 		return
 	}
-	srv.serveTVEvents(w, r, tv.ID, func() (any, bool) {
-		latest, ok := srv.store.TV(tv.ID)
+	srv.serveTVEvents(w, r, srv.tvs.attach(tv.ID), srv.selfSnapshot(tv.ID))
+}
+
+func (srv *Server) selfSnapshot(tvID string) func() (any, bool) {
+	return func() (any, bool) {
+		latest, ok := srv.store.TV(tvID)
 		if !ok {
 			return nil, false
 		}
 		return srv.tvView(latest), true
-	})
+	}
+}
+
+// attach は視聴用ページ（tvID が空ならスマホ）の SSE の接続を数える
+func (h *tvHub) attach(tvID string) func() (chan struct{}, func()) {
+	return func() (chan struct{}, func()) {
+		ch := h.subscribe(tvID)
+		return ch, func() { h.unsubscribe(ch, tvID) }
+	}
 }
 
 // serveTVEvents は snapshot を SSE で送り、変わるたびに送り直す。snapshot が false を返したら終える
-func (srv *Server) serveTVEvents(w http.ResponseWriter, r *http.Request, tvID string, snapshot func() (any, bool)) {
+func (srv *Server) serveTVEvents(w http.ResponseWriter, r *http.Request, attach func() (chan struct{}, func()), snapshot func() (any, bool)) {
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 
-	ch := srv.tvs.subscribe(tvID)
-	defer srv.tvs.unsubscribe(ch, tvID)
+	ch, detach := attach()
+	defer detach()
 	ticker := time.NewTicker(tvKeepAlive)
 	defer ticker.Stop()
 
@@ -651,7 +711,11 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 
 // ---- TV の認証 ----
 
+// currentTV は Cookie（視聴用ページ）か Authorization: Bearer（kagami-tv）のトークンを持つ TV
 func (srv *Server) currentTV(r *http.Request) (store.TV, bool) {
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return srv.store.TVByToken(token)
+	}
 	c, err := r.Cookie(tvCookieName)
 	if err != nil {
 		return store.TV{}, false

@@ -1,0 +1,136 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func TestOSDName(t *testing.T) {
+	cases := map[string]string{
+		"":                     "Kagami",
+		"Kagami":               "Kagami",
+		"  WebTV  ":            "WebTV",
+		"リビングのテレビ":             "Kagami",
+		"A very long app name": "A very long ap",
+		"tab\tname":            "Kagami",
+	}
+	for in, want := range cases {
+		if got := osdName(in); got != want {
+			t.Errorf("osdName(%q) = %q、%q のはず", in, got, want)
+		}
+	}
+}
+
+func TestParsePhysAddr(t *testing.T) {
+	out := "Driver Info:\n\tDriver Name                : vc4_hdmi\n\tPhysical Address           : 1.0.0.0\n"
+	if got := parsePhysAddr(out); got != "1.0.0.0" {
+		t.Fatalf("物理アドレス: %q", got)
+	}
+	if got := parsePhysAddr("\tPhysical Address           : f.f.f.f\n"); got != "" {
+		t.Fatalf("つながっていない口は空: %q", got)
+	}
+}
+
+func TestConfig(t *testing.T) {
+	st := state{dir: t.TempDir()}
+	if _, err := normalizeServer("192.168.11.33:20003"); err == nil {
+		t.Fatal("http:// のない URL は断る")
+	}
+	if _, err := normalizeServer("http://kagami/sub"); err == nil {
+		t.Fatal("パスの付いた URL は断る")
+	}
+	if err := os.WriteFile(st.path("config.json"), []byte(`{"server":"http://old:1","debugPort":9300}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.setServer("http://192.168.11.33:20003/"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := st.loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server != "http://192.168.11.33:20003" || cfg.debugPort() != 9300 {
+		t.Fatalf("server だけを書き換え、ほかは残す: %+v", cfg)
+	}
+	if !cfg.cecEnabled() || cfg.browser()[0] != "cage" {
+		t.Fatalf("既定は CEC を使い、cage で起動する: %+v", cfg)
+	}
+
+	if st.token() != "" {
+		t.Fatal("最初はトークンがない")
+	}
+	if err := st.setToken("abc"); err != nil {
+		t.Fatal(err)
+	}
+	if st.token() != "abc" {
+		t.Fatalf("トークン: %q", st.token())
+	}
+	if fi, _ := os.Stat(st.path("token")); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("トークンは本人だけが読める: %v", fi.Mode())
+	}
+	if err := st.setToken(""); err != nil || st.token() != "" {
+		t.Fatalf("トークンを消す: %v", err)
+	}
+}
+
+// 配っているものが違えば、取ってきて確かめてから入れ替える
+func TestUpdater(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "kagami-tv")
+	old := []byte("#!/bin/sh\necho old\n")
+	if err := os.WriteFile(exe, old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+	next := []byte("#!/bin/sh\necho new\n")
+	served := next
+	key := runtime.GOOS + "-" + runtime.GOARCH
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tv/agent/manifest":
+			_ = json.NewEncoder(w).Encode(map[string]any{"files": map[string]any{
+				key: map[string]string{"sha256": sum(next), "path": "/api/tv/agent/bin"},
+			}})
+		case "/api/tv/agent/bin":
+			_, _ = w.Write(served)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u := &updater{k: newKagami(srv.URL), exe: exe, sha: sum(old), log: func(string, ...any) {}}
+
+	// 途中で壊れたもの（SHA-256 が違う）は入れない
+	served = []byte("broken")
+	if err := u.check(context.Background()); err == nil || errors.Is(err, errUpdated) {
+		t.Fatalf("SHA-256 が違えば入れ替えない: %v", err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != string(old) {
+		t.Fatal("入れ替えに失敗したら今のまま")
+	}
+
+	served = next
+	if err := u.check(context.Background()); !errors.Is(err, errUpdated) {
+		t.Fatalf("新しいものに入れ替える: %v", err)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != string(next) {
+		t.Fatal("新しいものになっている")
+	}
+	if b, _ := os.ReadFile(exe + ".prev"); string(b) != string(old) {
+		t.Fatal("前のものを .prev に残す")
+	}
+
+	u.sha = sum(next)
+	if err := u.check(context.Background()); err != nil {
+		t.Fatalf("同じなら何もしない: %v", err)
+	}
+}

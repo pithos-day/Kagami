@@ -3,8 +3,14 @@ package server
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -349,4 +355,92 @@ func TestTVOffline(t *testing.T) {
 	if code, _ := e.control(e.member, `{"power":false}`); code != 200 {
 		t.Fatalf("つながっていない TV も消せる: %d", code)
 	}
+}
+
+// kagami-tv の配布と、TV のトークン（Bearer）での接続
+func TestTVAgent(t *testing.T) {
+	agentDir := t.TempDir()
+	bin := []byte("kagami-tv arm64")
+	if err := os.WriteFile(filepath.Join(agentDir, "kagami-tv-linux-arm64"), bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, "secret.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := newTVEnvWith(t, func(c *Config) { c.TVAgentDir = agentDir })
+	anon := e.client()
+
+	code, body := e.do(anon, "GET", "/api/tv/agent/manifest", "")
+	sum := sha256.Sum256(bin)
+	sha := hex.EncodeToString(sum[:])
+	if code != 200 || !strings.Contains(body, `"linux-arm64":{"sha256":"`+sha+`","path":"/api/tv/agent/kagami-tv-linux-arm64"}`) {
+		t.Fatalf("manifest: %d %s", code, body)
+	}
+	if code, body := e.do(anon, "GET", "/api/tv/agent/kagami-tv-linux-arm64", ""); code != 200 || body != string(bin) {
+		t.Fatalf("バイナリ: %d %q", code, body)
+	}
+	for _, p := range []string{"/api/tv/agent/secret.txt", "/api/tv/agent/..%2fkagami.json"} {
+		if code, _ := e.do(anon, "GET", p, ""); code != 404 {
+			t.Fatalf("配るもの以外は読めない %s: %d", p, code)
+		}
+	}
+	code, body = e.do(anon, "GET", "/api/tv/agent/install.sh", "")
+	if code != 200 || !strings.Contains(body, "KAGAMI_URL='"+e.srv.URL+"'") || strings.Contains(body, "@KAGAMI_URL@") {
+		t.Fatalf("install.sh に server の URL を埋め込む: %d", code)
+	}
+
+	// TV のトークンを Bearer で送る（エージェント）
+	token := e.tvToken()
+	bearer := func(method, path string) (int, string) {
+		req, _ := http.NewRequest(method, e.srv.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, _ := bearer("GET", "/api/tv/self"); code != 200 {
+		t.Fatalf("Bearer で自分の状態を読める: %d", code)
+	}
+
+	// エージェントがつないでも、視聴用ページがつながっていることにはならない
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/tv/agent/events?sha=old", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if line, _ := bufio.NewReader(res.Body).ReadString('\n'); !strings.HasPrefix(line, "data: ") {
+		t.Fatalf("エージェントにも状態を送る: %q", line)
+	}
+	v := e.waitView("エージェントがつながる", func(v tvView) bool { return v.Agent != nil })
+	if v.Connected || !v.Agent.Outdated {
+		t.Fatalf("ページはつながっておらず、エージェントは古い: %+v %+v", v, v.Agent)
+	}
+	cancel()
+	e.waitView("エージェントが切れる", func(v tvView) bool { return v.Agent == nil })
+
+	req, _ = http.NewRequest("GET", e.srv.URL+"/api/tv/agent/events?sha="+sha, nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 401 {
+		t.Fatalf("違うトークンは断る: %v %v", res.StatusCode, err)
+	}
+}
+
+// tvToken は TV のクライアントが持つ Cookie（トークン）
+func (e *tvEnv) tvToken() string {
+	u, _ := url.Parse(e.srv.URL)
+	for _, c := range e.tv.Jar.Cookies(u) {
+		if c.Name == tvCookieName {
+			return c.Value
+		}
+	}
+	e.t.Fatal("TV の Cookie がない")
+	return ""
 }

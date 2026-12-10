@@ -532,6 +532,9 @@ export const ja = {
   'tv.remote.guide': '番組表を見る',
   'tv.admin.title': '{name} の設定',
   'tv.admin.name': 'TV の名前',
+  'tv.admin.agentOffline': '端末のエージェント（kagami-tv）はつながっていません',
+  'tv.admin.agentOutdated': '端末のエージェントは更新待ちです（しばらくすると自分で更新します）',
+  'tv.admin.agentReady': '端末のエージェントはつながっていて、最新です',
   'tv.admin.rename': '名前を変える',
   'tv.admin.deleteTitle': '{name} の登録を消しますか？',
   'tv.admin.deleteDescription':

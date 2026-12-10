@@ -236,6 +236,13 @@ const TvAdmin = ({ tv }: { tv: Tv }) => {
   return (
     <div className="flex flex-col gap-2">
       <h2 className="text-base font-bold">{t('tv.admin.title', { name: tv.name })}</h2>
+      <p className="text-muted-foreground text-sm">
+        {!tv.agent
+          ? t('tv.admin.agentOffline')
+          : tv.agent.outdated
+            ? t('tv.admin.agentOutdated')
+            : t('tv.admin.agentReady')}
+      </p>
       <form
         className="flex gap-2"
         onSubmit={(e) => {
