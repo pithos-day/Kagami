@@ -279,6 +279,13 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
             // アンテナの本数か色が変わったときだけ知らせる（リモコンにはそれしか出さない）
             if (!sameLevel(reported.current?.signal, signal)) update({ signal });
           }}
+          onStallChange={(stalled) => {
+            // 再生を始めたあとで止まったときだけ知らせる（開き始めや失敗の報告は上書きしない）
+            const status = reported.current?.status;
+            if (stalled ? status === 'playing' : status === 'stalled') {
+              update({ status: stalled ? 'stalled' : 'playing' });
+            }
+          }}
           onError={(e) => {
             setError(e.message);
             setFailures((f) => f + 1);

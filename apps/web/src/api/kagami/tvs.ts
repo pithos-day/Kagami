@@ -33,7 +33,8 @@ export type TvDatacast = {
 
 /** 視聴用ページが報告した再生の状態 */
 export type TvPlayback = {
-  status: 'starting' | 'playing' | 'error';
+  /** stalled は再生を始めたあとで、映像が進まなくなっている */
+  status: 'starting' | 'playing' | 'stalled' | 'error';
   error?: string;
   channelId: number;
   signal?: TvSignal;

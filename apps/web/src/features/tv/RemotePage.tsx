@@ -171,6 +171,14 @@ const TvRemote = ({ tv }: { tv: Tv }) => {
           {t('tv.remote.playbackError', { error: tv.playback.error ?? '' })}
         </p>
       )}
+      {tv.power && tv.playback?.status === 'stalled' && (
+        <p
+          role="status"
+          className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+        >
+          {t('tv.remote.stalled')}
+        </p>
+      )}
       {control.error && (
         <p role="alert" className="error text-sm">
           {control.error.message}

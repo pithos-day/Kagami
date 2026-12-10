@@ -2,6 +2,7 @@ import type Hls from 'hls.js';
 import { useEffect, useRef } from 'react';
 import { attachCaptions } from './captions.ts';
 import { liveStartPosition } from './liveStart.ts';
+import { watchStall } from './stall.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 
 type Props = {
@@ -17,6 +18,8 @@ type Props = {
   disableRemotePlayback?: boolean;
   /** 再生の準備ができたら video と hls.js（ネイティブ再生なら undefined）を渡す。終わったら undefined */
   onMedia?: (media: Media | undefined) => void;
+  /** 再生が進まなくなったとき（true）と、また進み始めたとき（false） */
+  onStallChange?: (stalled: boolean) => void;
 };
 
 export type Media = {
@@ -35,10 +38,13 @@ export const HlsVideo = ({
   muted = false,
   disableRemotePlayback = false,
   onMedia,
+  onStallChange,
 }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
   const onMediaRef = useRef(onMedia);
   onMediaRef.current = onMedia;
+  const onStallChangeRef = useRef(onStallChange);
+  onStallChangeRef.current = onStallChange;
   const hasCaptions = captions !== undefined;
 
   useEffect(() => {
@@ -55,7 +61,13 @@ export const HlsVideo = ({
         video.src = src;
         void video.play().catch(() => {});
         onMediaRef.current?.({ video, hls: undefined });
+        const stopWatch = watchStall({
+          video,
+          fragments: () => [],
+          onStallChange: (stalled) => onStallChangeRef.current?.(stalled),
+        });
         destroy = () => {
+          stopWatch();
           onMediaRef.current?.(undefined);
           video.removeAttribute('src');
           video.load();
@@ -88,7 +100,14 @@ export const HlsVideo = ({
         void video.play().catch(() => {});
       });
       onMediaRef.current?.({ video, hls });
+      // 音声の抜けたセグメントで止まったら先へ進める（hls.js は読み込み済みとして扱い、自分では進めない）
+      const stopWatch = watchStall({
+        video,
+        fragments: () => hls.levels[Math.max(hls.currentLevel, 0)]?.details?.fragments ?? [],
+        onStallChange: (stalled) => onStallChangeRef.current?.(stalled),
+      });
       destroy = () => {
+        stopWatch();
         onMediaRef.current?.(undefined);
         hls.destroy();
       };

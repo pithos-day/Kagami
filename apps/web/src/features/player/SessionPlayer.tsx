@@ -23,6 +23,8 @@ type Props = {
   renderControls?: (media: Media, startPosition: number, datacastUrl?: string) => ReactNode;
   /** 開始に失敗したか、再生中に止まったとき */
   onError?: (error: Error) => void;
+  /** 再生が進まなくなったとき（true）と、また進み始めたとき（false） */
+  onStallChange?: (stalled: boolean) => void;
   /** プレイヤーの枠。全画面にするときに使う */
   ref?: Ref<HTMLDivElement>;
 };
@@ -39,6 +41,7 @@ export const SessionPlayer = ({
   disableRemotePlayback,
   renderControls,
   onError,
+  onStallChange,
   ref,
 }: Props) => {
   const session = usePlaybackSession(source, sourceKey, quality, onSignal);
@@ -59,6 +62,7 @@ export const SessionPlayer = ({
           muted={muted}
           disableRemotePlayback={disableRemotePlayback}
           onMedia={setMedia}
+          onStallChange={onStallChange}
           onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />
       ) : (

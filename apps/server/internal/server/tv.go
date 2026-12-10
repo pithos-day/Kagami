@@ -44,7 +44,9 @@ const (
 const (
 	tvStarting = "starting"
 	tvPlaying  = "playing"
-	tvError    = "error"
+	// tvStalled は再生を始めたあとで、映像が進まなくなっている
+	tvStalled = "stalled"
+	tvError   = "error"
 )
 
 var errTVOffline = errors.New("TV がつながっていません。TV の電源と、視聴用ページが開いているかを確かめてください")
@@ -85,7 +87,7 @@ const (
 
 func (p tvPlayback) valid() bool {
 	switch p.Status {
-	case tvStarting, tvPlaying, tvError:
+	case tvStarting, tvPlaying, tvStalled, tvError:
 	default:
 		return false
 	}

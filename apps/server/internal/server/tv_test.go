@@ -472,7 +472,15 @@ func TestTVDatacast(t *testing.T) {
 		!p.Datacast.Visible || len(p.Datacast.UsedKeys) != 2 {
 		t.Fatalf("報告した受信状況とデータ放送の状態をスマホに出す: %+v", v.Playback)
 	}
+	// 再生を始めたあとで映像が止まったら、リモコンに出す
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"stalled","channelId":5}`); code != 204 {
+		t.Fatalf("止まったことの報告: %d", code)
+	}
+	if p := e.view().Playback; p == nil || p.Status != tvStalled {
+		t.Fatalf("止まっていることをスマホに出す: %+v", p)
+	}
 	for _, bad := range []string{
+		`{"status":"frozen","channelId":5}`,
 		`{"status":"playing","channelId":5,"signal":{"packets":-1,"errors":0,"idleSeconds":0}}`,
 		`{"status":"playing","channelId":5,"datacast":{"usedKeys":["1","2","3","4","5","6","7","8","9"]}}`,
 	} {

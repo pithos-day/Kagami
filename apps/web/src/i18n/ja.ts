@@ -523,6 +523,7 @@ export const ja = {
   'tv.remote.powerOn': 'つける',
   'tv.remote.powerOff': '消す',
   'tv.remote.playbackError': 'TV で再生できませんでした: {error}',
+  'tv.remote.stalled': 'TV の映像が止まっています。続くときはチャンネルを選び直してください',
   'tv.remote.mute': '音を消す',
   'tv.remote.unmute': '音を出す',
   'tv.remote.volume': '音量',
