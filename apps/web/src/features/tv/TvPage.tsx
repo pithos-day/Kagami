@@ -21,6 +21,7 @@ import {
   type TvTransport,
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
+import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
 import {
   nextDatacastKey,
@@ -663,6 +664,8 @@ const TvFileVideo = ({
   render: (media: Media) => React.ReactNode;
 }) => {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  // 1440×1080 の放送の mp4 は、TV の Chromium では 4:3 で出て左右に黒帯が出るので、16:9 の画面いっぱいに広げる
+  const [wide, setWide] = useState(false);
   useCaptionsLayer({
     attach: () => (video && captionsUrl ? attachStoredCaptions(video, captionsUrl) : undefined),
     deps: [video, captionsUrl],
@@ -681,13 +684,18 @@ const TvFileVideo = ({
     <PlayerFrame>
       <video
         ref={setVideo}
-        className="player-video"
+        className={wide ? 'player-video tv-fill' : 'player-video'}
         src={src}
         playsInline
         disableRemotePlayback
         onLoadedMetadata={(e) => {
-          if (start) e.currentTarget.currentTime = start;
+          const v = e.currentTarget;
+          setWide(fillsWideFrame(v.videoWidth, v.videoHeight));
+          if (start) v.currentTime = start;
         }}
+        onResize={(e) =>
+          setWide(fillsWideFrame(e.currentTarget.videoWidth, e.currentTarget.videoHeight))
+        }
         onTimeUpdate={(e) => onTimeUpdate(e.currentTarget.currentTime)}
         onError={(e) => onError(e.currentTarget.error?.message || t('player.transcode.failed'))}
       >

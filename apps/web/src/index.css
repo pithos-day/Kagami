@@ -1414,6 +1414,11 @@
     font-size: 2vw;
   }
 
+  /* 画素の比が使われずに 4:3 で出る放送の mp4 を、16:9 の画面いっぱいに広げる（lib/broadcastAspect.ts） */
+  .tv-page .player .player-video.tv-fill {
+    object-fit: fill;
+  }
+
   .tv-center {
     display: flex;
     flex-direction: column;
