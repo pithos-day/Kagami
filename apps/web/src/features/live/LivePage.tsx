@@ -146,8 +146,9 @@ export const LivePage = () => {
 
   return (
     // スマホではプレイヤーを余白なしでヘッダーの下に固定し、下の番組情報や放送中の一覧だけスクロールする
-    <section className="mx-auto grid max-w-[96rem] gap-6 p-4 max-sm:gap-4 max-sm:p-0 max-sm:pb-4 lg:grid-cols-[minmax(0,1fr)_29rem]">
-      {/* スマホでは列の囲みをなくし、プレイヤーがページの最後まで上に固定されるようにする */}
+    <section className="mx-auto grid max-w-[96rem] gap-6 p-4 max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-4 max-sm:p-0 max-sm:pb-4 lg:grid-cols-[minmax(0,1fr)_29rem]">
+      {/* スマホでは列の囲みをなくし、プレイヤーがページの最後まで上に固定されるようにする。
+          囲みの min-w-0 もなくなるので、列を minmax(0,1fr) にして長い番組名などで列（とプレイヤー）が広がらないようにする */}
       <div className="flex min-w-0 flex-col gap-4 max-sm:contents">
         <div className="live-player" ref={playerBoxRef}>
           {channelId !== undefined && source && quality !== undefined && (
