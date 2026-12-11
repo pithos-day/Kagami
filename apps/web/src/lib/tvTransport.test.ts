@@ -71,15 +71,21 @@ describe('currentTransport', () => {
 
 describe('estimateWall', () => {
   it('再生中は、報告からの時間と受け取ってからの時間だけ進める', () => {
-    expect(estimateWall({ ...transport, age: 2000 }, 10_000, 13_000)).toBe(1_505_000);
+    expect(estimateWall({ ...transport, age: 2000 }, 10_000, 13_000, true)).toBe(1_505_000);
   });
 
   it('一時停止中は進めない', () => {
-    expect(estimateWall({ ...transport, paused: true, age: 2000 }, 10_000, 13_000)).toBe(1_500_000);
+    expect(estimateWall({ ...transport, paused: true, age: 2000 }, 10_000, 13_000, true)).toBe(
+      1_500_000,
+    );
+  });
+
+  it('再生していない（開き始め・止まっている・終わった）ときは進めない', () => {
+    expect(estimateWall({ ...transport, age: 2000 }, 10_000, 13_000, false)).toBe(1_500_000);
   });
 
   it('バーの終わりより先へは進めない', () => {
-    expect(estimateWall({ ...transport, wall: 1_999_000 }, 0, 10_000)).toBe(2_000_000);
+    expect(estimateWall({ ...transport, wall: 1_999_000 }, 0, 10_000, true)).toBe(2_000_000);
   });
 });
 
@@ -136,6 +142,12 @@ describe('seekSettled', () => {
   it('送る前の報告や、まだ動いていない報告では戻さない', () => {
     expect(seekSettled(pending, { ...transport, wall: 1_502_000 }, 9_000, 11_000)).toBe(false);
     expect(seekSettled(pending, { ...transport, wall: 1_100_000 }, 11_000, 11_000)).toBe(false);
+  });
+
+  it('送ったあとに届いても、送る前に読んだ位置では戻さない（10 秒戻るの直後の報告など）', () => {
+    expect(seekSettled(pending, { ...transport, wall: 1_504_000, age: 3000 }, 11_000, 11_000)).toBe(
+      false,
+    );
   });
 
   it('待ちすぎたら TV の報告に戻す', () => {

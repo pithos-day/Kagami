@@ -29,6 +29,7 @@ export const useTvPlayback = (
 ): { handle: PlaybackHandle; seek: (wall: number) => number } | undefined => {
   const transport = currentTransport(tv);
   if (!transport) return undefined;
+  const playing = tv.playback?.status === 'playing';
   const seek = (wall: number) => {
     const target = clampSeek(wall, transport);
     send({ transport: { action: 'seek', wall: target } });
@@ -36,7 +37,7 @@ export const useTvPlayback = (
   };
   return {
     handle: {
-      wallTime: () => estimateWall(transport, receivedAt, Date.now()),
+      wallTime: () => estimateWall(transport, receivedAt, Date.now(), playing),
       seek: (wall) => void seek(wall),
       ranges: () => (transport.ranges ?? []).map(([from, to]) => ({ from, to })),
     },
@@ -77,7 +78,7 @@ export const TvTransportBar = ({
       </p>
     );
   }
-  const estimated = estimateWall(transport, receivedAt, now);
+  const estimated = estimateWall(transport, receivedAt, now, tv.playback?.status === 'playing');
   const wall = dragging ?? pending?.wall ?? estimated;
   const seekTo = (target: number) => setPending({ wall: playback.seek(target), at: Date.now() });
   const atLive = live && transport.atLive && !transport.paused && pending === undefined;

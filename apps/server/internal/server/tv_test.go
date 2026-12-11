@@ -680,6 +680,16 @@ func TestTVTransport(t *testing.T) {
 	if tr == nil || tr.Wall != 1500 || !tr.Paused || tr.From != 1000 || tr.To != 2000 || len(tr.Ranges) != 1 || tr.Age < 50 {
 		t.Fatalf("再生位置と、報告からの時間をリモコンに渡す: %+v", tr)
 	}
+	// 位置を読み直さずに送り直した報告（受信状況が変わったなど）は、TV が数えた古さに server の分を足す
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"signal":{"packets":1,"errors":0,"idleSeconds":0},"transport":{"wall":1500,"from":1000,"to":2000,"age":3000}}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	if tr := e.view().Playback.Transport; tr.Age < 3000 {
+		t.Fatalf("送り直した報告で、古さが 0 に戻らない: %+v", tr)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"transport":{"wall":1500,"from":1000,"to":2000,"age":-1}}`); code != 400 {
+		t.Fatalf("古さが負の報告は断る: %d", code)
+	}
 
 	// 録画にはライブの最新がない
 	if code, _ := e.control(e.member, `{"recorded":{"id":3,"videoFileId":31,"position":0}}`); code != 200 {

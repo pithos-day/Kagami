@@ -22,10 +22,16 @@ export const currentTransport = (
 
 /**
  * いまの再生位置の見積もり。receivedAt はリモコンが報告を受け取った時刻（リモコンの時計）。
- * TV と時計を合わせなくて済むよう、TV が報告してからの時間（age）と受け取ってからの時間を足す
+ * TV と時計を合わせなくて済むよう、位置を読んでからの時間（age）と受け取ってからの時間を足す。
+ * 進めるのは再生中（playing）だけ。開き始め・止まっている・失敗・終わりまで流したときは報告の位置のまま
  */
-export const estimateWall = (t: TvTransport, receivedAt: number, now: number) =>
-  t.paused ? t.wall : Math.min(t.to, t.wall + (t.age ?? 0) + Math.max(0, now - receivedAt));
+export const estimateWall = (t: TvTransport, receivedAt: number, now: number, playing: boolean) =>
+  t.paused || !playing
+    ? t.wall
+    : Math.min(t.to, t.wall + (t.age ?? 0) + Math.max(0, now - receivedAt));
+
+/** TV が位置を読んだ時刻（リモコンの時計） */
+export const snapshotAt = (t: TvTransport, receivedAt: number) => receivedAt - (t.age ?? 0);
 
 /**
  * 再生バーで選んだ放送時刻を、動ける位置にする。バーの外はバーの端に、再生できる区間の外は一番近い区間の端にする
@@ -73,8 +79,8 @@ const SEEK_SETTLED_MS = 5000;
 const SEEK_TIMEOUT_MS = 8000;
 
 /**
- * 送ったシークの行き先をバーに出すのをやめてよいか。TV が動いたと報告したか、待ちすぎたら true。
- * 送った直後に届く報告（動く前の位置）でバーが戻らないようにする
+ * 送ったシークの行き先をバーに出すのをやめてよいか。送ったあとに読んだ位置が行き先の近くか、待ちすぎたら true。
+ * 送った直後に届く報告（動く前に読んだ位置）でバーが戻らないようにする
  */
 export const seekSettled = (
   pending: { wall: number; at: number },
@@ -83,4 +89,6 @@ export const seekSettled = (
   now: number,
 ) =>
   now - pending.at > SEEK_TIMEOUT_MS ||
-  (t !== undefined && receivedAt > pending.at && Math.abs(t.wall - pending.wall) < SEEK_SETTLED_MS);
+  (t !== undefined &&
+    snapshotAt(t, receivedAt) > pending.at &&
+    Math.abs(t.wall - pending.wall) < SEEK_SETTLED_MS);

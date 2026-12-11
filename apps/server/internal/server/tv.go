@@ -82,7 +82,8 @@ type tvTransport struct {
 	From   int64      `json:"from"`
 	To     int64      `json:"to"`
 	Ranges [][2]int64 `json:"ranges,omitempty"`
-	// Age は TV が報告してから送るまでのミリ秒（server が入れる）。リモコンは時計を合わせずに、これで今の位置を見積もる
+	// Age は Wall を読んでからのミリ秒。TV は報告するまでの時間を入れ、server は受け取ってから送るまでの時間を足す。
+	// リモコンは時計を合わせずに、これで今の位置を見積もる（位置を読み直さずに送り直した報告でも、古さが分かる）
 	Age int64 `json:"age"`
 }
 
@@ -93,7 +94,7 @@ func (t *tvTransport) valid() bool {
 	if t == nil {
 		return true
 	}
-	if t.Wall < 0 || t.From < 0 || t.To < t.From || len(t.Ranges) > maxTransportRanges {
+	if t.Wall < 0 || t.From < 0 || t.To < t.From || t.Age < 0 || len(t.Ranges) > maxTransportRanges {
 		return false
 	}
 	for _, r := range t.Ranges {
@@ -622,7 +623,7 @@ func (srv *Server) tvView(tv store.TV) tvView {
 		if p.Transport != nil {
 			// 覚えている報告は書き換えず、送るたびに報告からの時間を入れる
 			t := *p.Transport
-			t.Age = time.Since(srv.tvs.reportedAt[tv.ID]).Milliseconds()
+			t.Age += time.Since(srv.tvs.reportedAt[tv.ID]).Milliseconds()
 			p.Transport = &t
 		}
 		v.Playback = &p

@@ -265,9 +265,11 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   const reported = useRef<TvPlayback>(undefined);
   // 最後に動かしたリモコンの再生の操作。つけたときにあった操作はしない
   const seenCommand = useRef(tv.command?.seq ?? 0);
+  // 再生位置（transport）を読んだ時刻。位置を読み直さずに送り直すときも、読んでからの時間を添える
+  const transportAt = useRef(0);
   const report = (next: TvPlayback) => {
     reported.current = next;
-    void reportTvPlayback(next);
+    void reportTvPlayback(withTransportAge(next, transportAt.current));
   };
   const update = (patch: Partial<TvPlayback>) => {
     if (reported.current?.channelId === channelId) report({ ...reported.current, ...patch });
@@ -338,7 +340,10 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
                   programEnd={program?.endAt}
                   command={tv.command}
                   seen={seenCommand}
-                  onReport={(transport) => update({ transport })}
+                  onReport={(transport) => {
+                    transportAt.current = Date.now();
+                    update({ transport });
+                  }}
                 />
               }
               datacast={
@@ -424,8 +429,9 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
       recordedId: recorded.id,
     };
     reported.current = next;
-    void reportTvPlayback(next);
+    void reportTvPlayback(withTransportAge(next, transportAt.current));
   };
+  const transportAt = useRef(0);
   const seenCommand = useRef(tv.command?.seq ?? 0);
   /** position 秒から開き直す（TS の変換済みより先へシークしたとき） */
   const restartAt = (position: number) => {
@@ -529,7 +535,10 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
         }}
         command={tv.command}
         seen={seenCommand}
-        onReport={(t) => report({ transport: t })}
+        onReport={(t) => {
+          transportAt.current = Date.now();
+          report({ transport: t });
+        }}
         onResume={() => {
           const status = reported.current?.status;
           if (status === 'ended' || status === 'stalled') report({ status: 'playing' });
@@ -913,6 +922,15 @@ const TvLiveTransport = ({
     </>
   );
 };
+
+/** 送る報告の再生位置に、位置を読んでから（takenAt）の時間を入れる。リモコンはこれで今の位置を見積もる */
+const withTransportAge = (playback: TvPlayback, takenAt: number): TvPlayback =>
+  playback.transport
+    ? {
+        ...playback,
+        transport: { ...playback.transport, age: Math.max(0, Date.now() - takenAt) },
+      }
+    : playback;
 
 const sameLevel = (a: Signal | undefined, b: Signal) => {
   if (!a) return false;

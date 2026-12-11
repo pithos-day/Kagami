@@ -61,7 +61,9 @@ export type TvTransport = {
   to: number;
   /** 再生できる区間 [from, to] */
   ranges?: [number, number][];
-  /** TV が報告してから server が送るまでのミリ秒（server が入れる。TV は送らない） */
+  /**
+   * wall を読んでからのミリ秒。TV は報告するまでの時間を入れ、server は受け取ってから送るまでの時間を足す
+   */
   age?: number;
 };
 
