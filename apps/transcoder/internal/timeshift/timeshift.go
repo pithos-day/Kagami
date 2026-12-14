@@ -133,6 +133,16 @@ func (st *Store) find(key string) *archive {
 // base があれば、ffmpeg の時刻（書いた時刻）の代わりに base からの長さで放送時刻を付ける
 // （録画ファイルから変換するときは、実際の時間より速く書くことがあるため）
 func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.Time) {
+	st.ingest(ctx, key, dir, base, nil)
+}
+
+// IngestAligned は Ingest と同じく取り込み、セグメントの時刻（PROGRAM-DATE-TIME）を align で直す。
+// align はセグメントのファイルと ffmpeg が付けた時刻を受け取り、使う時刻を返す
+func (st *Store) IngestAligned(ctx context.Context, key string, dir string, align func(path string, pdt time.Time) time.Time) {
+	st.ingest(ctx, key, dir, time.Time{}, align)
+}
+
+func (st *Store) ingest(ctx context.Context, key string, dir string, base time.Time, align func(string, time.Time) time.Time) {
 	a, err := st.archive(key)
 	if err != nil {
 		st.logger.Warn("タイムシフトの保存先を作れません", "err", err)
@@ -185,6 +195,9 @@ func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.T
 			if !base.IsZero() {
 				e.start = base
 				base = base.Add(time.Duration(e.duration * float64(time.Second)))
+			}
+			if align != nil && !e.start.IsZero() {
+				e.start = align(filepath.Join(dir, e.uri), e.start)
 			}
 			seq, added, err := a.add(filepath.Join(dir, e.uri), e)
 			if err != nil {

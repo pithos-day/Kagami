@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -373,5 +374,55 @@ func TestIngestAttachesThumbnails(t *testing.T) {
 	a.DropOldest()
 	if _, err := os.Stat(filepath.Join(a.dir, thumbnailFile(0))); !os.IsNotExist(err) {
 		t.Fatal("消したセグメントの画像が残っている")
+	}
+}
+
+// TestIngestAligned は、セグメントの時刻を align で直して取り込むことを確かめる
+func TestIngestAligned(t *testing.T) {
+	base := time.Date(2026, 12, 15, 2, 0, 0, 0, time.UTC)
+	st := newStore(t)
+	st.now = func() time.Time { return base.Add(time.Minute) }
+	f := &fakeFFmpeg{t: t, dir: t.TempDir(), start: base}
+	f.write(2)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var paths []string
+	go func() {
+		st.IngestAligned(ctx, "live:1:720p:main", f.dir, func(path string, pdt time.Time) time.Time {
+			paths = append(paths, filepath.Base(path))
+			return pdt.Add(-360 * time.Millisecond)
+		})
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		a := st.find("live:1:720p:main")
+		if a != nil {
+			a.mu.Lock()
+			n := len(a.segs)
+			a.mu.Unlock()
+			if n == 2 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("取り込みが終わらない")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	a := st.find("live:1:720p:main")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i, s := range a.segs {
+		if want := base.Add(time.Duration(i)*2*time.Second - 360*time.Millisecond); !s.start.Equal(want) {
+			t.Errorf("%d 本目の時刻: %v、%v のはず", i, s.start, want)
+		}
+	}
+	if want := []string{"seg000000.ts", "seg000001.ts"}; !slices.Equal(paths, want) {
+		t.Errorf("align に渡したファイル: %v", paths)
 	}
 }
