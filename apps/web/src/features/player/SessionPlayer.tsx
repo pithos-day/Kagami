@@ -27,8 +27,6 @@ type Props = {
   onStallChange?: (stalled: boolean) => void;
   /** プレイヤーの枠。全画面にするときに使う */
   ref?: Ref<HTMLDivElement>;
-  /** ライブを、どの端末でも同じ放送時刻で流す（HlsVideo の liveSync） */
-  liveSync?: boolean;
 };
 
 /** セッションを開始して、準備ができたら HLS を再生する */
@@ -45,7 +43,6 @@ export const SessionPlayer = ({
   onError,
   onStallChange,
   ref,
-  liveSync,
 }: Props) => {
   const session = usePlaybackSession(source, sourceKey, quality, onSignal);
   const error = session.status === 'error' ? session.error : undefined;
@@ -66,7 +63,6 @@ export const SessionPlayer = ({
           disableRemotePlayback={disableRemotePlayback}
           onMedia={setMedia}
           onStallChange={onStallChange}
-          liveSync={source.kind === 'live' && liveSync}
           onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />
       ) : (

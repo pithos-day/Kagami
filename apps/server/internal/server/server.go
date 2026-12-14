@@ -163,8 +163,6 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PUT /api/users/{id}", srv.requireAdmin(http.HandlerFunc(srv.updateUser)))
 	mux.Handle("DELETE /api/users/{id}", srv.requireAdmin(http.HandlerFunc(srv.deleteUser)))
 
-	// 端末の時計のずれを求める（ライブをどの端末でも同じ場面で流す）。TV からも使う
-	mux.Handle("GET /api/kagami/clock", srv.requireViewer(nil, http.HandlerFunc(srv.clock)))
 	mux.Handle("GET /api/kagami/people", srv.requireUser(http.HandlerFunc(srv.people)))
 	mux.Handle("GET /api/kagami/avatars/{id}", srv.requireUser(http.HandlerFunc(srv.avatar)))
 	mux.Handle("GET /api/kagami/owners", srv.requireUser(http.HandlerFunc(srv.owners)))

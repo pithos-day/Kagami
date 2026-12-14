@@ -83,8 +83,6 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	rt.Timeshift = ts
-	// 画質・音声の違う変換どうしで、同じ場面に同じ放送時刻を付ける（端末ごとに画質が違っても同じ場面を流せるように）
-	rt.Clock = media.NewBroadcastClock()
 	// 番組の途中から録画が始まったとき、その前を視聴した分を録画の前につなげるため、受け取った TS をそのまま残す
 	var raw *rawts.Store
 	if cfg.RawTSMaxBytes > 0 {

@@ -18,7 +18,6 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/datacast"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
@@ -45,8 +44,6 @@ type Runtime struct {
 	Timeshift *timeshift.Store
 	// RawTS はライブで受け取った TS を変換せずに残す（途中から始まった録画の前につなげる）。nil なら残さない
 	RawTS *rawts.Store
-	// Clock はライブのセグメントの放送時刻を、同じチャンネルの変換（画質・音声の違い）どうしでそろえる。nil ならそろえない
-	Clock *BroadcastClock
 }
 
 // errRetry は準備ができる前に ffmpeg が止まったとき。入力の解析を長くしてやり直す
@@ -201,13 +198,12 @@ func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality
 	defer rt.waitFilter(ctx, filter, body, filterStderr)
 
 	stderr := tailbuf.New(4096)
-	start := &inputStart{}
 	// ライブと、録画中のファイルから巻き戻し用に作る変換（feed）は、timeshift に残す
 	timeshift := rt.Timeshift != nil && (src.Kind == Live || p.feed != nil)
 	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt], timeshift)...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
-	cmd.Stderr = io.MultiWriter(stderr, start)
+	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
 	err = cmd.Start()
 	// 読み込み側は ffmpeg だけが持つ。ffmpeg が止まれば tsreadex の書き込みが失敗して終わる
@@ -220,11 +216,7 @@ func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality
 	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.markReady)
 	if src.Kind == Live && rt.Timeshift != nil {
 		key, _ := src.ShareKey(q.Name)
-		if rt.Clock != nil {
-			go rt.Timeshift.IngestAligned(ctx, key, p.dir, rt.alignLive(src.ChannelID, start))
-		} else {
-			go rt.Timeshift.Ingest(ctx, key, p.dir, time.Time{})
-		}
+		go rt.Timeshift.Ingest(ctx, key, p.dir, time.Time{})
 	}
 	if p.feed != nil && rt.Timeshift != nil {
 		go rt.Timeshift.Ingest(ctx, p.feed.Key, p.dir, base)
@@ -428,25 +420,4 @@ func playlistSeconds(b []byte) float64 {
 		}
 	}
 	return total
-}
-
-// alignLive は、ライブのセグメントの時刻を同じチャンネルのほかの変換とそろえる（BroadcastClock）。
-// 入力の始まりかセグメントの PTS が読めなければ、ffmpeg の時刻をそのまま使う
-func (rt Runtime) alignLive(channel int64, start *inputStart) func(string, time.Time) time.Time {
-	return func(path string, pdt time.Time) time.Time {
-		s, ok := start.Start()
-		if !ok {
-			return pdt
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return pdt
-		}
-		defer f.Close()
-		pts, ok := mpegts.FirstVideoPTS(f)
-		if !ok {
-			return pdt
-		}
-		return rt.Clock.Align(channel, pts+s, pdt)
-	}
 }

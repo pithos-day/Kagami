@@ -79,13 +79,7 @@ func DeinterlaceFilter(mode string) string {
 // timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く
 func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []string {
 	thumbnails := e.Thumbnails && toTimeshift
-	// ライブは入力の情報（入力の始まりの PTS。BroadcastClock で放送時刻をそろえるのに使う）が要るので info にする。
-	// 進み具合の行は要らないので出さない
-	level := "warning"
-	if src.Kind == Live {
-		level = "info"
-	}
-	args := []string{"-hide_banner", "-loglevel", level, "-nostats", "-nostdin"}
+	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
 	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", probe.Duration, "-probesize", probe.Size)
 	if e.settings().Encoder == encoding.VAAPI {

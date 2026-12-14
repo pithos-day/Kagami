@@ -165,8 +165,6 @@ export const LivePage = () => {
               // 録画から再生できなくなったら（録画を消したなど）、ライブに戻る
               onError={() => setChase(undefined)}
               ref={playerRef}
-              // どの端末でも同じ場面を流す（CM の区間が見つかるのにも間に合う遅れにしている）
-              liveSync
               renderControls={(media, startPosition, datacastUrl) => {
                 const datacast = dataBroadcast(datacastUrl, program?.id);
                 const timeline: Extract<Timeline, { kind: 'live' }> = {
