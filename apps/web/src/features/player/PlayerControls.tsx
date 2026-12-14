@@ -14,6 +14,7 @@ import {
   RotateCw,
   Scissors,
   Settings,
+  SkipForward,
   Volume1,
   Volume2,
   VolumeX,
@@ -30,8 +31,15 @@ import {
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
-import { type CmEffect, cmFactors, isInCm, ScaledVolume } from '../../lib/cmEffect.ts';
+import {
+  type CmEffect,
+  cmFactors,
+  cmSkipTarget,
+  isInCm,
+  ScaledVolume,
+} from '../../lib/cmEffect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
+import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useExperimental } from '../experimental/useExperimental.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
@@ -62,7 +70,14 @@ import {
   screenshotFileName,
   screenshotMessage,
 } from './screenshot.ts';
-import { applyLiveSeek, liveWallTime, seekableEnd, seekableStart, seekRecorded } from './seek.ts';
+import {
+  applyLiveSeek,
+  liveWallTime,
+  seekableEnd,
+  seekableStart,
+  seekLive,
+  seekRecorded,
+} from './seek.ts';
 import { TimeLabel } from './TimeLabel.tsx';
 import {
   isAtLiveEdge,
@@ -71,6 +86,7 @@ import {
   type LiveRecording,
   type Range,
   resolveLiveSeekBy,
+  wallTimeAt,
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
 import { type MediaInfo, useMediaSession } from './useMediaSession.ts';
@@ -208,6 +224,30 @@ export const PlayerControls = ({
         ? timeline.offset + video.currentTime
         : video.currentTime;
   useCmEffect(video, scaled, experimental ? cm : undefined, cmEffect, cmPosition);
+  /** CM の区間の 1 秒（ライブは放送時刻のミリ秒、録画は秒） */
+  const cmSecond = timeline.kind === 'live' ? 1000 : 1;
+  /**
+   * 再生できるいちばん先（CM の区間と同じ単位）。
+   * ライブは最新の位置（録画から再生しているときはいま）までで、最新を見ているときは飛べる先がない
+   * （server は CM の区間をいまで切らず、CM の長さの分まで返すので、終わりがまだ来ていないことがある）
+   */
+  const cmReachableEnd = () => {
+    if (timeline.kind === 'recorded') return timeline.duration;
+    if (timeline.kind === 'file') return video.duration;
+    if (atLiveEdge(video, hls, fragments, timeline)) return Number.NEGATIVE_INFINITY;
+    if (isPlayingRecording(timeline.recording)) return Date.now();
+    return (
+      wallTimeAt(fragments, hls?.liveSyncPosition ?? seekableEnd(video)) ?? Number.NEGATIVE_INFINITY
+    );
+  };
+  /** CM の区間の終わり to（CM の区間と同じ単位）へ飛ぶ */
+  const skipCm = (to: number) => {
+    if (timeline.kind === 'live') seekLive(video, fragments, timeline, to);
+    else if (timeline.kind === 'recorded') seekRecorded(video, timeline, to);
+    else video.currentTime = to;
+  };
+  // CM のスキップのボタンと知らせは、操作部が出ていればその上に、隠れていれば右下に出す
+  const [controlsRef, controlsHeight] = useElementHeight();
   const pip = usePip();
   const clockOn = clockSetting.use();
   const beforeProgramOn = beforeProgramSetting.use();
@@ -225,6 +265,7 @@ export const PlayerControls = ({
     broadcastStart === undefined ? undefined : () => broadcastStart + position() * 1000;
   const [visible, setVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const controlsShown = visible || menuOpen;
   const [fullscreen, setFullscreen] = useState(false);
   // 押せないボタンを押したときの理由（タッチでは title が見えないので、しばらく映像の上に出す）
   const [notice, setNotice] = useState<string>();
@@ -516,16 +557,12 @@ export const PlayerControls = ({
       />
 
       <div
+        ref={controlsRef}
         className={cn(
           'relative bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-8 pb-2 text-white transition-opacity duration-200',
           visible || menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
-        {notice && (
-          <p className="absolute right-3 bottom-full mb-2 max-w-[min(24rem,calc(100%-1.5rem))] rounded bg-black/80 px-2 py-1 text-sm">
-            {notice}
-          </p>
-        )}
         <SeekBar
           video={video}
           hls={hls}
@@ -642,6 +679,32 @@ export const PlayerControls = ({
           )}
         </div>
       </div>
+
+      {/* 操作部より後に置いて、操作部の透明な上の端に重なっても押せるようにする */}
+      <div
+        className="pointer-events-none absolute inset-x-3 flex flex-col items-end gap-2 text-white transition-[bottom] duration-200"
+        // 操作部の上の端は透明なグラデーション（pt-8 = 2rem）なので、その分は下げる
+        style={{ bottom: controlsShown ? `calc(${controlsHeight}px - 1.5rem)` : '1rem' }}
+      >
+        {notice && (
+          <p className="max-w-[min(24rem,100%)] rounded bg-black/80 px-2 py-1 text-sm">{notice}</p>
+        )}
+        {cm && cm.length > 0 && !menuOpen && (
+          <CmSkipButton
+            video={video}
+            cm={cm}
+            position={cmPosition}
+            second={cmSecond}
+            reachableEnd={cmReachableEnd}
+            // タッチの画面では、操作部を出すと中央の「10 秒進む」と重なるので、隠れているときだけ出す
+            hiddenOnTouch={controlsShown}
+            onSkip={(to) => {
+              skipCm(to);
+              show();
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 };
@@ -677,6 +740,54 @@ const IconButton = ({
     {children}
   </button>
 );
+
+/** CM の終わりまでこれより短ければ、スキップのボタンを出さない（秒） */
+const CM_SKIP_MIN_REMAINING_SEC = 2;
+
+/**
+ * 今いる CM の区間の終わりが分かっていて、そこへ飛べるとき、映像の右下に出す「CM をスキップ」のボタン。
+ * 再生位置に合わせて出し入れするので、操作部ごと描き直さないよう、ここで再生位置を見直す
+ */
+const CmSkipButton = ({
+  video,
+  cm,
+  position,
+  second,
+  reachableEnd,
+  hiddenOnTouch,
+  onSkip,
+}: {
+  video: HTMLVideoElement;
+  cm: readonly Span[];
+  /** 再生している位置（cm と同じ単位） */
+  position: RefObject<() => number | undefined>;
+  /** cm の単位で 1 秒 */
+  second: number;
+  /** 再生できるいちばん先（cm と同じ単位） */
+  reachableEnd: () => number;
+  hiddenOnTouch: boolean;
+  onSkip: (to: number) => void;
+}) => {
+  useTick(video, 500);
+  const target = cmSkipTarget(cm, position.current(), {
+    minRemaining: CM_SKIP_MIN_REMAINING_SEC * second,
+    reachableEnd: reachableEnd(),
+  });
+  if (target === undefined) return null;
+  return (
+    <button
+      type="button"
+      className={cn(
+        'pointer-events-auto flex items-center gap-1.5 rounded border border-white/30 bg-black/70 py-2 pr-3 pl-4 text-sm text-white hover:bg-black/85',
+        hiddenOnTouch && 'pointer-coarse:hidden',
+      )}
+      onClick={() => onSkip(target)}
+    >
+      {t('player.skipCm')}
+      <SkipForward className="size-4 fill-current" />
+    </button>
+  );
+};
 
 /** CM の区間の音量と明るさを、どれだけの間隔で見直すか（CM に入ってすぐ下げる） */
 const CM_EFFECT_INTERVAL_MS = 250;

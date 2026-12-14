@@ -632,6 +632,7 @@ export const ja = {
   'player.rewind': '10 秒戻る',
   'player.forward': '10 秒進む',
   'player.forward.atLive': 'ライブの最新の位置を再生しています',
+  'player.skipCm': 'CM をスキップ',
   'player.pip': 'ピクチャー イン ピクチャー',
   'player.pip.exit': 'ピクチャー イン ピクチャーを終了',
   'player.pip.playing': 'ピクチャー イン ピクチャーで再生しています',

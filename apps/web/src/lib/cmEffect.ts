@@ -72,3 +72,20 @@ export class ScaledVolume {
     this.element.volume = volume * this.factor;
   }
 }
+
+/**
+ * いまの位置 at が入っている CM の区間の終わり（スキップの行き先）。単位は再生バーの CM の区間と同じ。
+ * - 終わりまで minRemaining より短ければ出さない（飛んだ先が少し手前に着いても、もう一度出さない）
+ * - 終わりが reachableEnd（再生できるいちばん先。ライブで受信していない先など）より先なら飛べないので出さない
+ */
+export const cmSkipTarget = (
+  cm: readonly Span[] | undefined,
+  at: number | undefined,
+  { minRemaining, reachableEnd }: { minRemaining: number; reachableEnd?: number },
+): number | undefined => {
+  if (at === undefined) return undefined;
+  const span = cm?.find((r) => r.from <= at && at < r.to);
+  if (!span || span.to - at < minRemaining) return undefined;
+  if (reachableEnd !== undefined && span.to > reachableEnd) return undefined;
+  return span.to;
+};

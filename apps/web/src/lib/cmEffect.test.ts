@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cmFactors, isInCm, parseCmEffect, ScaledVolume } from './cmEffect.ts';
+import { cmFactors, cmSkipTarget, isInCm, parseCmEffect, ScaledVolume } from './cmEffect.ts';
 
 describe('parseCmEffect', () => {
   it('保存されていなければ、どちらも 100 %', () => {
@@ -72,5 +72,30 @@ describe('ScaledVolume', () => {
     expect(v.userVolume).toBe(0.6);
     v.setFactor(1);
     expect(el.volume).toBe(0.6);
+  });
+});
+
+describe('cmSkipTarget', () => {
+  const cm = [
+    { from: 10, to: 25 },
+    { from: 40, to: 70 },
+  ];
+  it('CM の中なら、その CM の終わり', () => {
+    expect(cmSkipTarget(cm, 10, { minRemaining: 2 })).toBe(25);
+    expect(cmSkipTarget(cm, 50, { minRemaining: 2 })).toBe(70);
+  });
+  it('CM の外か、位置が分からなければ出さない', () => {
+    expect(cmSkipTarget(cm, 30, { minRemaining: 2 })).toBeUndefined();
+    expect(cmSkipTarget(cm, 25, { minRemaining: 2 })).toBeUndefined();
+    expect(cmSkipTarget(cm, undefined, { minRemaining: 2 })).toBeUndefined();
+    expect(cmSkipTarget(undefined, 12, { minRemaining: 2 })).toBeUndefined();
+  });
+  it('終わりが目の前なら出さない', () => {
+    expect(cmSkipTarget(cm, 23.5, { minRemaining: 2 })).toBeUndefined();
+    expect(cmSkipTarget(cm, 23, { minRemaining: 2 })).toBe(25);
+  });
+  it('終わりがまだ再生できない先なら出さない', () => {
+    expect(cmSkipTarget(cm, 50, { minRemaining: 2, reachableEnd: 60 })).toBeUndefined();
+    expect(cmSkipTarget(cm, 50, { minRemaining: 2, reachableEnd: 70 })).toBe(70);
   });
 });
