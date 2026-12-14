@@ -27,8 +27,9 @@ const (
 	liveChunkRetryAfter = time.Minute
 	// これより古いまとまりは忘れる（巻き戻せる 3 時間より少し長く）
 	liveChunkKeep = 3*time.Hour + 15*time.Minute
-	// いま受信しているまとまりは、指紋にしたあとにこの本数のセグメントが増えたら作り直す（2 秒のセグメントで 6 秒）
-	liveEdgeRegrow = 3
+	// いま受信しているまとまりは、指紋にしたあとにこの本数のセグメントが増えたら作り直す。
+	// CM が続けて流れるとき、次の CM を早く見つけられるよう、1 本ごとに作り直す
+	liveEdgeRegrow = 1
 	// 一致とみなす、時刻のずれがそろったハッシュの数
 	liveMinVotes = cmprint.MinVotes
 	// 一致したハッシュがこれより短い間にしかなければ、たまたまそろったとみなす
@@ -190,7 +191,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 			need = d.now().Sub(c.failedAt) >= liveChunkRetryAfter
 			out.Pending = need
 		case cFirst+int64(c.count) < last:
-			// 指紋にしたあとにセグメントが増えた（いま受信しているまとまり）。ある程度たまるか、まとまりが終わったら作り直す
+			// 指紋にしたあとにセグメントが増えた（いま受信しているまとまり）。liveEdgeRegrow 本増えるか、まとまりが終わったら作り直す
 			ended := last%liveChunkSegments == 0 || i < len(groups)-1
 			need = ended || last-(cFirst+int64(c.count)) >= liveEdgeRegrow
 		}

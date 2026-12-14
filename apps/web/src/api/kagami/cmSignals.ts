@@ -31,8 +31,11 @@ const PENDING_INTERVAL = 5000;
 const RECORDED_PENDING_INTERVAL = 30 * 1000;
 /** 録画中なら、終わるまでこの間隔で聞き直す */
 const RECORDING_INTERVAL = 60 * 1000;
-/** ライブは見ている間にセグメントが増えるので、照らし合わせ終えてもこの間隔で聞き直す（流れ始めた CM を早く出す） */
-const LIVE_INTERVAL = 10 * 1000;
+/**
+ * ライブは見ている間にセグメントが増えるので、照らし合わせ終えてもこの間隔で聞き直す（流れ始めた CM を早く出す）。
+ * transcoder はセグメントが 1 本（2 秒）増えるごとに指紋を作り直すので、それに近い間隔にする
+ */
+const LIVE_INTERVAL = 3 * 1000;
 
 /**
  * 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（CM の流れないチャンネル）。

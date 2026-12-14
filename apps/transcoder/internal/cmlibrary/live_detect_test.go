@@ -225,7 +225,7 @@ func (c *countingAudio) SegmentsAudio(_ context.Context, _ []string, _, seconds 
 	return make([]int16, int(seconds*cmprint.SampleRate)), nil
 }
 
-// TestLiveDetectorEdgeAndWindowShift は、受信しているまとまりが少し伸びただけでは指紋を作り直さず、
+// TestLiveDetectorEdgeAndWindowShift は、受信しているまとまりが伸びたら前の結果を出したまま作り直し、
 // 巻き戻せる範囲の端で古いセグメントが消えてまとまりの先頭がずれても作り直さないことを確かめる
 func TestLiveDetectorEdgeAndWindowShift(t *testing.T) {
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
@@ -273,14 +273,6 @@ func TestLiveDetectorEdgeAndWindowShift(t *testing.T) {
 	settle()
 	waitRuns(2) // 0〜29 番と 30〜34 番
 
-	// 2 本伸びただけ: 作り直さず、待たせない
-	add(35)
-	add(36)
-	if get(base).Pending {
-		t.Fatal("少し伸びただけで照らし合わせ中にしない")
-	}
-	waitRuns(2)
-
 	// 古いセグメントが消えて 0〜29 番のまとまりが 3 番から始まる: 前の指紋を使う
 	win.mu.Lock()
 	win.segs = win.segs[3:]
@@ -290,8 +282,8 @@ func TestLiveDetectorEdgeAndWindowShift(t *testing.T) {
 	}
 	waitRuns(2)
 
-	// liveEdgeRegrow 本伸びたら作り直す（待たせはしない）
-	add(37)
+	// 1 本伸びたら作り直す（待たせはしない）
+	add(35)
 	if got := get(base); got.Pending || len(got.Covered) != 1 {
 		t.Fatalf("作り直す間も、前の結果を出して待たせない: %+v", got)
 	}
