@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { request } from './request.ts';
 
-/** 録画ファイルの CM の手がかり（試験的な機能）。時刻はファイルの先頭からの秒数 */
+/** 録画ファイルの CM の手がかり。時刻はファイルの先頭からの秒数 */
 export type RecordedCmSignals =
   | { state: 'pending' | 'recording' }
   | { state: 'failed'; error: string }
@@ -16,7 +16,7 @@ export type RecordedCmSignals =
     };
 
 /**
- * ライブで見た区間の CM の区間（試験的な機能）。集めた CM の音の指紋で見つける。時刻は放送時刻（Unix ミリ秒）。
+ * ライブで見た区間の CM の区間。集めた CM の音の指紋で見つける。時刻は放送時刻（Unix ミリ秒）。
  * covered は照らし合わせを終えた区間、pending はまだ照らし合わせていない区間があるか
  */
 export type LiveCmRanges = {

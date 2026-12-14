@@ -10,8 +10,8 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 )
 
-// CM を見分けるための手がかり（試験的な機能）。/api/play/ の外に置き、server だけが呼ぶ
-// （server が試験的な機能を有効にしているかを確かめてから転送する。/api/play/ はログインしただれでも届く）
+// CM を見分けるための手がかり。/api/play/ の外に置き、server だけが呼ぶ
+// （server が権限とチャンネルを確かめてから転送する。/api/play/ はログインしただれでも届く）
 
 // cmLiveMaxSpan は、ライブで 1 回に聞ける区間の長さの上限（巻き戻せる 3 時間と少し）
 const cmLiveMaxSpan = 3*time.Hour + 30*time.Minute

@@ -3,7 +3,6 @@ import { useLiveCmRanges, useRecordedCmSignals } from '../../api/kagami/cmSignal
 import { t } from '../../i18n/index.ts';
 import { type CmLogic, detectCm, type Span } from '../../lib/cmDetect.ts';
 import { type RecordedCmState, recordedCmState } from '../../lib/recordedCm.ts';
-import { useExperimental } from '../experimental/useExperimental.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
 
 /** 録画の CM の見分け方。見比べた結果、E（combinedEdges）に決めた */
@@ -68,13 +67,13 @@ export const useRecordedCm = ({
 
 /**
  * ライブの CM の区間（放送時刻のミリ秒）。巻き戻せる範囲のうち、見た区間の音を集めた CM の指紋と照らし合わせて見つける。
- * 試験的な機能を出していないときと、CM の流れないチャンネル（noCm）のときは undefined（照らし合わせも頼まない）
+ * CM の流れないチャンネル（noCm）のときは undefined（照らし合わせも頼まない）
  */
 export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
   noCm: boolean,
 ): LiveCmMarks | undefined => {
-  const enabled = useExperimental() && !noCm;
+  const enabled = !noCm;
   const query = useLiveCmRanges(live, TIMESHIFT_SPAN_MS, enabled);
   const data = query.data;
   return useMemo(() => {

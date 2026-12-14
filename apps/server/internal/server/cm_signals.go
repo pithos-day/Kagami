@@ -9,7 +9,7 @@ import (
 )
 
 // CM を見分けるための手がかり。録画は transcoder が無音・シーンチェンジ・局ロゴを取り出し、画面が見分け方 E で CM の区間を決める。
-// ライブは試験的な機能で、transcoder が集めた CM の音の指紋で CM の区間を見つける。ここで有効にしているかを確かめてから
+// ライブは transcoder が集めた CM の音と映像の指紋で CM の区間を見つける。ここでチャンネルを確かめてから
 // transcoder の /cm/ に転送する
 
 // cmSignalsMaxBytes は transcoder の返事の上限（3 時間分の無音とシーンチェンジでも数百 KB）
@@ -69,10 +69,6 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 // liveCM はライブで見た区間の CM の区間（集めた CM の指紋で見つける）。クエリ（quality・audio・from・to）は transcoder が確かめる。
 // どの集めた CM を使うかは CM の設定で決める（クライアントからは受け取らない）
 func (srv *Server) liveCM(w http.ResponseWriter, r *http.Request) {
-	if !srv.store.Experimental() {
-		writeError(w, http.StatusNotFound, "試験的な機能は有効になっていません")
-		return
-	}
 	channelID, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
 	if err != nil || channelID <= 0 {
 		writeError(w, http.StatusBadRequest, "チャンネルの指定が正しくありません")

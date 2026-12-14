@@ -133,7 +133,7 @@ export const LivePage = () => {
     channelId !== undefined &&
     clipQuality !== undefined &&
     !activeChase;
-  // CM の区間（試験的な機能）。いま見ている画質・音声の巻き戻し用のセグメントを解析する。NHK では出さない
+  // CM の区間。いま見ている画質・音声の巻き戻し用のセグメントを解析する。NHK では出さない
   const cm = useLiveCm(
     channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
     hasNoCm(channel),
@@ -323,7 +323,7 @@ export const LivePage = () => {
 
       {/* スマホでは番組情報の下に、コメントリスト・放送中の一覧の順に並ぶ */}
       <aside className="min-w-0 max-sm:px-4">
-        {/* 右上は CM の区間を見つけている状態（試験的な機能を出しているときだけ） */}
+        {/* 右上は CM の区間を見つけている状態（CM の流れないチャンネルでは出さない） */}
         <LiveCmNote marks={cm} />
         {/* データ放送のリモコン。空のときに余白を作らないよう、中身があるときだけ下をあける */}
         <div ref={setRemoteSlot} className="has-[>*]:mb-4" />

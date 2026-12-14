@@ -108,7 +108,7 @@ type cmHarvestRequest struct {
 }
 
 // stepCMLibrary は集めていない録画を探して、CM の設定の同時に集める本数に届くまで transcoder に渡す（新しい録画から）。
-// ライブで見た番組（試験的な機能）は、巻き戻し用のセグメントが消える前に、録画より先に渡す。
+// ライブで見た番組は、巻き戻し用のセグメントが消える前に、録画より先に渡す。
 // 渡したものは裏で集め、集め終えるのを待たない（state.wg で待てる）。
 // 集められなかったものは backoff に入れ、しばらくはほかを先に集める（1 本で止まらないように）
 func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now time.Time) error {
@@ -121,7 +121,7 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 	if !free() {
 		return nil
 	}
-	if srv.store.Experimental() && srv.cfg.Programs != nil {
+	if srv.cfg.Programs != nil {
 		live, err := srv.liveCMHarvests(ctx, state, now)
 		if err != nil && ctx.Err() == nil {
 			srv.cfg.Logger.Warn("ライブで見た番組から CM を集められません", "err", err)

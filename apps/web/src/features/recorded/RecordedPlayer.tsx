@@ -129,7 +129,7 @@ export const RecordedPlayer = ({
   onPosition?: (position: number) => void;
   /** コメントリストから再生位置を読んだり動かしたりするためのもの */
   playback?: RefObject<PlaybackHandle | undefined>;
-  /** 再生バーに出す CM の区間（ファイルの先頭からの秒。試験的な機能） */
+  /** 再生バーに出す CM の区間（ファイルの先頭からの秒） */
   cm?: readonly Span[];
 }) => {
   const meta = useRecordedMeta();

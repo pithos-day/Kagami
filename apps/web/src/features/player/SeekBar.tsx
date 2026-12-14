@@ -40,7 +40,7 @@ type Bar = {
   maxSeekable: number;
   /** 番組の切れ目（0〜1） */
   marks?: number[];
-  /** CM の区間（0〜1。試験的な機能） */
+  /** CM の区間（0〜1） */
   cm?: { from: number; to: number }[];
   /** 0〜1 の位置へ動く */
   seek: (ratio: number) => void;
@@ -222,7 +222,7 @@ export const SeekBar = ({
   hls: Media['hls'];
   timeline: Timeline;
   heatmap?: readonly number[];
-  /** CM の区間（試験的な機能）。単位は録画ならファイルの先頭からの秒数、ライブなら放送時刻（Unix ミリ秒） */
+  /** CM の区間。単位は録画ならファイルの先頭からの秒数、ライブなら放送時刻（Unix ミリ秒） */
   cm?: readonly Span[];
   onActivity: () => void;
 }) => {
@@ -312,7 +312,7 @@ export const SeekBar = ({
             />
           );
         })}
-        {/* CM の区間（試験的な機能）。再生済みの上にも見えるよう、後に重ねる */}
+        {/* CM の区間。再生済みの上にも見えるよう、後に重ねる */}
         {bar.cm?.map((r) => (
           <div
             key={`cm:${r.from}`}

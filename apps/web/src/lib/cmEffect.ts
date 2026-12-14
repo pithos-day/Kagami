@@ -2,7 +2,7 @@ import type { Span } from './cmDetect.ts';
 import { settingDefaults } from './settingDefaults.ts';
 
 /**
- * CM の区間を再生している間の音量と映像の明るさ（試験的な機能。0〜100 %）。
+ * CM の区間を再生している間の音量と映像の明るさ（0〜100 %）。
  * 再生バーに黄色で出している CM の区間に入ったら下げ、出たら戻す
  */
 export type CmEffect = { volume: number; brightness: number };

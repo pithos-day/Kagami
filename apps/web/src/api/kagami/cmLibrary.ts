@@ -4,7 +4,7 @@ import { json, request } from './request.ts';
 /** 人の判定。空はまだ判定していない */
 export type CmVerdict = '' | 'cm' | 'notCm';
 
-/** 録画から集めた CM 1 本（transcoder の cmlibrary.Entry。試験的な機能、管理者だけ） */
+/** 録画から集めた CM 1 本（transcoder の cmlibrary.Entry。管理者だけ） */
 export type CmLibraryEntry = {
   id: string;
   /** 長さ（秒） */

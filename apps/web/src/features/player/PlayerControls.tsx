@@ -40,7 +40,6 @@ import {
 } from '../../lib/cmEffect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
-import { useExperimental } from '../experimental/useExperimental.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
@@ -168,7 +167,7 @@ type Props = {
   history?: HistoryTarget;
   /** 再生バーの上に出す勢いのグラフ（再生バーを等分した区間ごとの 0〜1） */
   heatmap?: readonly number[];
-  /** 再生バーに黄色で出す CM の区間（試験的な機能）。単位は SeekBar の cm と同じ */
+  /** 再生バーに黄色で出す CM の区間。単位は SeekBar の cm と同じ */
   cm?: readonly Span[];
   /** データ放送（ライブだけ）。出せないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
   /**
@@ -213,7 +212,6 @@ export const PlayerControls = ({
   const fragments = useFragments(hls);
   // CM の間の音量は倍率を掛けて下げるので、スライダーにはユーザーが選んだ音量を出す
   const scaled = useMemo(() => new ScaledVolume(sound), [sound]);
-  const experimental = useExperimental();
   const cmEffect = cmEffectSetting.use();
   /** 再生している位置（再生バーの CM の区間と同じ単位。ライブは放送時刻のミリ秒、録画はファイルの先頭からの秒） */
   const cmPosition = useRef<() => number | undefined>(() => undefined);
@@ -223,7 +221,7 @@ export const PlayerControls = ({
       : timeline.kind === 'recorded'
         ? timeline.offset + video.currentTime
         : video.currentTime;
-  useCmEffect(video, scaled, experimental ? cm : undefined, cmEffect, cmPosition);
+  useCmEffect(video, scaled, cm, cmEffect, cmPosition);
   /** CM の区間の 1 秒（ライブは放送時刻のミリ秒、録画は秒） */
   const cmSecond = timeline.kind === 'live' ? 1000 : 1;
   /**
@@ -793,8 +791,8 @@ const CmSkipButton = ({
 const CM_EFFECT_INTERVAL_MS = 250;
 
 /**
- * CM の区間（試験的な機能）を再生している間、音量と映像の明るさを設定の割合にする。CM を出ると戻す。
- * cm がない（試験的な機能を出していない・CM の流れないチャンネル）か、どちらも 100 % なら何もしない
+ * CM の区間を再生している間、音量と映像の明るさを設定の割合にする。CM を出ると戻す。
+ * cm がない（CM の流れないチャンネル）か、どちらも 100 % なら何もしない
  */
 const useCmEffect = (
   video: HTMLVideoElement,

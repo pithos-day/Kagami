@@ -312,12 +312,6 @@ export const ja = {
   'experimental.show.disabled': '管理者が試験的な機能を有効にしていません。',
   'experimental.show.disabledAdmin':
     '試験的な機能が有効になっていません。下の「管理者向けの設定」で有効にしてください。',
-  'cmEffect.title': 'CM の間の音量と明るさ',
-  'cmEffect.description':
-    'ライブと録画で、再生バーに黄色で出している CM の区間を再生している間だけ、音量と映像の明るさをこの割合にします。',
-  'cmEffect.disabled': '試験的な機能を表示すると使えます。',
-  'cmEffect.volume': '音量',
-  'cmEffect.brightness': '明るさ',
   'experimental.admin': '管理者向けの設定',
   'experimental.admin.app': 'アプリ全体',
   'appSettings.users.page': 'ログインできるユーザーと、その権限です。',
@@ -341,7 +335,7 @@ export const ja = {
   'appSettings.history.retention.unlimited': '無制限',
   'appSettings.cm': 'CM',
   'appSettings.cm.description':
-    '録画から CM を集めるときの負荷の上限と、集めた CM の使い方です。録画の CM は見分け方 E で見つけます。',
+    '録画から CM を集めるときの負荷の上限と、集めた CM の使い方です。録画の CM は見分け方 E で、ライブの CM は集めた CM の指紋で見つけます。',
   'appSettings.cm.harvest': '録画から CM を集める',
   'appSettings.cm.harvest.description':
     'エンコードした録画を新しい順に解析して CM を見つけ、CM を 1 本ずつ映像と指紋で残します。見つけた CM は録画の画面やサムネイルでも使います。NHK の録画は集めません。',
@@ -352,7 +346,7 @@ export const ja = {
     '1 でおよそ CPU 1 コア分。使う CPU は「同時に集める録画の数 × スレッドの数」コアほどです',
   'appSettings.cm.match': '指紋で CM を見つけるとき',
   'appSettings.cm.match.description':
-    'ライブで CM を指紋から見つける機能（準備中）で使う CM の条件です。今はまだどこにも効きません。「CM じゃない」と判定した CM は使わず、「CM」と判定した CM はいつも使います。',
+    'ライブで CM を指紋から見つけるときに使う CM の条件です。「CM じゃない」と判定した CM は使わず、「CM」と判定した CM はいつも使います。',
   'appSettings.cm.useUnjudged': 'まだ判定していない CM も使う',
   'appSettings.cm.useUnjudged.description': '下の数以上の番組で流れた CM を使います',
   'appSettings.cm.minPrograms': '流れた番組の数',
@@ -363,7 +357,7 @@ export const ja = {
     '開発中の機能を Kagami 全体で使えるようにします。有効にすると、各ユーザーが上の設定で表示するかを選べます。',
   'appSettings.experimental.enabled': '試験的な機能を有効にする',
   'appSettings.experimental.enabled.description':
-    'ライブの CM の解析など、サーバーの負荷が増える機能を含みます。動作が不安定なことがあります。',
+    'サーバーの負荷が増える機能を含むことがあります。動作が不安定なことがあります。',
   'appSettings.encoding': 'エンコード画質',
   'appSettings.encoding.description':
     'ライブと録画の再生（HLS）と、録画の保存用の mp4 を H.264 に変換する設定です。',
@@ -496,6 +490,11 @@ export const ja = {
   'appearance.player.screenshotOverlay.captions': '字幕',
   'appearance.player.screenshotOverlay.comments': '実況コメント',
   'appearance.player.screenshotOverlay.clock': '放送時刻（録画）',
+  'cmEffect.title': 'CM の間の音量と明るさ',
+  'cmEffect.description':
+    'ライブと録画で、再生バーに黄色で出している CM の区間を再生している間だけ、音量と映像の明るさをこの割合にします。',
+  'cmEffect.volume': '音量',
+  'cmEffect.brightness': '明るさ',
 
   // ライブ視聴
   'live.rawSavable': '見ていた番組を保存',

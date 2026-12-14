@@ -14,7 +14,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 )
 
-// 集めた CM の映像の指紋（試験的な機能）。CM の映像（clip.mp4）のコマを、前後の余白を除いて指紋にし、<id>/vprint.bin に置く。
+// 集めた CM の映像の指紋。CM の映像（clip.mp4）のコマを、前後の余白を除いて指紋にし、<id>/vprint.bin に置く。
 // 映像の指紋がない CM（前の版で集めたもの・集めたばかりのもの）は、RunVideoPrints が 1 本ずつ作る
 
 const (

@@ -15,6 +15,7 @@ import { setCommentAppearance, useCommentAppearance } from '../jikkyo/commentSty
 import { type ScreenshotOverlay, screenshotOverlaySetting } from '../player/playerPrefs.ts';
 import { clipboardImageUnavailable } from '../player/screenshot.ts';
 import { useScreenshotClipboardSetting } from '../player/useScreenshotSetting.ts';
+import { CmEffectSettings } from './CmEffectSettings.tsx';
 
 const THEMES = [
   ['system', 'appearance.theme.system'],
@@ -22,7 +23,7 @@ const THEMES = [
   ['dark', 'appearance.theme.dark'],
 ] as const;
 
-/** 外観設定。テーマ（ライト・ダーク）と実況コメントの見た目 */
+/** 外観設定。テーマ（ライト・ダーク）、実況コメントの見た目、プレイヤー、CM の間の音量と明るさ */
 export const AppearancePage = () => {
   const [theme, setTheme] = useThemeSetting();
   return (
@@ -51,6 +52,7 @@ export const AppearancePage = () => {
       </SettingsPanel>
       <CommentSettings />
       <PlayerSettings />
+      <CmEffectSettings />
     </SettingsPage>
   );
 };

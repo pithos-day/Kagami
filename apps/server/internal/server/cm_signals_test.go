@@ -11,7 +11,7 @@ import (
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
-// TestCMSignals は、録画のファイルの手がかりはいつも、ライブの手がかりは試験的な機能を有効にしたときだけ、
+// TestCMSignals は、録画のファイルの手がかりとライブの CM の区間を、
 // transcoder から返すことを確かめる。
 // NHK（CM が流れない）は解析させない
 func TestCMSignals(t *testing.T) {
@@ -61,15 +61,6 @@ func TestCMSignals(t *testing.T) {
 		t.Fatalf("初期設定: %d %s", code, body)
 	}
 
-	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm-signals?videoFileId=9", ""); code != 200 {
-		t.Fatalf("録画は試験的な機能がオフでも返す: %d", code)
-	}
-	if code, _ := e.do(admin, "GET", "/api/kagami/live/3/cm?quality=720p&audio=main&from=1&to=2", ""); code != 404 {
-		t.Fatalf("試験的な機能がオフなら断る（ライブ）: %d", code)
-	}
-	if err := s.SetExperimental(true); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.SetCMSettings(store.CMSettings{UseUnjudged: false, MinPrograms: 3, HarvestParallel: 1, HarvestThreads: 1}); err != nil {
 		t.Fatal(err)
 	}

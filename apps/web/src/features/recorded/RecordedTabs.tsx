@@ -9,7 +9,7 @@ const active = 'bg-background text-foreground shadow-sm';
 /**
  * 録画一覧・クリップ・集めた CM・ゴミ箱の切り替え。ゴミ箱は全員に出す
  * （一般ユーザーは自分のクリップだけ、録画は管理者だけが見られる）。
- * 集めた CM は、試験的な機能を有効にしているときに管理者だけに出す
+ * 集めた CM は管理者だけに出す
  */
 export const RecordedTabs = () => {
   const canSeeCm = useCanSeeCmLibrary();

@@ -189,7 +189,7 @@ func run(logger *slog.Logger) error {
 	if err := cmRecorded.UseCache(cfg.CMSignalsDir); err != nil {
 		return err
 	}
-	// 録画から集めた CM（試験的な機能）。server が録画を 1 本ずつ渡す
+	// 録画から集めた CM。server が録画を 1 本ずつ渡す
 	cmLibrary, err := cmlibrary.Open(cfg.CMLibraryDir, logger)
 	if err != nil {
 		return err
@@ -198,7 +198,7 @@ func run(logger *slog.Logger) error {
 	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmFFmpeg)
 	// ライブを見た区間（巻き戻し用のセグメント）からも集める。セグメントはハードリンクで確保するので、同じ作業場所に置く
 	cmHarvester.UseLive(ts, cmRecorded, cmFFmpeg, cfg.WorkDir)
-	// ライブの CM は、見た区間の音を集めた CM の指紋と照らし合わせて見つける（試験的な機能）
+	// ライブの CM は、見た区間の音を集めた CM の指紋と照らし合わせて見つける
 	cmLive := cmlibrary.NewLiveDetector(cmLibrary, ts, cmFFmpeg, logger)
 	// 映像の指紋でも見つける。集めた CM の映像の指紋がなければ、1 本ずつ作る
 	cmLive.UseVideo(cmFFmpeg)

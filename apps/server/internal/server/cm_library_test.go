@@ -106,7 +106,7 @@ func TestCMLibraryHarvest(t *testing.T) {
 	}
 }
 
-// TestCMLibraryAdminOnly は、集めた CM と CM の設定を管理者だけが使えることを確かめる（試験的な機能がオフでも使える）
+// TestCMLibraryAdminOnly は、集めた CM と CM の設定を管理者だけが使えることを確かめる
 func TestCMLibraryAdminOnly(t *testing.T) {
 	var verdict string
 	backend := http.NewServeMux()
@@ -319,7 +319,7 @@ func TestCMLibraryParallel(t *testing.T) {
 
 // TestCMLibraryLive は、ライブで見た番組のうち、終わって巻き戻し用のセグメントが 5 分以上残っているものを、
 // 録画より先に（始まりの古い順に）transcoder に渡すことを確かめる。録画した番組・NHK・集め終えた番組・
-// 終わっていない番組は渡さない。試験的な機能がオフなら渡さない
+// 終わっていない番組は渡さない
 func TestCMLibraryLive(t *testing.T) {
 	now := time.Date(2026, 12, 9, 21, 0, 0, 0, time.UTC)
 	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
@@ -411,15 +411,6 @@ func TestCMLibraryLive(t *testing.T) {
 		}
 		state.wg.Wait()
 	}
-	step()
-	if len(order) != 1 || order[0] != "recorded:9" {
-		t.Errorf("試験的な機能がオフなら、録画だけ渡す: %v", order)
-	}
-	if err := s.SetExperimental(true); err != nil {
-		t.Fatal(err)
-	}
-	order = nil
-	state = newCMHarvestState()
 	for range 3 {
 		step()
 	}
