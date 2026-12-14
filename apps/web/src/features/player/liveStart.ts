@@ -27,3 +27,20 @@ export const liveStartPosition = (
   const liveSync = edge - liveSyncDurationCount * targetDuration;
   return liveSync < head.start ? head.start : -1;
 };
+
+/**
+ * ライブを読み込み始める前に待つ秒数。いまの区間の先頭から始める（liveStartPosition）ときは、プレイリストの末尾との差が
+ * liveSyncDurationCount × TARGETDURATION に届かず、そのままライブの末尾に近いところを再生し続ける（hls.js は後から
+ * 遅らせない）。ライブを遅らせて見たいときは、差が届くまで待ってから読み込み始める。待たなくてよければ 0
+ */
+export const liveStartWait = (
+  fragments: readonly StartFragment[],
+  targetDuration: number,
+  liveSyncDurationCount: number,
+): number => {
+  const start = liveStartPosition(fragments, targetDuration, liveSyncDurationCount);
+  const last = fragments.at(-1);
+  if (start < 0 || !last) return 0;
+  const behind = last.start + last.duration - start;
+  return Math.max(0, liveSyncDurationCount * targetDuration - behind);
+};

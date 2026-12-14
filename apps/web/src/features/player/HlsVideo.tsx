@@ -1,7 +1,7 @@
 import type Hls from 'hls.js';
 import { useEffect, useRef } from 'react';
 import { attachCaptions } from './captions.ts';
-import { liveStartPosition } from './liveStart.ts';
+import { liveStartPosition, liveStartWait } from './liveStart.ts';
 import { watchStall } from './stall.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 
@@ -20,6 +20,11 @@ type Props = {
   onMedia?: (media: Media | undefined) => void;
   /** 再生が進まなくなったとき（true）と、また進み始めたとき（false） */
   onStallChange?: (stalled: boolean) => void;
+  /**
+   * ライブをプレイリストの末尾から何本ぶん（× TARGETDURATION）遅らせて再生するか。undefined なら hls.js の既定（3 本）。
+   * 再生を始めるときの値を使う（途中で変えても、再生し直すまで効かない）
+   */
+  liveSyncDurationCount?: number;
 };
 
 export type Media = {
@@ -39,8 +44,11 @@ export const HlsVideo = ({
   disableRemotePlayback = false,
   onMedia,
   onStallChange,
+  liveSyncDurationCount,
 }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
+  const liveSyncDurationCountRef = useRef(liveSyncDurationCount);
+  liveSyncDurationCountRef.current = liveSyncDurationCount;
   const onMediaRef = useRef(onMedia);
   onMediaRef.current = onMedia;
   const onStallChangeRef = useRef(onStallChange);
@@ -53,6 +61,7 @@ export const HlsVideo = ({
 
     let destroy: (() => void) | undefined;
     let cancelled = false;
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
 
     // hls.js は大きいので、再生するときだけ読み込む
     void import('hls.js').then(({ default: Hls }) => {
@@ -76,22 +85,32 @@ export const HlsVideo = ({
       }
       // ライブは巻き戻せる区間が長くなるので、再生位置より前のバッファは 2 分だけ持つ
       // ライブは前に見た区間がプレイリストに残っているので、読み込みを始める位置を自分で決める（liveStartPosition）
+      const syncCount = liveSyncDurationCountRef.current;
       const hls = new Hls(
-        fromStart ? { startPosition: 0 } : { backBufferLength: 120, autoStartLoad: false },
+        fromStart
+          ? { startPosition: 0 }
+          : {
+              backBufferLength: 120,
+              autoStartLoad: false,
+              ...(syncCount !== undefined && { liveSyncDurationCount: syncCount }),
+            },
       );
       if (!fromStart) {
         // セグメントだけのプレイリストなので、MANIFEST_LOADED にセグメントの一覧が入っている
         hls.once(Hls.Events.MANIFEST_LOADED, (_, data) => {
           const details = data.levels[0]?.details;
-          hls.startLoad(
-            details?.live
-              ? liveStartPosition(
-                  details.fragments,
-                  details.targetduration,
-                  hls.config.liveSyncDurationCount,
-                )
-              : -1,
-          );
+          if (!details?.live) {
+            hls.startLoad(-1);
+            return;
+          }
+          const { fragments, targetduration } = details;
+          const count = hls.config.liveSyncDurationCount;
+          const position = liveStartPosition(fragments, targetduration, count);
+          // ライブを遅らせて見るときは、変換し始めたばかりで遅れが足りなければ、足りるまで待ってから読み込む
+          const wait =
+            syncCount !== undefined ? liveStartWait(fragments, targetduration, count) : 0;
+          if (wait > 0) startTimer = setTimeout(() => hls.startLoad(position), wait * 1000);
+          else hls.startLoad(position);
         });
       }
       hls.loadSource(src);
@@ -107,6 +126,7 @@ export const HlsVideo = ({
         onStallChange: (stalled) => onStallChangeRef.current?.(stalled),
       });
       destroy = () => {
+        clearTimeout(startTimer);
         stopWatch();
         onMediaRef.current?.(undefined);
         hls.destroy();

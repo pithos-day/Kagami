@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveStartPosition } from './liveStart.ts';
+import { liveStartPosition, liveStartWait } from './liveStart.ts';
 
 // 前に見た区間（2 秒 × 3 本）のあとに、いま変換し始めた 0.5 秒のセグメントが続く
 const previous = [
@@ -26,5 +26,18 @@ describe('liveStartPosition', () => {
 
   it('セグメントがなければ hls.js に任せる', () => {
     expect(liveStartPosition([], 2, 3)).toBe(-1);
+  });
+});
+
+describe('liveStartWait', () => {
+  it('いまの区間の先頭から始めるなら、末尾との差が liveSyncDurationCount × TARGETDURATION に届くまで待つ', () => {
+    // いまの区間は 6〜7 秒。5 × 2 = 10 秒の差が要るので、あと 9 秒
+    expect(liveStartWait([...previous, ...fresh(2)], 2, 5)).toBe(9);
+  });
+
+  it('hls.js に任せるなら待たない', () => {
+    expect(liveStartWait([...previous, ...fresh(40)], 2, 5)).toBe(0);
+    expect(liveStartWait(previous, 2, 5)).toBe(0);
+    expect(liveStartWait([], 2, 5)).toBe(0);
   });
 });

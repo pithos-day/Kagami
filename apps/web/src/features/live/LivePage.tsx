@@ -19,7 +19,7 @@ import { useCommentsSetting } from '../jikkyo/useCommentsSetting.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
-import { useLiveCm } from '../player/cmMarks.ts';
+import { LIVE_CM_SYNC_SEGMENTS, useLiveCm } from '../player/cmMarks.ts';
 import { LiveCmNote } from '../player/LiveCmNote.tsx';
 import { PlayerControls, type Timeline } from '../player/PlayerControls.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
@@ -165,6 +165,8 @@ export const LivePage = () => {
               // 録画から再生できなくなったら（録画を消したなど）、ライブに戻る
               onError={() => setChase(undefined)}
               ref={playerRef}
+              // CM の区間を使うとき（試験的な機能）は、CM が見つかるのに間に合うようライブを遅らせて再生する
+              liveSyncDurationCount={cm ? LIVE_CM_SYNC_SEGMENTS : undefined}
               renderControls={(media, startPosition, datacastUrl) => {
                 const datacast = dataBroadcast(datacastUrl, program?.id);
                 const timeline: Extract<Timeline, { kind: 'live' }> = {
