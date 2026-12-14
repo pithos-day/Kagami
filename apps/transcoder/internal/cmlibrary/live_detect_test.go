@@ -135,17 +135,17 @@ func TestLiveDetector(t *testing.T) {
 func TestLiveRangesBound(t *testing.T) {
 	hits := []liveHit{{id: "long", start: 10_000, first: 10_100, last: 24_800, votes: 300}}
 	covered := [][2]int64{{0, 60_000}}
-	got := liveRanges(hits, map[string]float64{"long": 30}, covered, 0)
+	got := liveRanges(hits, map[string]float64{"long": 30}, liveCovered{audio: covered}, 0)
 	if len(got) != 1 || got[0] != [2]int64{10_000, 24_800} {
 		t.Errorf("聞いた先で一致が途切れた: %v", got)
 	}
 	// 先をまだ聞いていなければ（いま受信しているところ）、CM の長さだけ出す
-	got = liveRanges(hits, map[string]float64{"long": 30}, [][2]int64{{0, 25_000}}, 0)
+	got = liveRanges(hits, map[string]float64{"long": 30}, liveCovered{audio: [][2]int64{{0, 25_000}}}, 0)
 	if len(got) != 1 || got[0] != [2]int64{10_000, 40_000} {
 		t.Errorf("先をまだ聞いていない: %v", got)
 	}
 	// たまたまそろった短い一致は使わない
-	got = liveRanges([]liveHit{{id: "long", start: 10_000, first: 10_100, last: 10_500, votes: 25}}, map[string]float64{"long": 30}, covered, 0)
+	got = liveRanges([]liveHit{{id: "long", start: 10_000, first: 10_100, last: 10_500, votes: 25}}, map[string]float64{"long": 30}, liveCovered{audio: covered}, 0)
 	if len(got) != 0 {
 		t.Errorf("短い一致: %v", got)
 	}
@@ -299,7 +299,7 @@ func TestMergeMs(t *testing.T) {
 	// CM の終わりまで聞いた区間が、まとまりの切れ目で分かれていても、一致が途切れたところで区切る
 	hits := []liveHit{{id: "long", start: 50_000, first: 50_100, last: 64_800, votes: 300}}
 	covered := mergeMs([][2]int64{{0, 60_060}, {60_061, 120_120}})
-	if got := liveRanges(hits, map[string]float64{"long": 30}, covered, 0); !reflect.DeepEqual(got, [][2]int64{{50_000, 64_800}}) {
+	if got := liveRanges(hits, map[string]float64{"long": 30}, liveCovered{audio: covered}, 0); !reflect.DeepEqual(got, [][2]int64{{50_000, 64_800}}) {
 		t.Errorf("まとまりをまたいだ区切り: %v", got)
 	}
 }

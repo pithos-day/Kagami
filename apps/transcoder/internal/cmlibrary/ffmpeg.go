@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 )
@@ -149,4 +150,26 @@ func (f FFmpeg) SegmentsClip(ctx context.Context, paths []string, from, seconds 
 	}
 	defer closeAll()
 	return f.clip(ctx, in, []string{"-f", "mpegts", "-i", "pipe:0", "-ss", sec(from), "-t", sec(seconds)}, seconds, dir, threads)
+}
+
+// frameArgs は映像を fps のコマにし、cmvprint の大きさのグレーにして標準出力に書く出力の引数
+func frameArgs(fps string) []string {
+	size := strconv.Itoa(cmvprint.Size)
+	return []string{"-map", "0:v:0", "-an", "-sn", "-dn",
+		"-vf", "fps=" + fps + ",scale=" + size + ":" + size + ":flags=area,format=gray", "-f", "rawvideo", "pipe:1"}
+}
+
+// FileFrames は path の映像を fps のコマにしたもの（cmvprint.FrameBytes バイトずつ）
+func (f FFmpeg) FileFrames(ctx context.Context, path, fps string) ([]byte, error) {
+	return f.run(ctx, append([]string{"-threads", "2", "-i", path}, frameArgs(fps)...)...)
+}
+
+// SegmentsFrames は TS のセグメントをつなげた映像を fps のコマにしたもの。コマの時刻は最初のセグメントの始まりから 1/fps 秒ずつ
+func (f FFmpeg) SegmentsFrames(ctx context.Context, paths []string, fps string) ([]byte, error) {
+	in, closeAll, err := segments(paths)
+	if err != nil {
+		return nil, err
+	}
+	defer closeAll()
+	return f.runIn(ctx, in, append([]string{"-threads", "2", "-f", "mpegts", "-i", "pipe:0"}, frameArgs(fps)...)...)
 }

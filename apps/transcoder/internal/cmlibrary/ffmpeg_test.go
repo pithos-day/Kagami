@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 )
 
 // rms は pcm の from〜to 秒の音の大きさ
@@ -73,5 +74,21 @@ func TestFFmpegSegments(t *testing.T) {
 	}
 	if d, _ := strconv.ParseFloat(strings.TrimSpace(string(probe)), 64); math.Abs(d-5) > 0.2 {
 		t.Errorf("映像の長さ %.2f 秒、5 秒のはず", d)
+	}
+
+	// 映像の指紋のコマ。セグメント 1 本（2 秒）を 10 コマ/秒、切り出した映像（5 秒）を元のコマごと
+	raw, err := f.SegmentsFrames(ctx, paths[1:2], "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(raw) / cmvprint.FrameBytes; len(raw)%cmvprint.FrameBytes != 0 || n < 19 || n > 21 {
+		t.Errorf("セグメントのコマ: %d バイト、20 コマのはず", len(raw))
+	}
+	raw, err = f.FileFrames(ctx, filepath.Join(clipDir, VideoFile), VideoPrintFPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(raw) / cmvprint.FrameBytes; n < 145 || n > 155 {
+		t.Errorf("切り出した映像のコマ: %d コマ、150 コマのはず", n)
 	}
 }

@@ -1,4 +1,4 @@
-// Package cmlibrary は、録画から集めた CM 1 本ずつの音の指紋と映像（試験的な機能）。
+// Package cmlibrary は、録画から集めた CM 1 本ずつの音と映像の指紋と、映像（試験的な機能）。
 //
 // 録画を見分け方 E で解析して CM の区間を出し、無音で CM 1 本ずつに切って、音の指紋（cmprint）を作る。
 // 集めた CM と指紋が一致すれば、同じ CM がまた流れたとして、流れた番組を足す。新しい CM なら、人が見て確かめられるよう
@@ -9,6 +9,7 @@
 //	<id>/meta.json   CM の情報（Entry）
 //	<id>/print.bin   音の指紋
 //	<id>/clip.mp4    映像（前後に Padding 秒の余白）
+//	<id>/vprint.bin  映像の指紋（clip.mp4 から作る）
 //	<id>/thumb.jpg   縮小画像
 //	harvested.json   集め終えた録画（同じ録画から 2 度集めない）
 //	harvested-live.json  巻き戻し用のセグメントから集め終えた番組（番組 ID ごと）
@@ -32,6 +33,7 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 )
 
 // Verdict は人の判定
@@ -108,6 +110,9 @@ type item struct {
 	entry Entry
 	print []cmprint.Hash
 	key   uint32
+	// videoPrint は映像の指紋を照らし合わせに加えた。videoPrintFailedAt は映像の指紋を作れなかったとき
+	videoPrint         bool
+	videoPrintFailedAt time.Time
 }
 
 // Library は集めた CM
@@ -121,6 +126,9 @@ type Library struct {
 	byKey   map[uint32]string
 	nextKey uint32
 	index   *cmprint.Index
+	// vindex は映像の指紋（足すだけ）。videoWake は映像の指紋を作る CM が増えたことを RunVideoPrints に知らせる
+	vindex    cmvprint.Index
+	videoWake chan struct{}
 	// gen は照らし合わせる CM が増えるたびに増やす（ライブで照らし合わせ直すため）
 	gen       uint64
 	harvested map[int64]Harvested
@@ -134,7 +142,7 @@ func Open(dir string, logger *slog.Logger) (*Library, error) {
 		return nil, err
 	}
 	l := &Library{dir: dir, logger: logger, now: time.Now, items: map[string]*item{}, byKey: map[uint32]string{},
-		index: cmprint.NewIndex(), harvested: map[int64]Harvested{}, liveHarvested: map[int64]Harvested{}}
+		index: cmprint.NewIndex(), videoWake: make(chan struct{}, 1), harvested: map[int64]Harvested{}, liveHarvested: map[int64]Harvested{}}
 	for name, v := range map[string]*map[int64]Harvested{harvestedFile: &l.harvested, liveHarvestedFile: &l.liveHarvested} {
 		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
 			if err := json.Unmarshal(b, v); err != nil {
@@ -211,6 +219,15 @@ func (l *Library) addLocked(e Entry, p []cmprint.Hash) {
 	if e.PrintVersion == cmprint.Version {
 		l.index.Add(it.key, p)
 		l.gen++
+	}
+	if e.HasVideo {
+		l.loadVideoPrintLocked(it)
+		if !it.videoPrint {
+			select {
+			case l.videoWake <- struct{}{}:
+			default:
+			}
+		}
 	}
 }
 

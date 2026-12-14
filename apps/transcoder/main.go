@@ -200,7 +200,11 @@ func run(logger *slog.Logger) error {
 	cmHarvester.UseLive(ts, cmRecorded, cmFFmpeg, cfg.WorkDir)
 	// ライブの CM は、見た区間の音を集めた CM の指紋と照らし合わせて見つける（試験的な機能）
 	cmLive := cmlibrary.NewLiveDetector(cmLibrary, ts, cmFFmpeg, logger)
+	// 映像の指紋でも見つける。集めた CM の映像の指紋がなければ、1 本ずつ作る
+	cmLive.UseVideo(cmFFmpeg)
+	go cmLibrary.RunVideoPrints(ctx, cmFFmpeg)
 	go cmLive.Run(ctx)
+	go cmLive.RunVideo(ctx)
 	mux.Handle("GET /cm/", api.NewCMHandler(cmRecorded, cmLive))
 	// メソッドを付けずに登録すると "GET /cm/" と衝突して起動時に panic するので、使うメソッドごとに登録する
 	cmLibraryHandler := cmlibrary.Handler(cmLibrary, cmHarvester)

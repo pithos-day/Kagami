@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
-// ライブの CM を、集めた CM の音の指紋で見つける（試験的な機能）。巻き戻し用に残したセグメント（見た区間だけ）の音を
+// ライブの CM を、集めた CM の音の指紋で見つける（試験的な機能）。映像の指紋でも見つける（live_video.go）。巻き戻し用に残したセグメント（見た区間だけ）の音を
 // まとまりごとに指紋にし、集めた CM と照らし合わせる。指紋はまとまりごとに覚えておき、CM が増えたら照らし合わせ直す
 // （巻き戻せる 3 時間の音を何度もデコードし直さない）。まとまりの切れ目をまたぐ CM のため、前のセグメントを 1 本足して指紋にする
 
@@ -72,6 +73,8 @@ type liveHit struct {
 	// start は CM の始まり、first・last は一致したハッシュの最初と最後
 	start, first, last int64
 	votes              int
+	// video は映像の指紋で見つけた（1 コマでも CM とみなす）
+	video bool
 }
 
 type liveChunk struct {
@@ -106,6 +109,14 @@ type LiveDetector struct {
 	queued map[string]bool
 	queue  []liveJob
 	wake   chan struct{}
+
+	// 映像の指紋（UseVideo）。vsegs は指紋にしたセグメント（key・セグメントの名前ごと）、watching は画面に最後に聞かれた時刻
+	video    LiveVideo
+	vsegs    map[string]map[string]*videoSeg
+	vqueued  map[string]bool
+	vqueue   []videoJob
+	vwake    chan struct{}
+	watching map[string]time.Time
 }
 
 func NewLiveDetector(lib *Library, win LiveSegments, audio LiveAudio, logger *slog.Logger) *LiveDetector {
@@ -161,6 +172,10 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 	groups := liveChunks(segs)
 	out := LiveCM{Ranges: [][2]int64{}, Covered: [][2]int64{}}
 	targets, gen := d.lib.liveTargets(filter)
+	var vi cmvprint.Index
+	if d.video != nil {
+		vi = d.lib.videoIndex()
+	}
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -224,8 +239,14 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 		default:
 		}
 	}
-	out.Covered = mergeMs(out.Covered)
-	out.Ranges = liveRanges(hits, targets, out.Covered, from.UnixMilli())
+	covered := liveCovered{audio: mergeMs(out.Covered)}
+	if d.video != nil {
+		vhits, vcovered := d.getVideoLocked(key, segs, from, vi)
+		hits = append(hits, vhits...)
+		covered.video = mergeMs(vcovered)
+	}
+	out.Covered = mergeMs(append(slices.Clone(covered.audio), covered.video...))
+	out.Ranges = liveRanges(hits, targets, covered, from.UnixMilli())
 	return out
 }
 
@@ -233,7 +254,12 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 // 同じ CM の同じ始まりは、まとまりをまたいでいても 1 つにまとめる。
 // 終わりは頼まれた区間の終わり（いま）で切らず、CM の長さの分まで返す。ライブで見ているときに、次に聞き直すまでの間に
 // 区間の終わりへ追いついて、CM の途中で CM でなくなるのを防ぐ
-func liveRanges(hits []liveHit, targets map[string]float64, covered [][2]int64, from int64) [][2]int64 {
+// liveCovered は照らし合わせを終えた区間（音と映像で別に）
+type liveCovered struct {
+	audio, video [][2]int64
+}
+
+func liveRanges(hits []liveHit, targets map[string]float64, covered liveCovered, from int64) [][2]int64 {
 	type key struct {
 		id    string
 		start int64
@@ -253,29 +279,37 @@ func liveRanges(hits []liveHit, targets map[string]float64, covered [][2]int64, 
 			}
 		}
 		if m == nil {
-			merged[k] = &liveHit{id: h.id, start: h.start, first: h.first, last: h.last, votes: h.votes}
+			merged[k] = &liveHit{id: h.id, start: h.start, first: h.first, last: h.last, votes: h.votes, video: h.video}
 			order = append(order, k)
 			continue
 		}
 		m.first, m.last = min(m.first, h.first), max(m.last, h.last)
 		m.votes += h.votes
+		m.video = m.video || h.video
 	}
-	heard := func(a, b int64) bool {
-		return slices.ContainsFunc(covered, func(r [2]int64) bool { return r[0] <= a && b <= r[1] })
+	// 一致が途切れた先を聞いたかは、見つけた指紋（音か映像か）で照らし合わせた区間で決める。
+	// 映像は音より先に進むので、映像の区間で音だけの一致を区切ると、CM の途中で CM でなくなる
+	heard := func(h *liveHit, a, b int64) bool {
+		c := covered.audio
+		if h.video {
+			c = covered.video
+		}
+		return slices.ContainsFunc(c, func(r [2]int64) bool { return r[0] <= a && b <= r[1] })
 	}
 	slack := liveBoundSlack.Milliseconds()
 	var out [][2]int64
 	for _, k := range order {
 		h := merged[k]
-		if h.last-h.first < liveMinSpan.Milliseconds() {
+		// 映像の指紋は 1 コマでも CM とみなす（違う CM や本編とは、はっきり離れる）
+		if !h.video && h.last-h.first < liveMinSpan.Milliseconds() {
 			continue
 		}
 		start, end := h.start, h.start+int64(math.Round(targets[h.id]*1000))
 		// 一致が途切れた先も聞いていれば、そこで区切る（長さの違う同じ CM）
-		if h.last+slack < end && heard(h.last, h.last+slack) {
+		if h.last+slack < end && heard(h, h.last, h.last+slack) {
 			end = h.last
 		}
-		if h.first-slack > start && heard(h.first-slack, h.first) {
+		if h.first-slack > start && heard(h, h.first-slack, h.first) {
 			start = h.first
 		}
 		if a, b := max(start, from), end; b > a {
@@ -365,7 +399,8 @@ func (d *LiveDetector) pruneLocked() {
 	cutoff := d.now().Add(-liveChunkKeep).UnixMilli()
 	for key, m := range d.chunks {
 		for first, c := range m {
-			if c.to < cutoff || (!c.failedAt.IsZero() && c.failedAt.UnixMilli() < cutoff) {
+			// 作れなかったまとまりは区間（to）を持たないので、作れなかった時刻で忘れる（すぐ忘れると、聞かれるたびに作り直す）
+			if (c.failedAt.IsZero() && c.to < cutoff) || (!c.failedAt.IsZero() && c.failedAt.UnixMilli() < cutoff) {
 				delete(m, first)
 			}
 		}
@@ -373,6 +408,7 @@ func (d *LiveDetector) pruneLocked() {
 			delete(d.chunks, key)
 		}
 	}
+	d.pruneVideoLocked(cutoff)
 }
 
 // matchLive は指紋（時刻は base ミリ秒からのコマ）の中で見つかった集めた CM と、照らし合わせた集めた CM の版
