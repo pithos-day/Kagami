@@ -1,18 +1,11 @@
 import { useMemo } from 'react';
 import { useLiveCmRanges, useRecordedCmSignals } from '../../api/kagami/cmSignals.ts';
-import { t } from '../../i18n/index.ts';
 import { type CmLogic, detectCm, type Span } from '../../lib/cmDetect.ts';
 import { type RecordedCmState, recordedCmState } from '../../lib/recordedCm.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
 
 /** 録画の CM の見分け方。見比べた結果、E（combinedEdges）に決めた */
 const RECORDED_CM_LOGIC: CmLogic = 'combinedEdges';
-
-/** ライブの再生バーに出す CM の区間（放送時刻のミリ秒）と、プレイヤーの横に出す状態 */
-export type LiveCmMarks = { ranges: Span[]; note: string };
-
-const countNote = (ranges: readonly Span[]) =>
-  ranges.length === 0 ? t('cm.note.none') : t('cm.note.count', { count: ranges.length });
 
 /** 録画の CM の検出の状態と、再生バーに出す区間（ファイルの先頭からの秒数） */
 export type RecordedCm = { state: RecordedCmState; ranges: Span[] };
@@ -72,19 +65,12 @@ export const useRecordedCm = ({
 export const useLiveCm = (
   live: { channelId: number; quality: string; audio: string } | undefined,
   noCm: boolean,
-): LiveCmMarks | undefined => {
+): Span[] | undefined => {
   const enabled = !noCm;
-  const query = useLiveCmRanges(live, TIMESHIFT_SPAN_MS, enabled);
-  const data = query.data;
-  return useMemo(() => {
-    if (!enabled) return undefined;
-    if (query.isError) return { ranges: [], note: t('cm.note.failed') };
-    if (!data) return { ranges: [], note: t('cm.note.pending') };
-    if (data.covered.length === 0)
-      return { ranges: [], note: data.pending ? t('cm.note.pending') : t('cm.note.notWatched') };
-    const ranges = data.ranges.map(([from, to]) => ({ from, to }));
-    const note = countNote(ranges);
-    // 照らし合わせの途中でも、終えた区間の分は出す
-    return { ranges, note: data.pending ? `${note}・${t('cm.note.pending')}` : note };
-  }, [enabled, data, query.isError]);
+  const data = useLiveCmRanges(live, TIMESHIFT_SPAN_MS, enabled).data;
+  // 照らし合わせの途中でも、終えた区間の分は出す
+  return useMemo(
+    () => (enabled && data ? data.ranges.map(([from, to]) => ({ from, to })) : undefined),
+    [enabled, data],
+  );
 };

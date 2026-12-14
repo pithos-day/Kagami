@@ -20,7 +20,6 @@ import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useQualities } from '../player/backend.ts';
 import { useLiveCm } from '../player/cmMarks.ts';
-import { LiveCmNote } from '../player/LiveCmNote.tsx';
 import { PlayerControls, type Timeline } from '../player/PlayerControls.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
@@ -215,7 +214,7 @@ export const LivePage = () => {
                       media={media}
                       timeline={timeline}
                       fullscreenTarget={playerRef}
-                      cm={cm?.ranges}
+                      cm={cm}
                       info={
                         program && {
                           title: program.name,
@@ -323,8 +322,6 @@ export const LivePage = () => {
 
       {/* スマホでは番組情報の下に、コメントリスト・放送中の一覧の順に並ぶ */}
       <aside className="min-w-0 max-sm:px-4">
-        {/* 右上は CM の区間を見つけている状態（CM の流れないチャンネルでは出さない） */}
-        <LiveCmNote marks={cm} />
         {/* データ放送のリモコン。空のときに余白を作らないよう、中身があるときだけ下をあける */}
         <div ref={setRemoteSlot} className="has-[>*]:mb-4" />
         {feed && (
