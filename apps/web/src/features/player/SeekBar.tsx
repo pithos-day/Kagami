@@ -93,7 +93,8 @@ const useBar = (
       position,
       ranges,
       maxSeekable: ratio(Date.now()),
-      cm: cmRatios(cm, ratio),
+      // ライブの CM の区間は CM の長さの分まで来る（まだ流れていない先も）ので、いままでで切る
+      cm: cmRatios(cm, (wall) => ratio(Math.min(wall, Date.now()))),
       // 伸ばした部分の番組の切れ目と、放送中の番組の開始
       marks: programBoundaries(programs, start, range.to)
         .filter((at) => programStart === undefined || at <= programStart)

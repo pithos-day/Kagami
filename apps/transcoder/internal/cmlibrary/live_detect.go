@@ -224,13 +224,15 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 		}
 	}
 	out.Covered = mergeMs(out.Covered)
-	out.Ranges = liveRanges(hits, targets, out.Covered, from.UnixMilli(), to.UnixMilli())
+	out.Ranges = liveRanges(hits, targets, out.Covered, from.UnixMilli())
 	return out
 }
 
-// liveRanges は見つかった CM のうち targets（ID ごとの長さ）に入るものの区間を、from〜to に収めてつなげる。
-// 同じ CM の同じ始まりは、まとまりをまたいでいても 1 つにまとめる
-func liveRanges(hits []liveHit, targets map[string]float64, covered [][2]int64, from, to int64) [][2]int64 {
+// liveRanges は見つかった CM のうち targets（ID ごとの長さ）に入るものの区間を、from より後に収めてつなげる。
+// 同じ CM の同じ始まりは、まとまりをまたいでいても 1 つにまとめる。
+// 終わりは頼まれた区間の終わり（いま）で切らず、CM の長さの分まで返す。ライブで見ているときに、次に聞き直すまでの間に
+// 区間の終わりへ追いついて、CM の途中で CM でなくなるのを防ぐ
+func liveRanges(hits []liveHit, targets map[string]float64, covered [][2]int64, from int64) [][2]int64 {
 	type key struct {
 		id    string
 		start int64
@@ -275,7 +277,7 @@ func liveRanges(hits []liveHit, targets map[string]float64, covered [][2]int64, 
 		if h.first-slack > start && heard(h.first-slack, h.first) {
 			start = h.first
 		}
-		if a, b := max(start, from), min(end, to); b > a {
+		if a, b := max(start, from), end; b > a {
 			out = append(out, [2]int64{a, b})
 		}
 	}
