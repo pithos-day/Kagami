@@ -1,7 +1,9 @@
 import type Hls from 'hls.js';
 import { useEffect, useRef } from 'react';
+import { LIVE_SYNC_DELAY_MS } from '../../lib/liveSync.ts';
 import { attachCaptions } from './captions.ts';
 import { liveStartPosition, liveStartWait } from './liveStart.ts';
+import { attachLiveSync } from './liveSync.ts';
 import { watchStall } from './stall.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 
@@ -21,11 +23,17 @@ type Props = {
   /** 再生が進まなくなったとき（true）と、また進み始めたとき（false） */
   onStallChange?: (stalled: boolean) => void;
   /**
-   * ライブをプレイリストの末尾から何本ぶん（× TARGETDURATION）遅らせて再生するか。undefined なら hls.js の既定（3 本）。
+   * ライブを、どの端末でも同じ放送時刻（いまから LIVE_SYNC_DELAY_MS 前）で流す。
    * 再生を始めるときの値を使う（途中で変えても、再生し直すまで効かない）
    */
-  liveSyncDurationCount?: number;
+  liveSync?: boolean;
 };
+
+/**
+ * 合わせて流すとき、hls.js がプレイリストの末尾から何秒手前で始めるか。末尾は放送時刻より 1 秒ほど遅れて届くので、
+ * その分を引いて、始めた位置が合わせる位置の近くになるようにする（細かいずれは attachLiveSync が詰める）
+ */
+const LIVE_SYNC_START_BEHIND = LIVE_SYNC_DELAY_MS / 1000 - 1;
 
 export type Media = {
   video: HTMLVideoElement;
@@ -44,11 +52,11 @@ export const HlsVideo = ({
   disableRemotePlayback = false,
   onMedia,
   onStallChange,
-  liveSyncDurationCount,
+  liveSync = false,
 }: Props) => {
   const ref = useRef<HTMLVideoElement>(null);
-  const liveSyncDurationCountRef = useRef(liveSyncDurationCount);
-  liveSyncDurationCountRef.current = liveSyncDurationCount;
+  const liveSyncRef = useRef(liveSync);
+  liveSyncRef.current = liveSync;
   const onMediaRef = useRef(onMedia);
   onMediaRef.current = onMedia;
   const onStallChangeRef = useRef(onStallChange);
@@ -85,14 +93,14 @@ export const HlsVideo = ({
       }
       // ライブは巻き戻せる区間が長くなるので、再生位置より前のバッファは 2 分だけ持つ
       // ライブは前に見た区間がプレイリストに残っているので、読み込みを始める位置を自分で決める（liveStartPosition）
-      const syncCount = liveSyncDurationCountRef.current;
+      const sync = !fromStart && liveSyncRef.current;
       const hls = new Hls(
         fromStart
           ? { startPosition: 0 }
           : {
               backBufferLength: 120,
               autoStartLoad: false,
-              ...(syncCount !== undefined && { liveSyncDurationCount: syncCount }),
+              ...(sync && { liveSyncDuration: LIVE_SYNC_START_BEHIND }),
             },
       );
       if (!fromStart) {
@@ -104,11 +112,11 @@ export const HlsVideo = ({
             return;
           }
           const { fragments, targetduration } = details;
-          const count = hls.config.liveSyncDurationCount;
-          const position = liveStartPosition(fragments, targetduration, count);
-          // ライブを遅らせて見るときは、変換し始めたばかりで遅れが足りなければ、足りるまで待ってから読み込む
-          const wait =
-            syncCount !== undefined ? liveStartWait(fragments, targetduration, count) : 0;
+          const behind =
+            hls.config.liveSyncDuration ?? hls.config.liveSyncDurationCount * targetduration;
+          const position = liveStartPosition(fragments, behind);
+          // 合わせて流すときは、変換し始めたばかりで遅れが足りなければ、足りるまで待ってから読み込む
+          const wait = sync ? liveStartWait(fragments, behind) : 0;
           if (wait > 0) startTimer = setTimeout(() => hls.startLoad(position), wait * 1000);
           else hls.startLoad(position);
         });
@@ -125,8 +133,10 @@ export const HlsVideo = ({
         fragments: () => hls.levels[Math.max(hls.currentLevel, 0)]?.details?.fragments ?? [],
         onStallChange: (stalled) => onStallChangeRef.current?.(stalled),
       });
+      const stopSync = sync ? attachLiveSync(video, hls) : undefined;
       destroy = () => {
         clearTimeout(startTimer);
+        stopSync?.();
         stopWatch();
         onMediaRef.current?.(undefined);
         hls.destroy();

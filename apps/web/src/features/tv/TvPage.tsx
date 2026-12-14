@@ -313,6 +313,8 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
           muted={tv.settings.muted ?? false}
           // TV でキャストすることはないので、映像の左上にキャストのボタンを出さない
           disableRemotePlayback
+          // ほかの端末（手元のスマホなど）と同じ場面を流す
+          liveSync
           onSignal={(signal) => {
             // アンテナの本数か色が変わったときだけ知らせる（リモコンにはそれしか出さない）
             if (!sameLevel(reported.current?.signal, signal)) update({ signal });

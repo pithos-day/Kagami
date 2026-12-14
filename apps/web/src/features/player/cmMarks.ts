@@ -9,13 +9,6 @@ import { TIMESHIFT_SPAN_MS } from './timeline.ts';
 /** 録画の CM の見分け方。見比べた結果、E（combinedEdges）に決めた */
 const RECORDED_CM_LOGIC: CmLogic = 'combinedEdges';
 
-/**
- * ライブの CM を見るとき、プレイリストの末尾から何本ぶん（2 秒のセグメントで 10 秒）遅らせて再生するか。
- * CM は流れ始めてから 3〜4 秒で見つかり、画面に届くまでさらに最大 1 秒（聞き直す間隔）かかる。hls.js の既定（3 本）では
- * プレイヤーが CM の始まりに先に着いて、CM ごとに頭の数秒を CM と扱えないので、間に合うだけ遅らせる
- */
-export const LIVE_CM_SYNC_SEGMENTS = 5;
-
 /** ライブの再生バーに出す CM の区間（放送時刻のミリ秒）と、プレイヤーの横に出す状態 */
 export type LiveCmMarks = { ranges: Span[]; note: string };
 
