@@ -22,6 +22,10 @@ import {
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
+import { hasNoCm } from '../../lib/cmChannel.ts';
+import type { Span } from '../../lib/cmDetect.ts';
+import { cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
+import { cmTargetFile } from '../../lib/recordedCm.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
 import {
   nextDatacastKey,
@@ -41,19 +45,24 @@ import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import type { JikkyoComment } from '../jikkyo/socket.ts';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
+import { BroadcastClock } from '../player/BroadcastClock.tsx';
 import { useQualities } from '../player/backend.ts';
 import { attachStoredCaptions } from '../player/captions.ts';
+import { useLiveCm, useRecordedCm } from '../player/cmMarks.ts';
+import { useCmAutoSkip, useCmEffect } from '../player/cmPlayback.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { PlayerFrame } from '../player/pip.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
+import { autoSkipCmSetting, clockSetting, cmEffectSetting } from '../player/playerPrefs.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { signalLevel } from '../player/SignalBars.tsx';
 import { seekableEnd, seekRecorded } from '../player/seek.ts';
 import type { Signal } from '../player/session.ts';
 import { isAtLiveEdge, liveBarRange, type Range, rangesFrom } from '../player/timeline.ts';
 import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
-import { fileStartAt } from '../recorded/recordingStart.ts';
+import { fileStartAt, startedLate } from '../recorded/recordingStart.ts';
 import { useWatchProgress } from '../recorded/watchProgress.ts';
+import { useApplyTvPreferences } from './tvPreferences.ts';
 
 // web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
 const DataBroadcast = lazy(() =>
@@ -139,6 +148,7 @@ const useTvSelf = (generation: number): SelfState => {
 export const TvPage = () => {
   const [generation, setGeneration] = useState(0);
   const self = useTvSelf(generation);
+  useApplyTvPreferences(self.status === 'ready' ? self.tv.preferences : undefined);
 
   return (
     <div className="tv-page">
@@ -247,6 +257,14 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
         }
       : undefined,
   );
+  // CM の区間（CM の自動スキップと、CM の間の音量・明るさに使う）。NHK では出さない
+  const quality = qualities.defaultName;
+  const cm = useLiveCm(
+    quality !== undefined ? { channelId, quality, audio: 'main' } : undefined,
+    hasNoCm(channel),
+  );
+  // 再生位置を放送時刻で読む・動かす（リモコンの再生バーと CM の処理で使う）
+  const handle = useRef<PlaybackHandle>(undefined);
   // コメントリストは出さないので、流すときだけ受信する
   const feed = useLiveCommentFeed(
     tv.settings.comments && jikkyo.available ? jikkyo.channel.id : undefined,
@@ -288,7 +306,6 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
     return () => clearTimeout(id);
   }, [error, failures]);
 
-  const quality = qualities.defaultName;
   const sourceKey = `tv:${channelId}:${attempt}`;
   // 画質の一覧は一度取れたら取り直さないので、取れないあいだ（transcoder が起動中など）は聞き直す
   const client = useQueryClient();
@@ -334,9 +351,18 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
               media={media}
               volume={tv.settings.volume}
               comments={feed?.comments}
+              cm={
+                cm && {
+                  spans: cm,
+                  position: () => handle.current?.wallTime(),
+                  reachableEnd: () => liveReachableEnd(media, handle.current),
+                  seek: (wall) => handle.current?.seek(wall),
+                }
+              }
               transport={
                 <TvLiveTransport
                   media={media}
+                  handle={handle}
                   programStart={program?.startAt}
                   programEnd={program?.endAt}
                   command={tv.command}
@@ -492,6 +518,30 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
   };
   const fileStart =
     item && fileStartAt(item, recorded.videoFileId, recorded.archive, duration.data);
+  // CM の区間（ファイルの先頭からの秒）。mp4 にエンコードして検出したものを、その mp4 を流しているときだけ使う
+  const recordedCm = useRecordedCm({
+    recordedId: recorded.id,
+    targetFileId: cmTargetFile(item?.videoFiles ?? undefined, recorded.archive?.encodedVideoFileId)
+      ?.id,
+    playingFileId: recorded.videoFileId,
+    duration: duration.data,
+    lateStart:
+      item !== undefined && fileStart !== undefined && startedLate(item.startAt, fileStart),
+    noCm: hasNoCm(channel),
+    awaitingFile: false,
+  });
+  // 再生位置と同じ放送時刻にする
+  const cm = useMemo(
+    () =>
+      fileStart === undefined || recordedCm.ranges.length === 0
+        ? undefined
+        : recordedCm.ranges.map((r) => ({
+            from: fileStart + r.from * 1000,
+            to: fileStart + r.to * 1000,
+          })),
+    [fileStart, recordedCm.ranges],
+  );
+  const clockOn = clockSetting.use();
   const archived =
     recorded.archive?.state === 'done' &&
     recorded.archive.encodedVideoFileId === recorded.videoFileId;
@@ -501,13 +551,17 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
    * 再生バーの操作。録画の先頭からの秒（position）と放送時刻を fileStart で読み替える。
    * startPosition は TS の変換を始めた位置（mp4 なら undefined）
    */
-  const transport = (media: Media, position: () => number, startPosition?: number) => {
+  const playbackHandle = (
+    media: Media,
+    position: () => number,
+    startPosition?: number,
+  ): PlaybackHandle | undefined => {
     const durationSec = duration.data;
     if (fileStart === undefined || durationSec === undefined || !Number.isFinite(durationSec)) {
       return undefined;
     }
     const { video } = media;
-    const handle: PlaybackHandle = {
+    return {
       wallTime: () => fileStart + position() * 1000,
       seek: (wall) => {
         const target = Math.max(0, Math.min(durationSec, (wall - fileStart) / 1000));
@@ -523,6 +577,11 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
         if (ended) void video.play().catch(() => {});
       },
     };
+  };
+  const transport = (media: Media, handle: PlaybackHandle | undefined) => {
+    const durationSec = duration.data;
+    if (!handle || fileStart === undefined || durationSec === undefined) return undefined;
+    const { video } = media;
     const end = fileStart + durationSec * 1000;
     return (
       <TvTransportSync
@@ -548,38 +607,59 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     );
   };
 
-  const controls = (media: Media, position: () => number, startPosition?: number) =>
-    item && (
-      <>
-        {tv.settings.comments && saved.available && fileStart !== undefined && (
-          <CommentLayer
-            video={media.video}
-            comments={saved.comments}
-            wallTime={() => fileStart + position() * 1000}
+  const controls = (media: Media, position: () => number, startPosition?: number) => {
+    const handle = playbackHandle(media, position, startPosition);
+    return (
+      item && (
+        <>
+          {clockOn && fileStart !== undefined && (
+            // 時計の大きさと位置は映像の大きさ（コンテナクエリ）で決める
+            <div className="pointer-events-none absolute inset-0 [container-type:size]">
+              <BroadcastClock video={media.video} wallTime={() => fileStart + position() * 1000} />
+            </div>
+          )}
+          {tv.settings.comments && saved.available && fileStart !== undefined && (
+            <CommentLayer
+              video={media.video}
+              comments={saved.comments}
+              wallTime={() => fileStart + position() * 1000}
+            />
+          )}
+          <TvMedia
+            media={media}
+            volume={tv.settings.volume}
+            comments={undefined}
+            datacast={null}
+            cm={
+              // handle があれば、ファイルの先頭の放送時刻と長さは分かっている
+              cm && handle && fileStart !== undefined && duration.data !== undefined
+                ? {
+                    spans: cm,
+                    position: handle.wallTime,
+                    reachableEnd: () => fileStart + (duration.data ?? 0) * 1000,
+                    seek: handle.seek,
+                  }
+                : undefined
+            }
+            transport={transport(media, handle)}
+            onPlaying={() => {
+              setFailures(0);
+              report({ status: 'playing', error: undefined });
+            }}
+            onEnded={() => report({ status: 'ended' })}
+            history={{
+              kind: 'recorded',
+              recordedId: item.id,
+              channelId: item.channelId ?? 0,
+              name: item.name,
+              startAt: item.startAt,
+              endAt: item.endAt,
+            }}
           />
-        )}
-        <TvMedia
-          media={media}
-          volume={tv.settings.volume}
-          comments={undefined}
-          datacast={null}
-          transport={transport(media, position, startPosition)}
-          onPlaying={() => {
-            setFailures(0);
-            report({ status: 'playing', error: undefined });
-          }}
-          onEnded={() => report({ status: 'ended' })}
-          history={{
-            kind: 'recorded',
-            recordedId: item.id,
-            channelId: item.channelId ?? 0,
-            name: item.name,
-            startAt: item.startAt,
-            endAt: item.endAt,
-          }}
-        />
-      </>
+        </>
+      )
     );
+  };
 
   const sourceKey = `tv-recorded:${recorded.videoFileId}:${attempt}`;
   return (
@@ -712,6 +792,7 @@ const TvMedia = ({
   volume,
   comments,
   datacast,
+  cm,
   transport,
   onPlaying,
   onEnded,
@@ -721,6 +802,8 @@ const TvMedia = ({
   volume: number;
   comments: JikkyoComment[] | undefined;
   datacast: React.ReactNode;
+  /** CM の区間（放送時刻）と、再生位置の読み方・動かし方。CM の自動スキップと、CM の間の音量・明るさに使う */
+  cm?: TvCmSource;
   /** リモコンの再生バーとの同期（TvTransportSync） */
   transport?: React.ReactNode;
   onPlaying: () => void;
@@ -735,9 +818,12 @@ const TvMedia = ({
   onEndedRef.current = onEnded;
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
+  // CM の間は音量に倍率を掛けて下げるので、リモコンの音量は倍率を掛ける前の音量にする
+  const sound = media.sound ?? video;
+  const scaled = useMemo(() => new ScaledVolume(sound), [sound]);
   useEffect(() => {
-    (media.sound ?? video).volume = Math.min(1, Math.max(0, volume / 100));
-  }, [media, video, volume]);
+    scaled.setUserVolume(Math.min(1, Math.max(0, volume / 100)));
+  }, [scaled, volume]);
 
   useEffect(() => {
     const handler = () => onPlayingRef.current();
@@ -771,6 +857,7 @@ const TvMedia = ({
     <>
       {datacast}
       {transport}
+      {cm && <TvCm video={video} scaled={scaled} source={cm} />}
       {comments && <LiveComments media={media} comments={comments} />}
       {autoplayBlocked && (
         <button
@@ -876,6 +963,7 @@ const TvTransportSync = ({
 /** ライブのタイムシフトの再生バー。TV が受信した区間だけ巻き戻せる（録画中のファイルからの再生はしない） */
 const TvLiveTransport = ({
   media,
+  handle,
   programStart,
   programEnd,
   command,
@@ -883,13 +971,14 @@ const TvLiveTransport = ({
   onReport,
 }: {
   media: Media;
+  /** 再生位置を読む・動かすもの（LivePlaybackHandle が入れる） */
+  handle: React.RefObject<PlaybackHandle | undefined>;
   programStart: number | undefined;
   programEnd: number | undefined;
   command: TvCommand | undefined;
   seen: React.RefObject<number>;
   onReport: (transport: TvTransport) => void;
 }) => {
-  const handle = useRef<PlaybackHandle>(undefined);
   const timeline = useMemo(
     () => ({ kind: 'live' as const, programStart, programEnd }),
     [programStart, programEnd],
@@ -929,6 +1018,75 @@ const TvLiveTransport = ({
       />
     </>
   );
+};
+
+/** CM の区間（放送時刻）と、再生位置の読み方・動かし方 */
+type TvCmSource = {
+  spans: readonly Span[];
+  position: () => number | undefined;
+  /** 再生できるいちばん先の放送時刻（そこより先の CM の終わりへは飛べない） */
+  reachableEnd: () => number;
+  seek: (wall: number) => void;
+};
+
+/** CM の終わりまでこれより短ければ、自動スキップしない（プレイヤーの「CM をスキップ」と同じ） */
+const CM_SKIP_MIN_REMAINING_MS = 2000;
+/** CM を自動でスキップしたことを出しておく時間 */
+const CM_SKIPPED_MS = 3000;
+
+/**
+ * TV の外観設定（プレイヤーと同じ設定）に従って、CM の区間で音量・明るさを変え、自動でスキップする。
+ * 自動でスキップしたら、しばらく画面に知らせる
+ */
+const TvCm = ({
+  video,
+  scaled,
+  source,
+}: {
+  video: HTMLVideoElement;
+  scaled: ScaledVolume;
+  source: TvCmSource;
+}) => {
+  const effect = cmEffectSetting.use();
+  const autoSkip = autoSkipCmSetting.use();
+  const latest = useRef(source);
+  latest.current = source;
+  const position = useRef(() => latest.current.position());
+  useCmEffect(video, scaled, source.spans, effect, position);
+  const [skipped, setSkipped] = useState(false);
+  useEffect(() => {
+    if (!skipped) return;
+    const id = setTimeout(() => setSkipped(false), CM_SKIPPED_MS);
+    return () => clearTimeout(id);
+  }, [skipped]);
+  useCmAutoSkip(
+    video,
+    autoSkip ? source.spans : undefined,
+    () => {
+      const s = latest.current;
+      const to = cmSkipTarget(s.spans, s.position(), {
+        minRemaining: CM_SKIP_MIN_REMAINING_MS,
+        reachableEnd: s.reachableEnd(),
+      });
+      return to === undefined ? undefined : { to, skip: () => s.seek(to) };
+    },
+    () => setSkipped(true),
+  );
+  return skipped ? <p className="tv-notice">{t('player.cmAutoSkipped')}</p> : null;
+};
+
+/**
+ * ライブで再生できるいちばん先の放送時刻。最新を見ているときは飛べる先がない
+ * （CM の区間は CM の長さの分まで来るので、終わりがまだ来ていないことがある）
+ */
+const liveReachableEnd = (media: Media, handle: PlaybackHandle | undefined) => {
+  const wall = handle?.wallTime();
+  const edge = media.hls?.liveSyncPosition ?? seekableEnd(media.video);
+  if (isAtLiveEdge({ wall, now: Date.now(), currentTime: media.video.currentTime, edge })) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  const ranges = handle?.ranges?.() ?? [];
+  return ranges.at(-1)?.to ?? Number.NEGATIVE_INFINITY;
 };
 
 /** 送る報告の再生位置に、位置を読んでから（takenAt）の時間を入れる。リモコンはこれで今の位置を見積もる */

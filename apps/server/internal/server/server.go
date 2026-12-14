@@ -179,8 +179,9 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/recorded/{id}/comments", srv.requireViewer(srv.tvRecordedAllowed, http.HandlerFunc(srv.recordedComments)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail-scene", srv.requireUser(http.HandlerFunc(srv.thumbnailScene)))
 	mux.Handle("GET /api/kagami/recorded/{id}/thumbnail.jpg", srv.requireUser(http.HandlerFunc(srv.thumbnailImage)))
-	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireUser(http.HandlerFunc(srv.recordedCMSignals)))
-	mux.Handle("GET /api/kagami/live/{channelId}/cm", srv.requireUser(http.HandlerFunc(srv.liveCM)))
+	// TV も流している録画・チャンネルの CM の区間を読む（TV の外観設定の CM の自動スキップと、CM の間の音量・明るさ）
+	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireViewer(srv.tvRecordedAllowed, http.HandlerFunc(srv.recordedCMSignals)))
+	mux.Handle("GET /api/kagami/live/{channelId}/cm", srv.requireViewer(srv.tvLiveAllowed, http.HandlerFunc(srv.liveCM)))
 	mux.Handle("GET /api/kagami/cm-library", srv.requireAdmin(http.HandlerFunc(srv.cmLibraryEntries)))
 	mux.Handle("PUT /api/kagami/cm-library/{id}/verdict", srv.requireAdmin(http.HandlerFunc(srv.putCMLibraryVerdict)))
 	mux.Handle("GET /api/kagami/cm-library/{id}/video", srv.requireAdmin(srv.serveCMLibraryFile("clip.mp4")))
@@ -265,6 +266,8 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PATCH /api/kagami/tvs/{id}", srv.requireAdmin(http.HandlerFunc(srv.renameTV)))
 	mux.Handle("DELETE /api/kagami/tvs/{id}", srv.requireAdmin(http.HandlerFunc(srv.deleteTV)))
 	mux.Handle("POST /api/kagami/tvs/{id}/control", srv.requireUser(http.HandlerFunc(srv.controlTV)))
+	mux.Handle("PUT /api/kagami/tvs/{id}/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.putTVPreference)))
+	mux.Handle("DELETE /api/kagami/tvs/{id}/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.deleteTVPreference)))
 
 	// ヘルスチェックは頻繁に来るので、ログに残さない
 	root := http.NewServeMux()

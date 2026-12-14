@@ -79,3 +79,14 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
     time: true,
   },
 };
+
+/**
+ * TV の外観設定にできる項目（server の tvPreferenceKeys と同じ）。キーと値の形はアカウントに保存する設定と同じで、
+ * TV ごとに保存した値がなければ、上の既定になる
+ */
+export const tvPreferenceKeys = [
+  'kagami.commentAppearance',
+  'kagami.player.cmEffect',
+  'kagami.player.autoSkipCm',
+  'kagami.player.clock',
+] as const satisfies readonly SettingKey[];

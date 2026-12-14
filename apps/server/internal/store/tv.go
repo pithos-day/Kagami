@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -37,6 +38,9 @@ type TV struct {
 	Recorded *TVRecorded `json:"recorded,omitempty"`
 	// OperatorID は最後にオンにしたか、チャンネルか録画を変えた人。視聴履歴と視聴中の表示はこの人に付く
 	OperatorID string `json:"operatorId,omitempty"`
+	// Preferences は TV の外観設定（実況コメントの見た目、CM の間の音量など）。
+	// キーと値はユーザーの表示の設定（Preferences）と同じで、保存した項目だけを持つ（ないものは画面が既定にする）
+	Preferences map[string]string `json:"preferences,omitempty"`
 }
 
 // TVRecorded は TV で流す録画。スマホの録画のページから「テレビで再生」で選ぶ
@@ -149,6 +153,43 @@ func (s *Store) DeleteTV(id string) error {
 	}
 	s.d.TVs = slices.DeleteFunc(s.d.TVs, func(tv TV) bool { return tv.ID == id })
 	return s.saveLocked()
+}
+
+// tvPreferenceKeys は TV の外観設定にしてよい項目。ユーザーの表示の設定のうち、TV の画面に効くものだけ
+var tvPreferenceKeys = map[string]bool{
+	"kagami.commentAppearance": true,
+	"kagami.player.cmEffect":   true,
+	"kagami.player.autoSkipCm": true,
+	"kagami.player.clock":      true,
+}
+
+// SetTVPreference は TV の外観設定を 1 項目だけ保存する。値の確かめ方はユーザーの表示の設定と同じ
+func (s *Store) SetTVPreference(id, key, value string) error {
+	check, ok := preferenceValidators[key]
+	if !tvPreferenceKeys[key] || !ok || len(value) > maxPreferenceLen || !check(value) {
+		return ErrInvalidPreference
+	}
+	// TVs・TV が返した TV と map を分け合わないよう、作り直して入れ替える
+	return s.updateTV(id, func(tv *TV) {
+		next := maps.Clone(tv.Preferences)
+		if next == nil {
+			next = map[string]string{}
+		}
+		next[key] = value
+		tv.Preferences = next
+	})
+}
+
+// DeleteTVPreference は TV の外観設定の 1 項目を既定に戻す
+func (s *Store) DeleteTVPreference(id, key string) error {
+	if !tvPreferenceKeys[key] {
+		return ErrInvalidPreference
+	}
+	return s.updateTV(id, func(tv *TV) {
+		next := maps.Clone(tv.Preferences)
+		delete(next, key)
+		tv.Preferences = next
+	})
 }
 
 func (s *Store) SetTVSettings(id string, v TVSettings) error {

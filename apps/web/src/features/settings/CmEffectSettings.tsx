@@ -6,19 +6,23 @@ import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
 import type { CmEffect } from '../../lib/cmEffect.ts';
 import { settingDefaults } from '../../lib/settingDefaults.ts';
+import { useSetting } from '../../lib/settingTarget.tsx';
 import { autoSkipCmSetting, cmEffectSetting } from '../player/playerPrefs.ts';
 
 /** 録画とタイムシフトで、CM の区間に入ったら自動で終わりまで飛ばすか */
-export const CmAutoSkipSettings = () => (
-  <SettingsPanel title={t('cmAutoSkip.title')}>
-    <CheckboxField
-      label={t('cmAutoSkip.label')}
-      description={t('cmAutoSkip.description')}
-      checked={autoSkipCmSetting.use()}
-      onChange={autoSkipCmSetting.set}
-    />
-  </SettingsPanel>
-);
+export const CmAutoSkipSettings = () => {
+  const [autoSkip, setAutoSkip] = useSetting(autoSkipCmSetting);
+  return (
+    <SettingsPanel title={t('cmAutoSkip.title')}>
+      <CheckboxField
+        label={t('cmAutoSkip.label')}
+        description={t('cmAutoSkip.description')}
+        checked={autoSkip}
+        onChange={setAutoSkip}
+      />
+    </SettingsPanel>
+  );
+};
 
 const DEFAULT_CM_EFFECT = settingDefaults['kagami.player.cmEffect'];
 
@@ -26,8 +30,8 @@ const DEFAULT_CM_EFFECT = settingDefaults['kagami.player.cmEffect'];
  * ライブ・録画の CM の間の音量と明るさ（0〜100 %）。再生バーに黄色で出している CM の区間に効く
  */
 export const CmEffectSettings = () => {
-  const effect = cmEffectSetting.use();
-  const set = (patch: Partial<CmEffect>) => cmEffectSetting.set({ ...effect, ...patch });
+  const [effect, setEffect] = useSetting(cmEffectSetting);
+  const set = (patch: Partial<CmEffect>) => setEffect({ ...effect, ...patch });
   return (
     <SettingsPanel
       title={t('cmEffect.title')}
@@ -39,7 +43,7 @@ export const CmEffectSettings = () => {
             effect.volume === DEFAULT_CM_EFFECT.volume &&
             effect.brightness === DEFAULT_CM_EFFECT.brightness
           }
-          onClick={() => cmEffectSetting.set(DEFAULT_CM_EFFECT)}
+          onClick={() => setEffect(DEFAULT_CM_EFFECT)}
         >
           {t('appearance.reset')}
         </Button>

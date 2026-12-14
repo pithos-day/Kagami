@@ -44,14 +44,19 @@ export const parseCommentAppearance = (stored: string | null): CommentAppearance
 };
 
 /** コメントの見た目の設定。アカウントにも保存し、このブラウザにも残す */
-const appearanceSetting = createStoredStore(STORAGE_KEY, parseCommentAppearance, JSON.stringify, {
-  sync: true,
-});
+export const commentAppearanceSetting = createStoredStore(
+  STORAGE_KEY,
+  parseCommentAppearance,
+  JSON.stringify,
+  {
+    sync: true,
+  },
+);
 
 /** いまの設定（描画のループから読む） */
-export const getCommentAppearance = appearanceSetting.get;
+export const getCommentAppearance = commentAppearanceSetting.get;
 
 export const setCommentAppearance = (next: Partial<CommentAppearance>) =>
-  appearanceSetting.set({ ...appearanceSetting.get(), ...next });
+  commentAppearanceSetting.set({ ...commentAppearanceSetting.get(), ...next });
 
-export const useCommentAppearance = appearanceSetting.use;
+export const useCommentAppearance = commentAppearanceSetting.use;

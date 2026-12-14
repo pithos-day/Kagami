@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +239,16 @@ func TestTVAccess(t *testing.T) {
 		if a.path == "/api/auth/status" && strings.Contains(body, `"user"`) {
 			t.Fatalf("TV はログインしていることにならない: %s", body)
 		}
+	}
+	// CM の区間は、流しているチャンネルのものだけ読める
+	if code, _ := e.do(e.tv, "GET", "/api/kagami/live/9/cm", ""); code != 401 {
+		t.Fatalf("流していないチャンネルの CM の区間は読めない: %d", code)
+	}
+	if code, body := e.do(e.tv, "GET", "/api/kagami/live/5/cm", ""); code == 401 {
+		t.Fatalf("流しているチャンネルの CM の区間は読める: %d %s", code, body)
+	}
+	if code, _ := e.do(e.tv, "GET", "/api/kagami/recorded/1/cm-signals", ""); code != 401 {
+		t.Fatalf("流していない録画の CM は読めない: %d", code)
 	}
 	// 再生はつけた人として数える
 	if code, _ := e.do(e.tv, "POST", "/api/play/sessions", `{"source":{"kind":"live","channelId":5}}`); code != 201 || e.viewerSeen != e.adminID {
@@ -700,5 +711,47 @@ func TestTVTransport(t *testing.T) {
 	}
 	if code, _ := e.control(e.member, `{"transport":{"action":"play"}}`); code != 200 {
 		t.Fatalf("録画でも再生できる: %d", code)
+	}
+}
+
+func TestTVPreferences(t *testing.T) {
+	e := newTVEnv(t)
+	path := "/api/kagami/tvs/" + e.tvID + "/preferences/"
+	if v := e.view(); len(v.Preferences) != 0 {
+		t.Fatalf("登録したときは既定のまま: %+v", v.Preferences)
+	}
+	// リモコンを使える人ならだれでも変えられる（TV がつながっていなくても保存できる）
+	if code, body := e.do(e.member, "PUT", path+"kagami.player.autoSkipCm", `{"value":"on"}`); code != 204 {
+		t.Fatalf("保存: %d %s", code, body)
+	}
+	bad := []struct{ key, value string }{
+		{"kagami.player.autoSkipCm", "yes"},
+		// TV の画面に効かない項目は保存しない
+		{"kagami.theme", "dark"},
+		{"kagami.unknown", "on"},
+		{"kagami.player.cmEffect", `{"volume":101}`},
+	}
+	for _, b := range bad {
+		if code, _ := e.do(e.member, "PUT", path+b.key, `{"value":`+strconv.Quote(b.value)+`}`); code != 400 {
+			t.Fatalf("%s=%s は断る: %d", b.key, b.value, code)
+		}
+	}
+	if code, _ := e.do(e.member, "PUT", "/api/kagami/tvs/nope/preferences/kagami.player.clock", `{"value":"on"}`); code != 404 {
+		t.Fatalf("ない TV: %d", code)
+	}
+	// TV 自身にも届く
+	code, body := e.do(e.tv, "GET", "/api/tv/self", "")
+	if code != 200 || !strings.Contains(body, `"kagami.player.autoSkipCm":"on"`) {
+		t.Fatalf("TV に届く: %d %s", code, body)
+	}
+	if code, _ := e.do(e.member, "DELETE", path+"kagami.player.autoSkipCm", ""); code != 204 {
+		t.Fatalf("既定に戻す: %d", code)
+	}
+	if v := e.view(); len(v.Preferences) != 0 {
+		t.Fatalf("既定に戻した: %+v", v.Preferences)
+	}
+	// TV からは変えられない
+	if code, _ := e.do(e.tv, "PUT", path+"kagami.player.clock", `{"value":"on"}`); code != 401 {
+		t.Fatalf("TV からは変えられない: %d", code)
 	}
 }

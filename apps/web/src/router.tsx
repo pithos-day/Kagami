@@ -31,6 +31,7 @@ import { AppearancePage } from './features/settings/AppearancePage.tsx';
 import { ExperimentalPage } from './features/settings/ExperimentalPage.tsx';
 import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
 import { RemotePage } from './features/tv/RemotePage.tsx';
+import { TvAppearancePage } from './features/tv/TvAppearancePage.tsx';
 import { TvPage } from './features/tv/TvPage.tsx';
 
 export const router = createBrowserRouter([
@@ -150,6 +151,7 @@ export const router = createBrowserRouter([
       // スマホから TV を操作するページ
       { path: 'remote', element: <RemotePage /> },
       { path: 'remote/:tvId', element: <RemotePage /> },
+      { path: 'remote/:tvId/appearance', element: <TvAppearancePage /> },
     ],
   },
 ]);

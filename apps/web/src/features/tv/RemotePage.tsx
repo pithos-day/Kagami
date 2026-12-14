@@ -1,4 +1,4 @@
-import { Plus, Power } from 'lucide-react';
+import { Palette, Plus, Power } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
@@ -142,6 +142,17 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
           <TvName tv={tv} />
           <p className="text-sm text-muted-foreground">{status}</p>
         </div>
+        <Button
+          asChild
+          variant="ghost"
+          size="icon-lg"
+          aria-label={t('tv.remote.appearance')}
+          title={t('tv.remote.appearance')}
+        >
+          <Link to={`/remote/${tv.id}/appearance`}>
+            <Palette aria-hidden />
+          </Link>
+        </Button>
         {/* TV で受信しているチャンネルの受信状況（プレイヤーと同じアンテナ） */}
         {tv.power && tv.playback && (
           <div className="shrink-0">

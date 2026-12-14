@@ -6,8 +6,8 @@ type SyncedStore = {
   key: string;
   /** いまの値 */
   get: () => unknown;
-  /** server の値で置き換える（ブラウザにも保存する。server には送り返さない） */
-  applyRemote: (stored: string) => void;
+  /** server の値で置き換える（ブラウザにも保存する。server には送り返さない）。null なら既定に戻す */
+  applyRemote: (stored: string | null) => void;
 };
 
 const synced = new Map<string, SyncedStore>();
@@ -49,10 +49,11 @@ export const createStoredStore = <T>(
     };
   };
   const get = () => current;
-  const store = (next: T, stored: string) => {
+  const store = (next: T, stored: string | null) => {
     current = next;
     try {
-      localStorage.setItem(key, stored);
+      if (stored === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, stored);
     } catch {
       // 保存できなくても、このページの間は効く
     }
@@ -63,10 +64,15 @@ export const createStoredStore = <T>(
     store(next, stored);
     if (sync) onLocalChange?.(key, stored);
   };
-  if (sync) synced.set(key, { key, get, applyRemote: (stored) => store(parse(stored), stored) });
+  /** 外から決まった値（server の値、TV の外観設定）で置き換える。送り返さない。null なら既定に戻す */
+  const applyRemote = (stored: string | null) => store(parse(stored), stored);
+  if (sync) synced.set(key, { key, get, applyRemote });
   const use = () => useSyncExternalStore(subscribe, get, get);
-  return { get, set, use, subscribe };
+  return { key, get, set, use, subscribe, parse, serialize, applyRemote };
 };
+
+/** createStoredStore で作った設定 */
+export type StoredStore<T> = ReturnType<typeof createStoredStore<T>>;
 
 /** on / off の設定（保存の形は useStoredFlag と同じ 'on' / 'off'）。既定は settingDefaults の値 */
 export const createStoredFlag = (key: FlagKey, options?: { sync?: boolean }) =>

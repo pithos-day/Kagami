@@ -10,8 +10,9 @@ import { RadioGroup, RadioGroupItem } from '../../components/ui/radio-group.tsx'
 import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
 import { settingDefaults } from '../../lib/settingDefaults.ts';
+import { useSetting } from '../../lib/settingTarget.tsx';
 import { type ThemeSetting, useThemeSetting } from '../../lib/theme.ts';
-import { setCommentAppearance, useCommentAppearance } from '../jikkyo/commentStyle.ts';
+import { type CommentAppearance, commentAppearanceSetting } from '../jikkyo/commentStyle.ts';
 import { type ScreenshotOverlay, screenshotOverlaySetting } from '../player/playerPrefs.ts';
 import { clipboardImageUnavailable } from '../player/screenshot.ts';
 import { useScreenshotClipboardSetting } from '../player/useScreenshotSetting.ts';
@@ -120,8 +121,12 @@ const PlayerSettings = () => {
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
-const CommentSettings = () => {
-  const { opacity, scale, heatmap, colors, sizes, positions } = useCommentAppearance();
+/** 実況コメントの見た目。forTv なら TV の外観設定（TV にない勢いのグラフは出さない） */
+export const CommentSettings = ({ forTv = false }: { forTv?: boolean }) => {
+  const [appearance, setAppearance] = useSetting(commentAppearanceSetting);
+  const { opacity, scale, heatmap, colors, sizes, positions } = appearance;
+  const setCommentAppearance = (patch: Partial<CommentAppearance>) =>
+    setAppearance({ ...appearance, ...patch });
   return (
     <SettingsPanel
       title={t('appearance.comments')}
@@ -129,7 +134,7 @@ const CommentSettings = () => {
       footer={
         <Button
           variant="outline"
-          onClick={() => setCommentAppearance(settingDefaults['kagami.commentAppearance'])}
+          onClick={() => setAppearance(settingDefaults['kagami.commentAppearance'])}
         >
           {t('appearance.reset')}
         </Button>
@@ -180,12 +185,14 @@ const CommentSettings = () => {
         checked={positions}
         onChange={(value) => setCommentAppearance({ positions: value })}
       />
-      <CheckboxField
-        label={t('appearance.comments.heatmap')}
-        description={t('appearance.comments.heatmap.description')}
-        checked={heatmap}
-        onChange={(value) => setCommentAppearance({ heatmap: value })}
-      />
+      {!forTv && (
+        <CheckboxField
+          label={t('appearance.comments.heatmap')}
+          description={t('appearance.comments.heatmap.description')}
+          checked={heatmap}
+          onChange={(value) => setCommentAppearance({ heatmap: value })}
+        />
+      )}
     </SettingsPanel>
   );
 };

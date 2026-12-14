@@ -113,6 +113,8 @@ export type Tv = {
   /** 電源を入れたか、チャンネルか録画を変えた人。視聴履歴はこの人に付く */
   operator?: Person;
   settings: TvSettings;
+  /** TV の外観設定（保存した項目だけ。キーと値はアカウントに保存する設定と同じ）。古い server ではない */
+  preferences?: Record<string, string>;
   playback?: TvPlayback;
   /** リモコンでデータ放送を出すようにしたか */
   datacastOpen?: boolean;
@@ -236,6 +238,13 @@ export const useRegisterTv = () =>
 export const useRenameTv = () =>
   useTvMutation(({ id, name }: { id: string; name: string }) =>
     request<void>(`/api/kagami/tvs/${encodeURIComponent(id)}`, json('PATCH', { name })),
+  );
+
+/** TV の外観設定を 1 項目だけ保存する。value が null なら既定に戻す */
+export const putTvPreference = (id: string, key: string, value: string | null) =>
+  request<void>(
+    `/api/kagami/tvs/${encodeURIComponent(id)}/preferences/${encodeURIComponent(key)}`,
+    value === null ? { method: 'DELETE' } : json('PUT', { value }),
   );
 
 export const useDeleteTv = () =>

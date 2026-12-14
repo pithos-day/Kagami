@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"net/http"
@@ -188,7 +189,9 @@ type tvView struct {
 	ChannelID int64            `json:"channelId,omitempty"`
 	Operator  *person          `json:"operator,omitempty"`
 	Settings  store.TVSettings `json:"settings"`
-	Playback  *tvPlayback      `json:"playback,omitempty"`
+	// Preferences は TV の外観設定（保存した項目だけ。キーと値はユーザーの表示の設定と同じ）
+	Preferences map[string]string `json:"preferences"`
+	Playback    *tvPlayback       `json:"playback,omitempty"`
 	// Notice は TV が自分で動いたときの知らせ（録画中のチャンネルへ移したなど）。次に操作すると消える
 	Notice string `json:"notice,omitempty"`
 	// DatacastOpen はリモコンでデータ放送を出すようにしたか（オフにすると戻す）
@@ -598,6 +601,34 @@ func (srv *Server) renameTV(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// putTVPreference は TV の外観設定を 1 項目だけ保存する。リモコンを使える人ならだれでも変えられる（音量と同じ）
+func (srv *Server) putTVPreference(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Value string `json:"value"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	srv.writeTVPreferenceResult(w, srv.store.SetTVPreference(r.PathValue("id"), r.PathValue("key"), body.Value))
+}
+
+// deleteTVPreference は TV の外観設定の 1 項目を既定に戻す
+func (srv *Server) deleteTVPreference(w http.ResponseWriter, r *http.Request) {
+	srv.writeTVPreferenceResult(w, srv.store.DeleteTVPreference(r.PathValue("id"), r.PathValue("key")))
+}
+
+func (srv *Server) writeTVPreferenceResult(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrInvalidPreference):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		writeStoreError(w, err)
+	default:
+		srv.tvs.changed()
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func (srv *Server) deleteTV(w http.ResponseWriter, r *http.Request) {
 	if err := srv.store.DeleteTV(r.PathValue("id")); err != nil {
 		writeStoreError(w, err)
@@ -614,6 +645,10 @@ func (srv *Server) tvView(tv store.TV) tvView {
 	v := tvView{
 		ID: tv.ID, Name: tv.Name, Connected: srv.tvs.connected(tv.ID),
 		Power: tv.Power, ChannelID: tv.ChannelID, Settings: tv.Settings,
+		Preferences: maps.Clone(tv.Preferences),
+	}
+	if v.Preferences == nil {
+		v.Preferences = map[string]string{}
 	}
 	if u, ok := srv.store.User(tv.OperatorID); ok && tv.Power {
 		v.Operator = &person{ID: u.ID, DisplayName: u.Shown(), AvatarVersion: avatarVersion(u)}
@@ -1110,6 +1145,13 @@ func (srv *Server) tvEPGAllowed(r *http.Request) bool {
 func (srv *Server) tvRecordedAllowed(r *http.Request) bool {
 	rec, ok := srv.tvRecorded(r)
 	return ok && r.PathValue("id") == strconv.FormatInt(rec.ID, 10)
+}
+
+// tvLiveAllowed は Kagami のライブの API（/api/kagami/live/{channelId}/...）のうち、TV が流しているチャンネルのものだけを通す
+func (srv *Server) tvLiveAllowed(r *http.Request) bool {
+	tv, ok := srv.currentTV(r)
+	return ok && tv.Power && tv.Recorded == nil && tv.ChannelID != 0 &&
+		r.PathValue("channelId") == strconv.FormatInt(tv.ChannelID, 10)
 }
 
 // tvRecorded は、リクエストした TV がオンで録画を流していれば、その録画

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import preferencesGo from '../../../server/internal/store/preferences.go?raw';
-import { settingDefaults } from './settingDefaults.ts';
+import tvGo from '../../../server/internal/store/tv.go?raw';
+import { settingDefaults, tvPreferenceKeys } from './settingDefaults.ts';
 import { syncedStores } from './storedStore.ts';
 
 /** src のモジュールの中身と、読み込むための関数 */
@@ -34,5 +35,15 @@ describe('アカウントに保存する設定', () => {
         settingDefaults[store.key as keyof typeof settingDefaults],
       );
     }
+  });
+});
+
+describe('TV の外観設定', () => {
+  it('server が TV に保存してよい項目と同じで、どれもアカウントに保存する設定', async () => {
+    const synced = (await loadSyncedStores()).map((s) => s.key);
+    const block = tvGo.match(/var tvPreferenceKeys = map\[string\]bool\{([^}]*)\}/)?.[1] ?? '';
+    const allowed = [...block.matchAll(/"([^"]+)":/g)].map((m) => m[1]);
+    expect([...tvPreferenceKeys].sort()).toEqual(allowed.sort());
+    expect(tvPreferenceKeys.filter((k) => !synced.includes(k))).toEqual([]);
   });
 });
