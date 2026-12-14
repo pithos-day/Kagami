@@ -10,24 +10,11 @@ import {
   Pause,
   PictureInPicture2,
   Play,
-  RotateCcw,
-  RotateCw,
   Scissors,
   Settings,
   SkipForward,
-  Volume1,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
-import {
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
@@ -43,6 +30,7 @@ import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
+import { CenterControls, IconButton, VolumeControl } from './controlButtons.tsx';
 import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
@@ -721,38 +709,6 @@ export const PlayerControls = ({
   );
 };
 
-const IconButton = ({
-  label,
-  title = label,
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  title?: string;
-  pressed?: boolean;
-  /** 押せない見た目にする。押したときに理由を出せるように、disabled ではなく aria-disabled にする */
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) => (
-  <button
-    type="button"
-    aria-label={label}
-    aria-pressed={pressed}
-    aria-disabled={disabled}
-    title={title}
-    className={cn(
-      'flex size-9 items-center justify-center rounded-full border-0 bg-transparent p-0 text-white',
-      disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-white/15',
-    )}
-    onClick={onClick}
-  >
-    {children}
-  </button>
-);
-
 /** CM の終わりまでこれより短ければ、スキップのボタンを出さない（秒） */
 const CM_SKIP_MIN_REMAINING_SEC = 2;
 
@@ -903,37 +859,18 @@ const Volume = ({
   scaled: ScaledVolume;
   muted: boolean;
   onMute: () => void;
-}) => {
-  const level = muted ? 0 : scaled.userVolume;
-  return (
-    <div className="group/volume flex items-center">
-      <IconButton label={muted ? t('player.unmute') : t('player.mute')} onClick={onMute}>
-        {level === 0 ? (
-          <VolumeX className="size-5" />
-        ) : level < 0.5 ? (
-          <Volume1 className="size-5" />
-        ) : (
-          <Volume2 className="size-5" />
-        )}
-      </IconButton>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.05}
-        value={level}
-        aria-label={t('player.volume')}
-        className="w-0 accent-white opacity-0 transition-all group-hover/volume:w-20 group-hover/volume:opacity-100 focus-visible:w-20 focus-visible:opacity-100"
-        onChange={(e) => {
-          const next = Number(e.target.value);
-          scaled.setUserVolume(next);
-          sound.muted = next === 0;
-          savePlayerVolume({ volume: next, muted: sound.muted });
-        }}
-      />
-    </div>
-  );
-};
+}) => (
+  <VolumeControl
+    level={muted ? 0 : scaled.userVolume}
+    muted={muted}
+    onMute={onMute}
+    onChange={(next) => {
+      scaled.setUserVolume(next);
+      sound.muted = next === 0;
+      savePlayerVolume({ volume: next, muted: sound.muted });
+    }}
+  />
+);
 
 /** ライブの最新の位置を再生していて、これ以上進めないか（録画から再生しているときは進める） */
 const atLiveEdge = (
@@ -951,7 +888,7 @@ const atLiveEdge = (
   });
 };
 
-/** タッチの画面の中央の操作。YouTube のように再生・一時停止の左右に 10 秒戻る・進むを置く */
+/** タッチの画面の中央の操作（CenterControls）。ライブの最新に追いついたら進むを押せなくする */
 const TouchControls = ({
   video,
   hls,
@@ -975,63 +912,14 @@ const TouchControls = ({
 }) => {
   // ライブの最新の位置に追いついたかを見直す
   useTick(video, 1000);
-  const forwardBlocked = atLiveEdge(video, hls, fragments, timeline);
   return (
-    <div
-      className={cn(
-        'absolute top-1/2 left-1/2 hidden -translate-1/2 items-center gap-[clamp(1.5rem,10cqw,4rem)] transition-opacity duration-200 pointer-coarse:flex',
-        shown ? 'opacity-100' : 'pointer-events-none opacity-0',
-      )}
-    >
-      <SkipButton direction="back" label={t('player.rewind')} onClick={() => onSeek(-10)} />
-      <button
-        type="button"
-        aria-label={paused ? t('player.play') : t('player.pause')}
-        className="flex size-16 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white"
-        onClick={onPlay}
-      >
-        {paused ? (
-          <Play className="size-8 translate-x-0.5 fill-current" />
-        ) : (
-          <Pause className="size-8 fill-current" />
-        )}
-      </button>
-      <SkipButton
-        direction="forward"
-        label={forwardBlocked ? t('player.forward.atLive') : t('player.forward')}
-        disabled={forwardBlocked}
-        onClick={() => (forwardBlocked ? onBlocked(t('player.forward.atLive')) : onSeek(10))}
-      />
-    </div>
-  );
-};
-
-const SkipButton = ({
-  direction,
-  label,
-  disabled,
-  onClick,
-}: {
-  direction: 'back' | 'forward';
-  label: string;
-  /** 押せない見た目にする。押したときに理由を出せるように、disabled ではなく aria-disabled にする */
-  disabled?: boolean;
-  onClick: () => void;
-}) => {
-  const Icon = direction === 'back' ? RotateCcw : RotateCw;
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-disabled={disabled}
-      className={cn(
-        'relative flex size-12 items-center justify-center rounded-full border-0 bg-black/50 p-0 text-white',
-        disabled && 'text-white/35',
-      )}
-      onClick={onClick}
-    >
-      <Icon className="size-8" strokeWidth={1.75} />
-      <span className="absolute pt-0.5 text-[0.6rem] font-bold">10</span>
-    </button>
+    <CenterControls
+      paused={paused}
+      shown={shown}
+      forwardBlocked={atLiveEdge(video, hls, fragments, timeline)}
+      onPlay={onPlay}
+      onSeek={onSeek}
+      onBlocked={onBlocked}
+    />
   );
 };

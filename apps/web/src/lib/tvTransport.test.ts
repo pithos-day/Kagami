@@ -6,6 +6,7 @@ import {
   estimateWall,
   nextCommand,
   seekSettled,
+  transportBar,
   transportLabel,
   transportRatio,
 } from './tvTransport.ts';
@@ -152,5 +153,24 @@ describe('seekSettled', () => {
 
   it('待ちすぎたら TV の報告に戻す', () => {
     expect(seekSettled(pending, undefined, 0, 19_000)).toBe(true);
+  });
+});
+
+describe('transportBar', () => {
+  it('再生位置と再生できる区間をバーの中の位置にする', () => {
+    const bar = transportBar(transport, 1_500_000, true, 1_900_000);
+    expect(bar.position).toBe(0.5);
+    expect(bar.ranges).toEqual([
+      { from: 0, to: 0.2 },
+      { from: 0.4, to: 0.8 },
+    ]);
+    expect(bar.maxSeekable).toBeCloseTo(0.9);
+    expect(bar.wallAt(0.25)).toBe(1_250_000);
+  });
+
+  it('録画は最後まで動かせ、区間の報告がなければ全体を再生できるとする', () => {
+    const bar = transportBar({ from: 0, to: 1000 }, 250, false, 0);
+    expect(bar.maxSeekable).toBe(1);
+    expect(bar.ranges).toEqual([{ from: 0, to: 1 }]);
   });
 });

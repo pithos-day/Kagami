@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import {
   type PointerEvent as ReactPointerEvent,
   useEffect,
@@ -31,7 +32,8 @@ import {
 import { useFragments } from './useFragments.ts';
 import { useTick } from './useTick.ts';
 
-type Bar = {
+/** 再生バーに出すもの。位置はどれもバーの中の 0〜1 */
+export type Bar = {
   /** 再生位置（0〜1）。ここまでを再生済みの色にする */
   position: number;
   /** 再生できる範囲（白） */
@@ -227,6 +229,24 @@ export const SeekBar = ({
   onActivity: () => void;
 }) => {
   const bar = useBar(video, hls, timeline, cm);
+  return <SeekBarView bar={bar} heatmap={heatmap} onActivity={onActivity} />;
+};
+
+/**
+ * 再生バーの見た目と操作。何を再生しているかは知らず、bar の位置を出して bar.seek を呼ぶだけ
+ * （手元のプレイヤーと TV のリモコンで同じものを使う）
+ */
+export const SeekBarView = ({
+  bar,
+  heatmap,
+  disabled = false,
+  onActivity,
+}: {
+  bar: Bar | undefined;
+  heatmap?: readonly number[];
+  disabled?: boolean;
+  onActivity?: () => void;
+}) => {
   const ref = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number>();
   const [drag, setDrag] = useState<number>();
@@ -253,7 +273,11 @@ export const SeekBar = ({
       aria-valuemax={100}
       aria-valuenow={Math.round(position * 100)}
       aria-valuetext={bar.label(position)}
-      className="group relative flex h-4 cursor-pointer touch-none items-center"
+      aria-disabled={disabled}
+      className={cn(
+        'group relative flex h-4 touch-none items-center',
+        disabled ? 'pointer-events-none opacity-50' : 'cursor-pointer',
+      )}
       onPointerDown={(e) => {
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -262,13 +286,13 @@ export const SeekBar = ({
         }
         dragging.current = true;
         setDrag(ratioOf(e));
-        onActivity();
+        onActivity?.();
       }}
       onPointerMove={(e) => {
         const r = ratioOf(e);
         setHover(r);
         if (dragging.current) setDrag(r);
-        onActivity();
+        onActivity?.();
       }}
       onPointerUp={(e) => {
         if (dragging.current) bar.seek(ratioOf(e));

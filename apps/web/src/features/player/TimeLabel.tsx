@@ -1,5 +1,4 @@
-import { cn } from 'cn';
-import { t } from '../../i18n/index.ts';
+import { LiveButton } from './controlButtons.tsx';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
 import { liveWallTime, seekableEnd } from './seek.ts';
@@ -34,21 +33,13 @@ export const TimeLabel = ({
       !onLive && isAtLiveEdge({ wall: at, now: Date.now(), currentTime: video.currentTime, edge });
     return (
       <div className="ml-1 flex items-center gap-2 text-sm">
-        <button
-          type="button"
-          className={cn(
-            'flex items-center gap-1.5 rounded-full border-0 bg-transparent px-2 py-1 text-sm',
-            atEdge ? 'text-white' : 'text-white/70 hover:bg-white/15',
-          )}
-          disabled={atEdge}
-          onClick={() => {
+        <LiveButton
+          atLive={atEdge}
+          onLive={() => {
             if (onLive) onLive();
             else video.currentTime = edge;
           }}
-        >
-          <span className={cn('size-2 rounded-full', atEdge ? 'bg-red-600' : 'bg-white/50')} />
-          {atEdge ? t('player.live') : t('player.backToLive')}
-        </button>
+        />
         {at !== undefined && !atEdge && (
           <span className="tabular-nums">
             {liveTimeLabel({

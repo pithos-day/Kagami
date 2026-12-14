@@ -532,7 +532,6 @@ export const ja = {
   'tv.remote.powerOff': '消す',
   'tv.remote.playbackError': 'TV で再生できませんでした: {error}',
   'tv.remote.stalled': 'TV の映像が止まっています。続くときはチャンネルを選び直してください',
-  'tv.transport.seek': '再生位置',
   'tv.transport.waiting': 'TV の再生位置を待っています…',
   'tv.remote.recordedPlaying':
     '録画「{title}」を再生しています。ライブに戻るときは下のチャンネルを選んでください',
@@ -540,11 +539,6 @@ export const ja = {
     '録画「{title}」を最後まで再生しました。ライブに戻るときは下のチャンネルを選んでください',
   'tv.remote.recordedStalled':
     'TV の映像が止まっています。続くときは録画のページからもう一度再生してください',
-  'tv.remote.mute': '音を消す',
-  'tv.remote.unmute': '音を出す',
-  'tv.remote.volume': '音量',
-  'tv.remote.captions': '字幕',
-  'tv.remote.comments': '実況コメント',
   'tv.remote.channels': 'チャンネル',
   'tv.remote.guide': '番組表を見る',
   'tv.admin.title': '{name} の設定',

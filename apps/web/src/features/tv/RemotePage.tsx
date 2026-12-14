@@ -1,4 +1,4 @@
-import { Captions, MessageSquareText, Plus, Power, Volume2, VolumeX } from 'lucide-react';
+import { Plus, Power } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
@@ -15,7 +15,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { EditableTitle } from '../../components/EditableTitle.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
-import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   channelControl,
@@ -31,7 +30,7 @@ import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
-import { TvTransportBar, useTvPlayback } from './TvTransportBar.tsx';
+import { TvControlBar, useTvPlayback } from './TvControlBar.tsx';
 
 /**
  * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
@@ -132,10 +131,9 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   const status = useTvStatusLabel(tv);
   const unavailable = remoteUnavailableReason(tv);
   const disabled = unavailable !== undefined || control.isPending;
-  // つまみを動かしているあいだは手元の値を出し、離したときに送る
-  const [dragging, setDragging] = useState<number>();
   const send = (c: TvControl) => control.mutate({ id: tv.id, control: c });
-  const { settings } = tv;
+  const broadcasting = useBroadcasting();
+  const program = broadcasting.data?.find((s) => s.channel.id === tv.channelId)?.programs[0];
 
   return (
     <div className="flex flex-col gap-4">
@@ -201,61 +199,14 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         </p>
       )}
 
-      {/* 再生バー。ライブのタイムシフトも録画も、同じ操作で動かす */}
-      {tv.power && (
-        <TvTransportBar
-          tv={tv}
-          receivedAt={receivedAt}
-          disabled={unavailable !== undefined}
-          send={send}
-        />
-      )}
-
-      <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          disabled={disabled}
-          aria-label={settings.muted ? t('tv.remote.unmute') : t('tv.remote.mute')}
-          aria-pressed={settings.muted ?? false}
-          onClick={() => send({ muted: !settings.muted })}
-        >
-          {settings.muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
-        </Button>
-        <Slider
-          aria-label={t('tv.remote.volume')}
-          min={0}
-          max={100}
-          step={1}
-          disabled={disabled}
-          value={[dragging ?? settings.volume]}
-          onValueChange={([v]) => setDragging(v)}
-          onValueCommit={([v]) => {
-            setDragging(undefined);
-            if (v !== undefined) send({ volume: v });
-          }}
-        />
-        <span className="w-10 shrink-0 text-right text-sm tabular-nums">
-          {dragging ?? settings.volume}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <ToggleButton
-          icon={<Captions aria-hidden />}
-          label={t('tv.remote.captions')}
-          pressed={settings.captions ?? false}
-          disabled={disabled}
-          onToggle={() => send({ captions: !settings.captions })}
-        />
-        <ToggleButton
-          icon={<MessageSquareText aria-hidden />}
-          label={t('tv.remote.comments')}
-          pressed={settings.comments ?? false}
-          disabled={disabled}
-          onToggle={() => send({ comments: !settings.comments })}
-        />
-      </div>
+      {/* プレイヤーと同じ操作部。ライブのタイムシフトも録画も、同じ操作で動かす */}
+      <TvControlBar
+        tv={tv}
+        receivedAt={receivedAt}
+        disabled={disabled}
+        programStart={tv.recorded ? undefined : program?.startAt}
+        send={send}
+      />
 
       {tv.power && tv.channelId !== undefined && (
         <TvLivePanels
@@ -345,30 +296,6 @@ const TvLivePanels = ({
     </div>
   );
 };
-
-const ToggleButton = ({
-  icon,
-  label,
-  pressed,
-  disabled,
-  onToggle,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  pressed: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-}) => (
-  <Button
-    variant={pressed ? 'default' : 'outline'}
-    aria-pressed={pressed}
-    disabled={disabled}
-    onClick={onToggle}
-  >
-    {icon}
-    {label}
-  </Button>
-);
 
 /** TV の名前。管理者は右の鉛筆から変えられる（クリップのタイトルと同じ） */
 const TvName = ({ tv }: { tv: Tv }) => {

@@ -1,0 +1,231 @@
+import { cn } from 'cn';
+import { Captions, CaptionsOff, MessageSquareOff, MessageSquareText } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
+import { t } from '../../i18n/index.ts';
+import {
+  clampSeek,
+  currentTransport,
+  estimateWall,
+  seekSettled,
+  transportBar,
+  transportLabel,
+  transportPointLabel,
+} from '../../lib/tvTransport.ts';
+import { useNow } from '../../lib/useNow.ts';
+import {
+  CenterControls,
+  IconButton,
+  LiveButton,
+  VolumeControl,
+} from '../player/controlButtons.tsx';
+import type { PlaybackHandle } from '../player/playbackHandle.tsx';
+import { type Bar, SeekBarView } from '../player/SeekBar.tsx';
+
+/** 押せないボタンを押したときの理由を出しておく時間 */
+const NOTICE_MS = 3000;
+
+/**
+ * リモコンから TV の再生位置を読んだり動かしたりするもの（プレイヤーの PlaybackHandle と同じ形）。
+ * TV の報告から見積もり、動かすときは TV にシークを送る。まだ報告がなければ undefined
+ */
+export const useTvPlayback = (
+  tv: Tv,
+  receivedAt: number,
+  send: (c: TvControl) => void,
+): { handle: PlaybackHandle; seek: (wall: number) => number } | undefined => {
+  const transport = currentTransport(tv);
+  if (!transport) return undefined;
+  const playing = tv.playback?.status === 'playing';
+  const seek = (wall: number) => {
+    const target = clampSeek(wall, transport);
+    send({ transport: { action: 'seek', wall: target } });
+    return target;
+  };
+  return {
+    handle: {
+      wallTime: () => estimateWall(transport, receivedAt, Date.now(), playing),
+      seek: (wall) => void seek(wall),
+      ranges: () => (transport.ranges ?? []).map(([from, to]) => ({ from, to })),
+    },
+    seek,
+  };
+};
+
+/**
+ * TV の画面に見立てた 16:9 の枠と、プレイヤーと同じ操作部（再生バー・再生と一時停止・10 秒戻る・進む・音量・
+ * ライブに戻る・字幕・実況コメント）。操作はどれも TV に送る。
+ * children は枠の中の映像（TV と同じ場面を流すプレビュー）。receivedAt は TV の状態を受け取った時刻
+ */
+export const TvControlBar = ({
+  tv,
+  receivedAt,
+  disabled,
+  programStart,
+  send,
+  children,
+}: {
+  tv: Tv;
+  receivedAt: number;
+  disabled: boolean;
+  /** ライブで放送中の番組の開始。時間をそこからの時間で出す */
+  programStart?: number;
+  send: (c: TvControl) => void;
+  children?: ReactNode;
+}) => {
+  const now = useNow(250);
+  const transport = currentTransport(tv);
+  const playback = useTvPlayback(tv, receivedAt, send);
+  // 送ったシークの行き先を、TV が動いたと報告するまで出す（送った直後の古い報告でバーが戻らないように）
+  const [pending, setPending] = useState<{ wall: number; at: number }>();
+  useEffect(() => {
+    if (pending && seekSettled(pending, transport, receivedAt, now)) setPending(undefined);
+  }, [pending, transport, receivedAt, now]);
+  // 音量のつまみを動かしているあいだは手元の値を出し、離したときに送る
+  const [volume, setVolume] = useState<number>();
+  const [notice, setNotice] = useState<string>();
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  const flash = (message: string) => {
+    setNotice(message);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
+  };
+
+  const { settings } = tv;
+  const live = !tv.recorded;
+  const playing = tv.playback?.status === 'playing';
+  const wall = transport
+    ? (pending?.wall ?? estimateWall(transport, receivedAt, now, playing))
+    : undefined;
+  const seekTo = (target: number) => {
+    if (playback) setPending({ wall: playback.seek(target), at: Date.now() });
+  };
+  const atLive = live && transport?.atLive === true && !transport.paused && pending === undefined;
+  const paused = transport?.paused ?? false;
+  const controlsDisabled = disabled || !transport;
+
+  const bar: Bar | undefined =
+    transport && wall !== undefined
+      ? (() => {
+          const layout = transportBar(transport, wall, live, now);
+          return {
+            position: layout.position,
+            ranges: layout.ranges,
+            maxSeekable: layout.maxSeekable,
+            seek: (r) => seekTo(layout.wallAt(r)),
+            label: (r) => transportPointLabel(transport, layout.wallAt(r), live, programStart),
+          };
+        })()
+      : undefined;
+
+  const togglePlay = () => send({ transport: { action: paused ? 'play' : 'pause' } });
+  const level = volume ?? (settings.muted ? 0 : settings.volume / 100);
+  const commitVolume = (v: number) => {
+    setVolume(undefined);
+    const next = Math.round(v * 100);
+    send({ volume: next, muted: next === 0 });
+  };
+  const toggleMute = () =>
+    // 音量 0 で音を出すときは、プレイヤーと同じく半分にする
+    send(
+      settings.muted && settings.volume === 0
+        ? { muted: false, volume: 50 }
+        : { muted: !settings.muted },
+    );
+
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black text-white select-none [container-type:size]">
+      {children}
+      {!tv.power && (
+        <p className="absolute inset-0 m-0 flex items-center justify-center text-sm text-white/70">
+          {t('tv.status.off')}
+        </p>
+      )}
+      {tv.power && !transport && (
+        <p
+          className="absolute inset-x-0 top-1/3 m-0 text-center text-sm text-white/70"
+          role="status"
+        >
+          {t('tv.transport.waiting')}
+        </p>
+      )}
+      {transport && (
+        <CenterControls
+          paused={paused}
+          shown
+          touchOnly={false}
+          forwardBlocked={atLive}
+          disabled={disabled}
+          onPlay={togglePlay}
+          onSeek={(seconds) => wall !== undefined && seekTo(wall + seconds * 1000)}
+          onBlocked={flash}
+        />
+      )}
+      {notice && (
+        <p className="absolute top-2 right-2 m-0 max-w-[min(24rem,100%)] rounded bg-black/80 px-2 py-1 text-sm">
+          {notice}
+        </p>
+      )}
+      <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-8 pb-2">
+        <SeekBarView bar={bar} disabled={controlsDisabled} />
+        <div className="mt-1 flex items-center gap-1">
+          {/* 再生・一時停止は中央の大きなボタンで行う（狭いスマホの画面で、時間と音量を出す幅を空ける） */}
+          <VolumeControl
+            level={level}
+            muted={settings.muted ?? false}
+            expanded
+            disabled={disabled}
+            onMute={toggleMute}
+            onChange={setVolume}
+            onCommit={commitVolume}
+          />
+          {transport && wall !== undefined && (
+            <div className="ml-1 flex min-w-0 items-center gap-2 text-sm">
+              {live && (
+                <LiveButton
+                  atLive={atLive}
+                  disabled={disabled}
+                  onLive={() => {
+                    setPending(undefined);
+                    send({ transport: { action: 'live' } });
+                  }}
+                />
+              )}
+              {!atLive && (
+                <span className={cn('shrink-0 tabular-nums', !live && 'ml-1')}>
+                  {transportLabel(transport, wall, live, programStart)}
+                </span>
+              )}
+            </div>
+          )}
+          <span className="flex-1" />
+          <IconButton
+            label={settings.captions ? t('player.captions.hide') : t('player.captions.show')}
+            pressed={settings.captions ?? false}
+            disabled={disabled}
+            onClick={() => !disabled && send({ captions: !settings.captions })}
+          >
+            {settings.captions ? (
+              <Captions className="size-5" />
+            ) : (
+              <CaptionsOff className="size-5" />
+            )}
+          </IconButton>
+          <IconButton
+            label={settings.comments ? t('comments.hide') : t('comments.show')}
+            pressed={settings.comments ?? false}
+            disabled={disabled}
+            onClick={() => !disabled && send({ comments: !settings.comments })}
+          >
+            {settings.comments ? (
+              <MessageSquareText className="size-5" />
+            ) : (
+              <MessageSquareOff className="size-5" />
+            )}
+          </IconButton>
+        </div>
+      </div>
+    </div>
+  );
+};

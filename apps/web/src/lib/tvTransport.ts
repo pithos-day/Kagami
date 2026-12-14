@@ -1,5 +1,5 @@
 import type { Tv, TvCommand, TvTransport } from '../api/kagami/tvs.ts';
-import { formatClock, formatProgramTime } from '../features/player/timeline.ts';
+import { formatClock, formatProgramTime, liveTimeLabel } from '../features/player/timeline.ts';
 
 /**
  * リモコンの再生バー。TV が報告した再生位置（放送時刻）から、いまの位置を見積もり、動かす先を決める。
@@ -59,12 +59,47 @@ export const transportRatio = (t: Pick<TvTransport, 'from' | 'to'>, wall: number
   t.to > t.from ? Math.min(1, Math.max(0, (wall - t.from) / (t.to - t.from))) : 0;
 
 /**
- * 再生位置の表示。ライブは放送時刻、録画は録画の先頭からの時間と長さ
+ * 再生位置の表示。ライブは放送中の番組の開始からの時間（分からなければ放送時刻）、録画は録画の先頭からの時間と長さ
  */
-export const transportLabel = (t: Pick<TvTransport, 'from' | 'to'>, wall: number, live: boolean) =>
+export const transportLabel = (
+  t: Pick<TvTransport, 'from' | 'to'>,
+  wall: number,
+  live: boolean,
+  programStart?: number,
+) =>
   live
-    ? formatClock(wall)
+    ? (liveTimeLabel({ wall, programStart, withName: false }) ?? formatClock(wall))
     : `${formatProgramTime((wall - t.from) / 1000)} / ${formatProgramTime((t.to - t.from) / 1000)}`;
+
+/** 再生バーで、選んだ位置に出す時刻（ライブは番組の開始からの時間、録画は先頭からの時間） */
+export const transportPointLabel = (
+  t: Pick<TvTransport, 'from'>,
+  wall: number,
+  live: boolean,
+  programStart?: number,
+) =>
+  live
+    ? (liveTimeLabel({ wall, programStart, withName: false }) ?? formatClock(wall))
+    : formatProgramTime((wall - t.from) / 1000);
+
+/**
+ * リモコンの再生バー（プレイヤーと同じ SeekBarView）に出す位置。どれもバーの中の 0〜1。
+ * ライブはいま（now）より右は未来なので動かせない。再生できる区間が報告になければ全体を再生できるとする
+ */
+export const transportBar = (
+  t: Pick<TvTransport, 'from' | 'to' | 'ranges'>,
+  wall: number,
+  live: boolean,
+  now: number,
+) => ({
+  position: transportRatio(t, wall),
+  ranges: (t.ranges && t.ranges.length > 0 ? t.ranges : [[t.from, t.to] as [number, number]]).map(
+    ([from, to]) => ({ from: transportRatio(t, from), to: transportRatio(t, to) }),
+  ),
+  maxSeekable: live ? transportRatio(t, now) : 1,
+  /** バーの中の位置の放送時刻 */
+  wallAt: (ratio: number) => t.from + ratio * (t.to - t.from),
+});
 
 /**
  * 視聴用ページで動かす再生の操作。seen は最後に動かした（開いたときにあった）操作の番号で、
