@@ -89,3 +89,16 @@ export const cmSkipTarget = (
   if (reachableEnd !== undefined && span.to > reachableEnd) return undefined;
   return span.to;
 };
+
+/**
+ * CM の自動スキップで、飛ぶかを決める。行き先 target（cmSkipTarget）があれば飛ぶが、同じ CM（終わりが同じ）は 1 回だけ。
+ * 飛ばしたあとに自分で CM へ戻ったときは、見たいのだと考えて飛ばさない
+ */
+export const createCmAutoSkip = () => {
+  const skipped = new Set<number>();
+  return (target: number | undefined): number | undefined => {
+    if (target === undefined || skipped.has(target)) return undefined;
+    skipped.add(target);
+    return target;
+  };
+};

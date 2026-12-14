@@ -1,3 +1,4 @@
+import { CheckboxField } from '../../components/CheckboxField.tsx';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
@@ -5,13 +6,25 @@ import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
 import type { CmEffect } from '../../lib/cmEffect.ts';
 import { settingDefaults } from '../../lib/settingDefaults.ts';
-import { cmEffectSetting } from '../player/playerPrefs.ts';
+import { autoSkipCmSetting, cmEffectSetting } from '../player/playerPrefs.ts';
+
+/** 録画とタイムシフトで、CM の区間に入ったら自動で終わりまで飛ばすか */
+export const CmAutoSkipSettings = () => (
+  <SettingsPanel title={t('cmAutoSkip.title')}>
+    <CheckboxField
+      label={t('cmAutoSkip.label')}
+      description={t('cmAutoSkip.description')}
+      checked={autoSkipCmSetting.use()}
+      onChange={autoSkipCmSetting.set}
+    />
+  </SettingsPanel>
+);
+
+const DEFAULT_CM_EFFECT = settingDefaults['kagami.player.cmEffect'];
 
 /**
  * ライブ・録画の CM の間の音量と明るさ（0〜100 %）。再生バーに黄色で出している CM の区間に効く
  */
-const DEFAULT_CM_EFFECT = settingDefaults['kagami.player.cmEffect'];
-
 export const CmEffectSettings = () => {
   const effect = cmEffectSetting.use();
   const set = (patch: Partial<CmEffect>) => cmEffectSetting.set({ ...effect, ...patch });

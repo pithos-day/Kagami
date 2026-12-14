@@ -490,6 +490,10 @@ export const ja = {
   'appearance.player.screenshotOverlay.captions': '字幕',
   'appearance.player.screenshotOverlay.comments': '実況コメント',
   'appearance.player.screenshotOverlay.clock': '放送時刻（録画）',
+  'cmAutoSkip.title': 'CM の自動スキップ',
+  'cmAutoSkip.label': 'CM を自動でスキップする',
+  'cmAutoSkip.description':
+    '録画とタイムシフトで、再生バーに黄色で出している CM の区間に入ったら、すぐに CM の終わりまで飛ばします。飛ばしたあとに自分で戻った CM は飛ばしません。',
   'cmEffect.title': 'CM の間の音量と明るさ',
   'cmEffect.description':
     'ライブと録画で、再生バーに黄色で出している CM の区間を再生している間だけ、音量と映像の明るさをこの割合にします。',
@@ -632,6 +636,7 @@ export const ja = {
   'player.forward': '10 秒進む',
   'player.forward.atLive': 'ライブの最新の位置を再生しています',
   'player.skipCm': 'CM をスキップ',
+  'player.cmAutoSkipped': 'CM をスキップしました',
   'player.pip': 'ピクチャー イン ピクチャー',
   'player.pip.exit': 'ピクチャー イン ピクチャーを終了',
   'player.pip.playing': 'ピクチャー イン ピクチャーで再生しています',

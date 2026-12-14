@@ -35,6 +35,7 @@ import {
   type CmEffect,
   cmFactors,
   cmSkipTarget,
+  createCmAutoSkip,
   isInCm,
   ScaledVolume,
 } from '../../lib/cmEffect.ts';
@@ -46,6 +47,7 @@ import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
 import {
+  autoSkipCmSetting,
   beforeProgramSetting,
   clockSetting,
   cmEffectSetting,
@@ -273,6 +275,18 @@ export const PlayerControls = ({
     clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(undefined), 3000);
   };
+  useCmAutoSkip(
+    video,
+    autoSkipCmSetting.use() ? cm : undefined,
+    () => {
+      const to = cmSkipTarget(cm, cmPosition.current(), {
+        minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmSecond,
+        reachableEnd: cmReachableEnd(),
+      });
+      return to === undefined ? undefined : { to, skip: () => skipCm(to) };
+    },
+    () => flash(t('player.cmAutoSkipped')),
+  );
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -785,6 +799,45 @@ const CmSkipButton = ({
       <SkipForward className="size-4 fill-current" />
     </button>
   );
+};
+
+/** CM の自動スキップで、CM に入ったかをどれだけの間隔で見直すか */
+const CM_AUTO_SKIP_INTERVAL_MS = 250;
+
+/**
+ * CM の自動スキップ。再生中に「CM をスキップ」を出せる位置（cmSkipTarget）に来たら、すぐに CM の終わりへ飛ぶ。
+ * 同じ CM は 1 回だけ飛ばす（飛ばしたあとに自分で戻ったら見せる）。止めているときは飛ばない。
+ * cm がなければ（設定がオフ・CM の流れないチャンネル）何もしない
+ */
+const useCmAutoSkip = (
+  video: HTMLVideoElement,
+  cm: readonly Span[] | undefined,
+  target: () => { to: number; skip: () => void } | undefined,
+  onSkipped: () => void,
+) => {
+  const latest = useRef({ target, onSkipped });
+  latest.current = { target, onSkipped };
+  // 飛ばした CM は、画質を変えたり CM の区間を読み直したりしても覚えておく
+  const next = useMemo(createCmAutoSkip, []);
+  const enabled = !!cm?.length;
+  useEffect(() => {
+    if (!enabled) return;
+    const check = () => {
+      if (video.paused || video.seeking) return;
+      const found = latest.current.target();
+      if (found && next(found.to) !== undefined) {
+        found.skip();
+        latest.current.onSkipped();
+      }
+    };
+    check();
+    const id = setInterval(check, CM_AUTO_SKIP_INTERVAL_MS);
+    video.addEventListener('playing', check);
+    return () => {
+      clearInterval(id);
+      video.removeEventListener('playing', check);
+    };
+  }, [video, enabled, next]);
 };
 
 /** CM の区間の音量と明るさを、どれだけの間隔で見直すか（CM に入ってすぐ下げる） */

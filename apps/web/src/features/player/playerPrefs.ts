@@ -11,6 +11,9 @@ export const beforeProgramSetting = createStoredFlag('kagami.player.beforeProgra
 /** 録画で、番組の途中から録った・途中で止まったときに、録っていない部分まで再生バーを伸ばすか */
 export const unrecordedSetting = createStoredFlag('kagami.player.unrecorded', { sync: true });
 
+/** 録画やタイムシフトで、CM の区間に入ったら終わりまで自動で飛ばすか（「CM をスキップ」を出せるときと同じ条件） */
+export const autoSkipCmSetting = createStoredFlag('kagami.player.autoSkipCm', { sync: true });
+
 /** CM の区間を再生している間の音量と明るさ */
 export const cmEffectSetting = createStoredStore(
   'kagami.player.cmEffect',

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { cmFactors, cmSkipTarget, isInCm, parseCmEffect, ScaledVolume } from './cmEffect.ts';
+import {
+  cmFactors,
+  cmSkipTarget,
+  createCmAutoSkip,
+  isInCm,
+  parseCmEffect,
+  ScaledVolume,
+} from './cmEffect.ts';
 
 describe('parseCmEffect', () => {
   it('保存されていなければ、どちらも 100 %', () => {
@@ -97,5 +104,19 @@ describe('cmSkipTarget', () => {
   it('終わりがまだ再生できない先なら出さない', () => {
     expect(cmSkipTarget(cm, 50, { minRemaining: 2, reachableEnd: 60 })).toBeUndefined();
     expect(cmSkipTarget(cm, 50, { minRemaining: 2, reachableEnd: 70 })).toBe(70);
+  });
+});
+
+describe('createCmAutoSkip', () => {
+  it('行き先があれば飛び、同じ CM は 2 回目から飛ばない', () => {
+    const next = createCmAutoSkip();
+    expect(next(25)).toBe(25);
+    expect(next(25)).toBeUndefined();
+    expect(next(70)).toBe(70);
+  });
+  it('行き先がなければ飛ばない（あとで行き先ができれば飛ぶ）', () => {
+    const next = createCmAutoSkip();
+    expect(next(undefined)).toBeUndefined();
+    expect(next(25)).toBe(25);
   });
 });
