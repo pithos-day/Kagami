@@ -165,7 +165,7 @@ func (d *LiveDetector) align(s *frameStream) {
 	switch {
 	case !s.aligned:
 		d.logger.Info("ライブのコマの時刻をセグメントに合わせました", "key", s.key, "segment", seg.Name,
-			"behind", time.Duration(now.UnixMilli()-s.at(s.next))*time.Millisecond)
+			"behind", time.Duration(now.UnixMilli()-zero-int64(s.next)*1000/cmvprint.LiveFPS)*time.Millisecond)
 	case xmath.Abs(zero-s.zero) >= frameAlignNotify:
 		d.logger.Info("ライブのコマの時刻を合わせ直しました", "key", s.key, "shift", time.Duration(zero-s.zero)*time.Millisecond)
 	}
