@@ -160,14 +160,15 @@ type Props = {
   heatmap?: readonly number[];
   /** 再生バーに黄色で出す CM の区間。単位は SeekBar の cm と同じ */
   cm?: readonly Span[];
-  /** データ放送（ライブだけ）。出せないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
   /**
    * データ放送が出ているあいだの、キーボードの操作。押したキーをデータ放送に渡したら true（そのキーはプレイヤーの操作に使わない）。
    * データ放送の出し入れは、プレイヤーの外のリモコンで行う
    */
   dataBroadcastKey?: (key: string, onButton: boolean) => boolean;
-  /** クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる） */
-  /** onStart は始められないときにその理由を返す（その場の再生位置で決まるもの） */
+  /**
+   * クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる）。
+   * onStart は始められないときにその理由を返す（その場の再生位置で決まるもの）
+   */
   clip?: { onStart: () => string | undefined; disabledReason?: string };
 };
 
