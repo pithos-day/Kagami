@@ -30,7 +30,8 @@ export const RawSavablePrograms = ({
   return (
     <section className="max-sm:px-4">
       <h2 className="mb-2 text-base font-bold">{t('live.rawSavable')}</h2>
-      <ul className="grid gap-1">
+      {/* 暗黙の auto 列だと長い番組名（truncate）の幅まで列が広がり、スマホで画面からはみ出す */}
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">
         {items.map(({ program, coverage }) => (
           <li key={program.id}>
             <button
