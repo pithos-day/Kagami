@@ -2,6 +2,8 @@ package cmprint
 
 import (
 	"sort"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/xmath"
 )
 
 const (
@@ -57,14 +59,6 @@ type Match struct {
 	First, Last int32
 }
 
-func floorDiv(a, b int32) int32 {
-	q := a / b
-	if (a%b != 0) && ((a < 0) != (b < 0)) {
-		q--
-	}
-	return q
-}
-
 // Match は query の指紋と時刻のずれがそろったハッシュが minVotes 以上の CM を、票の多い順に返す。
 // 同じ CM の近いずれ（隣のまとまり）は 1 つにまとめる
 func (x *Index) Match(query []Hash, minVotes int) []Match {
@@ -79,7 +73,7 @@ func (x *Index) Match(query []Hash, minVotes int) []Match {
 	votes := map[key]*acc{}
 	for _, q := range query {
 		for _, e := range x.byHash[q.Hash] {
-			k := key{e.id, floorDiv(q.T-e.t, offsetBin)}
+			k := key{e.id, xmath.FloorDiv(q.T-e.t, offsetBin)}
 			a := votes[k]
 			if a == nil {
 				a = &acc{first: q.T, last: q.T}

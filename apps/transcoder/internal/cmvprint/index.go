@@ -1,6 +1,10 @@
 package cmvprint
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/xmath"
+)
 
 const (
 	// MaxDistance は同じコマとみなす指紋の違い（256 ビット中）。
@@ -51,14 +55,6 @@ type Match struct {
 	Frames      int
 }
 
-func floorDiv(a, b int64) int64 {
-	q := a / b
-	if a%b != 0 && (a < 0) != (b < 0) {
-		q--
-	}
-	return q
-}
-
 // Match は qs のコマと、from 番目より後に足したコマを照らし合わせる。
 // 止まった絵のように 1 つの CM の中で同じコマが続くと、始まりの候補がいくつも出るので、始まりを startBin ごとにまとめて、
 // 一致したコマの多いものを選ぶ（同じ数なら早い方）。同じ CM の隣の幅は 1 つにまとめる
@@ -83,7 +79,7 @@ func (x Index) Match(qs []Query, from int) []Match {
 				continue
 			}
 			start := q.At - int64(x.ms[i])
-			k := key{x.ids[i], floorDiv(start, startBin)}
+			k := key{x.ids[i], xmath.FloorDiv(start, startBin)}
 			a := votes[k]
 			if a == nil {
 				a = &acc{first: q.At, last: q.At, start: start, best: d}

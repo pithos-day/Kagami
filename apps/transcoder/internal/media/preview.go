@@ -79,7 +79,7 @@ func (p *Previewer) Recorded(ctx context.Context, videoFileID int64, position fl
 		}
 		if !file.isTS {
 			// mp4 は ffmpeg が Range で読んで、位置まで飛べる
-			return p.run(ctx, nil, "-ss", formatSeconds(position), "-i", url)
+			return p.run(ctx, nil, "-ss", FormatSeconds(position), "-i", url)
 		}
 		// TS は再生と同じく、PCR で確かめたバイト位置から読む
 		offset := int64(0)
@@ -217,7 +217,8 @@ func previewArgs(input []string) []string {
 	)
 }
 
-func formatSeconds(s float64) string { return strconv.FormatFloat(max(s, 0), 'f', 3, 64) }
+// FormatSeconds は ffmpeg の -ss・-t に渡す秒（小数 3 桁。負は 0 にする）
+func FormatSeconds(s float64) string { return strconv.FormatFloat(max(s, 0), 'f', 3, 64) }
 
 // isTSFile は録画ファイルが TS か（先頭に 188 バイトおきの同期バイトがあるか）
 func isTSFile(ctx context.Context, url string) (bool, error) {

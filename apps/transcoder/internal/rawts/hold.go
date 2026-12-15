@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/xmath"
 )
 
 // 終わった番組を、視聴したときに受信した TS から保存する。
@@ -44,7 +45,7 @@ func (st *Store) Coverage() map[int64][]Range {
 		var ranges []Range
 		add := func(start, end time.Time) {
 			if n := len(ranges); n > 0 && start.Sub(ranges[n-1].End) < joinGap {
-				ranges[n-1].End = maxTime(ranges[n-1].End, end)
+				ranges[n-1].End = xmath.MaxTime(ranges[n-1].End, end)
 				return
 			}
 			ranges = append(ranges, Range{start, end})
@@ -61,13 +62,6 @@ func (st *Store) Coverage() map[int64][]Range {
 		}
 	}
 	return out
-}
-
-func maxTime(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
 }
 
 // Piece は Hold で切り出した、1 回の受信の続き。順に読めば 1 本の TS になる

@@ -295,7 +295,7 @@ func liveOffset(held []timeshift.HeldSegment, from, to time.Time) (float64, erro
 func (m *Manager) fromRecorded(ctx context.Context, req Request, out string) error {
 	if !req.IsTS {
 		url := m.epgStationURL + "/api/videos/" + strconv.FormatInt(req.VideoFileID, 10)
-		input := []string{"-ss", formatSeconds(req.Start), "-i", url}
+		input := []string{"-ss", media.FormatSeconds(req.Start), "-i", url}
 		return m.run(ctx, nil, encodeArgs(input, 0, req.Seconds(), true, m.encoding, m.vaapiDevice, out))
 	}
 	if m.recorded == nil {
@@ -342,9 +342,9 @@ func encodeArgs(input []string, seek, seconds float64, deinterlace bool, s encod
 	)
 	args = append(args, input...)
 	if seek > 0 {
-		args = append(args, "-ss", formatSeconds(seek))
+		args = append(args, "-ss", media.FormatSeconds(seek))
 	}
-	args = append(args, "-t", formatSeconds(seconds), "-map", "0:v:0", "-map", "0:a:0")
+	args = append(args, "-t", media.FormatSeconds(seconds), "-map", "0:v:0", "-map", "0:a:0")
 	var filters []string
 	if deinterlace && s.Deinterlace != "none" {
 		filters = append(filters, s.Deinterlace)
@@ -366,13 +366,11 @@ func encodeArgs(input []string, seek, seconds float64, deinterlace bool, s encod
 func thumbnailArgs(video, out string, duration float64) []string {
 	return []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin",
-		"-ss", formatSeconds(math.Min(1, duration/2)), "-i", video,
+		"-ss", media.FormatSeconds(math.Min(1, duration/2)), "-i", video,
 		"-frames:v", "1", "-vf", "scale=" + thumbnailSize + ",setsar=1",
 		"-q:v", "4", "-f", "image2", "-y", out,
 	}
 }
-
-func formatSeconds(s float64) string { return strconv.FormatFloat(math.Max(s, 0), 'f', 3, 64) }
 
 func (m *Manager) run(ctx context.Context, stdin io.Reader, args []string) error {
 	// ライブの変換や録画を邪魔しないよう、優先度を下げて動かす

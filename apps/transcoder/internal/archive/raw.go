@@ -15,6 +15,7 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/rawts"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/xmath"
 )
 
 // 終わった番組を、視聴したときに受信した TS（rawts）から保存用の mp4 にする。
@@ -93,7 +94,7 @@ func coverageIn(ranges []rawts.Range, from, to time.Time) (time.Duration, bool) 
 	gaps := false
 	var cursor time.Time
 	for _, r := range ranges {
-		start, end := maxTime(r.Start, from), minTime(r.End, to)
+		start, end := xmath.MaxTime(r.Start, from), xmath.MinTime(r.End, to)
 		if !end.After(start) {
 			continue
 		}
@@ -101,23 +102,9 @@ func coverageIn(ranges []rawts.Range, from, to time.Time) (time.Duration, bool) 
 			gaps = true
 		}
 		covered += end.Sub(start)
-		cursor = maxTime(cursor, end)
+		cursor = xmath.MaxTime(cursor, end)
 	}
 	return covered, gaps
-}
-
-func maxTime(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}
-
-func minTime(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
-	}
-	return b
 }
 
 // encodedPiece は 1 本の受信をエンコードしたもの
