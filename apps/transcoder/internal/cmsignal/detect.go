@@ -249,6 +249,16 @@ func tailCM(start float64, boundaries, wm []float64, span Span) bool {
 	return found && (len(wm) == 0 || watermarkMedian(wm, span, start, span.To) <= detWatermarkOff)
 }
 
+// combinedCM は、ロゴが消えている区間を CM の候補にし、切れ目（無音）の並びで端を決める。
+// ロゴが detLogoCMMin 秒以上消えている区間ごとに、次の 3 つのどれかで CM の区間を決める。
+//   - 区間に 15 秒おきの切れ目の並び（chains）がない: 両端を切れ目に合わせ、長さが 15 秒の倍数の CM なら残す。
+//     終わりが切れ目に合わず、録画の終わりまで消えているなら、録画の終わりで切れた CM か（tailCM）を見る
+//   - detLogoCMMax 秒より長い（番組の中にロゴのない場面がある）: 切れ目の並びそのものを CM とする
+//   - それ以外: 端を切れ目に合わせ（合わなければ切れ目の並びの端）、近くの切れ目の並びの端まで広げるか縮める。
+//     広げるのは、広げる区間にロゴがはっきり出ていないときだけ。終わりを縮めるのは、縮める区間でウォーターマークが
+//     消えていて、そのすぐあとに戻っている（そこが CM の終わり）ときを除く
+//
+// 最後に、近い区間をつなぐ
 func combinedCM(logo, wm []float64, chains []Span, boundaries []float64, span Span) []Span {
 	runs := logoAbsentRuns(logo)
 	var high float64
