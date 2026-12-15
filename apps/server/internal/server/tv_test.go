@@ -163,6 +163,13 @@ func TestTVControl(t *testing.T) {
 	if code, _ := e.control(e.member, `{"volume":101}`); code != 400 {
 		t.Fatalf("音量は 100 まで: %d", code)
 	}
+	// 断った要求では、一緒に送った音量なども変えない
+	if code, _ := e.control(e.member, `{"channelId":5,"volume":10,"muted":true}`); code != 409 {
+		t.Fatalf("オフのときはチャンネルを変えられない: %d", code)
+	}
+	if v := e.view(); v.Settings.Volume != 50 || v.Settings.Muted {
+		t.Fatalf("断ったら音量も変えない: %+v", v.Settings)
+	}
 	if code, body := e.control(e.member, `{"power":true,"channelId":5,"volume":30,"comments":false}`); code != 200 {
 		t.Fatalf("つける: %d %s", code, body)
 	}
@@ -553,13 +560,13 @@ func TestTVRecorded(t *testing.T) {
 			t.Fatalf("正しくない録画は断る %s: %d", bad, code)
 		}
 	}
-	if code, _ := e.control(e.member, `{"power":true,"recorded":{"id":404,"videoFileId":1,"position":0}}`); code != 404 {
+	if code, _ := e.control(e.member, `{"power":true,"volume":10,"recorded":{"id":404,"videoFileId":1,"position":0}}`); code != 404 {
 		t.Fatalf("ない録画は 404: %d", code)
 	}
 	if code, _ := e.control(e.member, `{"power":true,"recorded":{"id":3,"videoFileId":99,"position":0}}`); code != 404 {
 		t.Fatalf("ほかの録画のファイルは断る: %d", code)
 	}
-	if v := e.view(); v.Power {
+	if v := e.view(); v.Power || v.Settings.Volume != 50 {
 		t.Fatalf("断ったら何も変えない: %+v", v)
 	}
 
