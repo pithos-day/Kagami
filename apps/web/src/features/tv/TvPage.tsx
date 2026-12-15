@@ -483,6 +483,10 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
   const retry = useRetry(() => setFrom(positionRef.current));
   const { attempt } = retry;
   const reported = useRef<TvPlayback>(undefined);
+  // 最後に動かしたリモコンの再生の操作。開いたときにあった操作はしない
+  const seenCommand = useRef(tv.command?.seq ?? 0);
+  // 再生位置（transport）を読んだ時刻。位置を読み直さずに送り直すときも、読んでからの時間を添える
+  const transportAt = useRef(0);
   // 状態だけを変えても、再生位置（transport）は残して送り直す
   const report = (patch: Partial<TvPlayback>) => {
     const next: TvPlayback = {
@@ -495,8 +499,6 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     reported.current = next;
     void reportTvPlayback(withTransportAge(next, transportAt.current));
   };
-  const transportAt = useRef(0);
-  const seenCommand = useRef(tv.command?.seq ?? 0);
   /** position 秒から開き直す（TS の変換済みより先へシークしたとき） */
   const restartAt = (position: number) => {
     positionRef.current = position;
