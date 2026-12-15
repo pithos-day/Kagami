@@ -35,9 +35,15 @@ const (
 	liveMinVotes = cmprint.MinVotes
 	// 一致したハッシュがこれより短い間にしかなければ、たまたまそろったとみなす
 	liveMinSpan = time.Second
-	// CM の終わり（始まり）までの音を聞いたのに、一致したハッシュがこれより手前で途切れていれば、
-	// 長さの違う同じ CM（15 秒と 30 秒など）とみなして、一致した所で区切る
+	// 一致したハッシュが途切れた所からこの間に無音（CM の切れ目）があれば、長さの違う同じ CM（15 秒と 30 秒など）とみなして、
+	// 一致した所で区切る（始まりも同じ）。同じ CM を編集し直したものは、違う所で一致が数秒途切れても音は続くので、区切らない
 	liveBoundSlack = 3 * time.Second
+	// 無音が見つからなくても、一致が途切れた先をこれだけ聞けば区切る（切れ目に無音のない放送）
+	liveBoundFallback = 8 * time.Second
+	// 一致したハッシュの時刻は音の山の組の始まりなので、無音は途切れた所の少し手前から探す（ミリ秒）
+	liveSilenceNear = 500
+	// 無音のあとこれだけ照らし合わせて一致しなければ、CM の切れ目とみなす（CM の中の短い間と取り違えない。ミリ秒）
+	liveSilenceAfter = 1000
 )
 
 // LiveSegments は巻き戻し用のセグメント（timeshift.Store）
@@ -87,6 +93,8 @@ type liveChunk struct {
 	gen      uint64
 	hits     []liveHit
 	failedAt time.Time
+	// silences は無音（CM の切れ目）。時刻は放送時刻（ミリ秒）
+	silences [][2]int64
 }
 
 type liveJob struct {
@@ -193,7 +201,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 	defer d.mu.Unlock()
 	d.pruneLocked()
 	chunks := d.chunks[key]
-	hits, directCovered, skip := d.directAudioLocked(key, from.UnixMilli(), gen)
+	hits, directCovered, silences, skip := d.directAudioLocked(key, from.UnixMilli(), gen)
 	queuedJob := false
 	for i, whole := range groups {
 		if whole[len(whole)-1].End().Before(from) {
@@ -220,6 +228,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 			}
 			out.Covered = append(out.Covered, [2]int64{c.from, c.to})
 			hits = append(hits, c.hits...)
+			silences = append(silences, c.silences...)
 		}
 		var need bool
 		switch {
@@ -264,7 +273,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 		default:
 		}
 	}
-	covered := liveCovered{audio: mergeMs(append(out.Covered, directCovered...))}
+	covered := liveCovered{audio: mergeMs(append(out.Covered, directCovered...)), silences: silences}
 	if d.video != nil {
 		vhits, vcovered := d.getVideoLocked(key, segs, from, vi)
 		hits = append(hits, vhits...)
@@ -282,6 +291,8 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 // liveCovered は照らし合わせを終えた区間（音と映像で別に）
 type liveCovered struct {
 	audio, video [][2]int64
+	// silences は聞いた音の中の無音（CM の切れ目）
+	silences [][2]int64
 }
 
 func liveRanges(hits []liveHit, targets map[string]float64, covered liveCovered, from int64) [][2]int64 {
@@ -321,7 +332,19 @@ func liveRanges(hits []liveHit, targets map[string]float64, covered liveCovered,
 		}
 		return slices.ContainsFunc(c, func(r [2]int64) bool { return r[0] <= a && b <= r[1] })
 	}
-	slack := liveBoundSlack.Milliseconds()
+	// 一致が last で途切れたあと、slack の間に無音が始まり、その無音の先まで照らし合わせても一致していないか
+	silentAfter := func(h *liveHit, last, slack int64) bool {
+		return slices.ContainsFunc(covered.silences, func(r [2]int64) bool {
+			return r[0] >= last-liveSilenceNear && r[0] <= last+slack && heard(h, last, r[1]+liveSilenceAfter)
+		})
+	}
+	// 一致が first で始まる前、slack の間に無音が終わっているか
+	silentBefore := func(h *liveHit, first, slack int64) bool {
+		return slices.ContainsFunc(covered.silences, func(r [2]int64) bool {
+			return r[1] >= first-slack && r[1] <= first+liveSilenceNear && heard(h, r[0]-liveSilenceAfter, first)
+		})
+	}
+	slack, fallback := liveBoundSlack.Milliseconds(), liveBoundFallback.Milliseconds()
 	var out [][2]int64
 	for _, k := range order {
 		h := merged[k]
@@ -330,11 +353,12 @@ func liveRanges(hits []liveHit, targets map[string]float64, covered liveCovered,
 			continue
 		}
 		start, end := h.start, h.start+int64(math.Round(targets[h.id]*1000))
-		// 一致が途切れた先も聞いていれば、そこで区切る（長さの違う同じ CM）
-		if h.last+slack < end && heard(h, h.last, h.last+slack) {
+		// 一致が途切れたすぐ先に無音があるか、途切れた先を長く聞いていれば、そこで区切る（長さの違う同じ CM）
+		// （無音で区切るときも、途切れた先を slack 聞くまで待つ。続けて流れる次の CM が見つかるまで、区間を途切れさせない）
+		if h.last+slack < end && heard(h, h.last, h.last+slack) && (silentAfter(h, h.last, slack) || heard(h, h.last, h.last+fallback)) {
 			end = h.last
 		}
-		if h.first-slack > start && heard(h, h.first-slack, h.first) {
+		if h.first-slack > start && heard(h, h.first-slack, h.first) && (silentBefore(h, h.first, slack) || heard(h, h.first-fallback, h.first)) {
 			start = h.first
 		}
 		if a, b := max(start, from), end; b > a {
@@ -412,6 +436,12 @@ func (d *LiveDetector) analyze(ctx context.Context, job liveJob) *liveChunk {
 	g := job.segs[len(job.segs)-job.count:]
 	c := &liveChunk{count: job.count, from: g[0].Start.UnixMilli(), to: g[len(g)-1].End().UnixMilli(),
 		base: job.segs[0].Start.UnixMilli(), hashes: cmprint.FromPCM(pcm)}
+	var sd silenceDetector
+	for i := 0; i+audioBlock <= len(pcm); i += audioBlock {
+		if r, ok := sd.add(int64(i), pcm[i:i+audioBlock]); ok {
+			c.silences = append(c.silences, sampleSpan(c.base, r))
+		}
+	}
 	c.hits, c.gen = d.lib.matchLive(c.hashes, c.base)
 	// 一致とみなす票の数を実際の放送で決めるため、一致した票と長さを残す
 	for _, h := range c.hits {

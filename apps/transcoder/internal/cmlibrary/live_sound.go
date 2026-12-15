@@ -27,6 +27,11 @@ const (
 	audioPieceMs = 60_000
 	// audioOverlap は、区間の切れ目をまたぐ CM のため、前の区間から足す指紋（秒）
 	audioOverlap = 5
+	// 0.1 秒ずつの音量がこれ（2 乗の平均、16bit で -60dBFS）より小さく、silenceMin 続いたら無音（CM の切れ目）とみなす
+	silencePower = 32768 * 32768 / 1_000_000
+	silenceMin   = 2 * audioBlock
+	// audioSilenceKeep は時刻を合わせるまで覚えておく無音の数
+	audioSilenceKeep = 64
 )
 
 type rawAudio struct {
@@ -44,6 +49,9 @@ type audioStream struct {
 	hashes []cmprint.Hash
 	from   int
 	piece  *audioPiece
+	// silence は無音を探す。silences はまだ区間に入れていない無音（サンプルの番号）
+	silence  silenceDetector
+	silences [][2]int64
 }
 
 // audioPiece は変換から受け取った音で照らし合わせた区間。時刻は放送時刻（ミリ秒）
@@ -57,6 +65,8 @@ type audioPiece struct {
 	// tally は hashes の票（集めた CM の版 tallyGen の）。届いた指紋だけを数え足す。変換から受け取るところだけが使う
 	tally    *cmprint.Tally
 	tallyGen uint64
+	// silences は無音（CM の切れ目）
+	silences [][2]int64
 	// open なら変換が続いていて、to の先も音を受け取る
 	open bool
 }
@@ -97,8 +107,12 @@ func (d *LiveDetector) addAudio(s *frameStream, a rawAudio) {
 	st := &s.audio
 	var hs []cmprint.Hash
 	if gap := a.n - st.next; gap > 0 {
-		// 捨てた音は無音にする（時刻がずれないように）
+		// 捨てた音は無音にする（時刻がずれないように）。CM の切れ目とは取り違えない
 		hs = st.print.Write(make([]int16, gap))
+		st.silence.reset()
+	}
+	if r, ok := st.silence.add(a.n, a.pcm); ok {
+		d.addSilence(s, r)
 	}
 	hs = append(hs, st.print.Write(a.pcm)...)
 	st.next = a.n + int64(len(a.pcm))
@@ -116,6 +130,60 @@ func (d *LiveDetector) addAudio(s *frameStream, a rawAudio) {
 		d.flushAudio(s)
 	}
 }
+
+// addSilence は無音 r（サンプルの番号）を、受け取っている区間に入れる。時刻を合わせるまでは覚えておく
+func (d *LiveDetector) addSilence(s *frameStream, r [2]int64) {
+	st := &s.audio
+	if !s.aligned || st.piece == nil {
+		st.silences = append(st.silences, r)
+		if n := len(st.silences) - audioSilenceKeep; n > 0 {
+			st.silences = slices.Delete(st.silences, 0, n)
+		}
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st.piece.silences = append(st.piece.silences, sampleSpan(s.zero, r))
+	d.notifyLocked()
+}
+
+// sampleSpan は変換の始まりからのサンプルの番号の区間を、放送時刻（ミリ秒）にする
+func sampleSpan(zero int64, r [2]int64) [2]int64 {
+	return [2]int64{zero + r[0]*1000/cmprint.SampleRate, zero + r[1]*1000/cmprint.SampleRate}
+}
+
+// silenceDetector は 0.1 秒ずつの音から、無音（CM の切れ目）を見つける
+type silenceDetector struct {
+	quiet, reported bool
+	start           int64
+}
+
+// add は n サンプル目からの音 block を足す。無音が silenceMin 続いたときと、その無音が終わったときに、無音の区間（サンプルの番号）を返す
+func (s *silenceDetector) add(n int64, block []int16) ([2]int64, bool) {
+	var power float64
+	for _, v := range block {
+		power += float64(v) * float64(v)
+	}
+	if power < silencePower*float64(len(block)) {
+		if !s.quiet {
+			s.quiet, s.reported, s.start = true, false, n
+		}
+		if end := n + int64(len(block)); !s.reported && end-s.start >= silenceMin {
+			s.reported = true
+			return [2]int64{s.start, end}, true
+		}
+		return [2]int64{}, false
+	}
+	wasReported := s.quiet && s.reported
+	s.quiet = false
+	if wasReported {
+		return [2]int64{s.start, n}, true
+	}
+	return [2]int64{}, false
+}
+
+// reset は続いている無音を忘れる（音が途切れたとき）
+func (s *silenceDetector) reset() { s.quiet = false }
 
 // cmpSecond は、コマ t が sec 秒目より前なら負
 func cmpSecond(t int32, sec int) int {
@@ -142,6 +210,10 @@ func (d *LiveDetector) flushAudio(s *frameStream) {
 		p, st.piece = next, next
 		d.directAudio[s.key] = append(d.directAudio[s.key], p)
 	}
+	for _, r := range st.silences {
+		p.silences = append(p.silences, sampleSpan(s.zero, r))
+	}
+	st.silences = st.silences[:0]
 	added := slices.Clone(st.hashes)
 	p.hashes = append(p.hashes, added...)
 	p.to = sec(upTo)
@@ -178,16 +250,20 @@ func (d *LiveDetector) closeAudio(s *frameStream) {
 	}
 }
 
-// directAudioLocked は key の音で照らし合わせた区間のうち from より後に終わるものの、見つかった CM と照らし合わせた区間
+// directAudioLocked は key の音で照らし合わせた区間のうち from より後に終わるものの、見つかった CM と照らし合わせた区間と無音
 // （集めた CM が変わっていれば照らし合わせ直す）。skip はセグメントの音をデコードしない区間（変換が続いていれば、その先も）
-func (d *LiveDetector) directAudioLocked(key string, from int64, gen uint64) (hits []liveHit, covered, skip [][2]int64) {
+func (d *LiveDetector) directAudioLocked(key string, from int64, gen uint64) (hits []liveHit, covered, silences, skip [][2]int64) {
 	for _, p := range d.directAudio[key] {
 		end := p.to
 		if p.open {
 			end = math.MaxInt64 / 2
 		}
 		skip = append(skip, [2]int64{p.from, end})
-		if p.to < from || p.to <= p.from {
+		if p.to < from {
+			continue
+		}
+		silences = append(silences, p.silences...)
+		if p.to <= p.from {
 			continue
 		}
 		if p.gen != gen {
@@ -196,7 +272,7 @@ func (d *LiveDetector) directAudioLocked(key string, from int64, gen uint64) (hi
 		hits = append(hits, p.hits...)
 		covered = append(covered, [2]int64{p.from, p.to})
 	}
-	return hits, covered, mergeMs(skip)
+	return hits, covered, silences, mergeMs(skip)
 }
 
 func (d *LiveDetector) pruneDirectAudioLocked(cutoff int64) {

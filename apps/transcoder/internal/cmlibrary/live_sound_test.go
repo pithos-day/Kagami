@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -134,4 +135,83 @@ func toPCM(x []float64) []int16 {
 		out[i] = int16(v * 32767)
 	}
 	return out
+}
+
+// TestLiveSilenceBound は、一致が途切れたところで区間を区切るのを、CM の切れ目の無音で決めることを確かめる。
+// 同じ CM を編集し直したもの（途中の数秒だけ違う音で、無音はない）は CM の途中で区切らず、
+// 長さの違う同じ CM（30 秒の CM の前半の 15 秒）は、切れ目の無音で区切る。無音がなければ、長く聞いてから区切る
+func TestLiveSilenceBound(t *testing.T) {
+	cm := sound(401, 30)
+	sec := func(x []float64, a, b float64) []float64 {
+		return x[int(a*cmprint.SampleRate):int(b*cmprint.SampleRate)]
+	}
+	silence := make([]float64, int(0.8*cmprint.SampleRate))
+	cases := []struct {
+		name  string
+		parts [][]float64
+		// want は区間の終わり（秒）。notBefore より前は CM の長さの分まで出し、by にはもう区切っている
+		want, notBefore, by float64
+	}{
+		{"編集し直した CM", [][]float64{sound(410, 10), sec(cm, 0, 13), sound(411, 5), sec(cm, 18, 30), silence, sound(412, 20)}, 40, 0, 0},
+		// 一致が途切れた先を 3 秒（liveBoundSlack）聞いたら区切る
+		{"前半の 15 秒（無音あり）", [][]float64{sound(410, 10), sec(cm, 0, 15), silence, sound(412, 30)}, 25, 28, 31},
+		// 一致が途切れた先を 8 秒（liveBoundFallback）聞くまで区切らない
+		{"前半の 15 秒（無音なし）", [][]float64{sound(410, 10), sec(cm, 0, 15), sound(412, 30)}, 25, 33, 36},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lib, err := Open(t.TempDir(), slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lib.mu.Lock()
+			lib.addLocked(Entry{ID: newID(), Duration: 30, PrintVersion: cmprint.Version, Programs: []string{"番組"}}, cmprint.FromPCM(toPCM(cm)))
+			lib.mu.Unlock()
+			start := time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC)
+			now := start
+			d := NewLiveDetector(lib, writtenSegments{start, func() time.Time { return start }}, noAudio{}, slog.New(slog.DiscardHandler))
+			d.now = func() time.Time { return now }
+			s := &frameStream{key: "k", aligned: true, zero: start.UnixMilli()}
+			var x []float64
+			for _, p := range c.parts {
+				x = append(x, p...)
+			}
+			live := toPCM(x)
+			for n := 0; (n+1)*audioBlock <= len(live); n++ {
+				now = start.Add(time.Duration(n+1) * 100 * time.Millisecond)
+				d.addAudio(s, rawAudio{n: int64(n * audioBlock), pcm: live[n*audioBlock : (n+1)*audioBlock]})
+				el := now.Sub(start).Seconds()
+				if n%5 != 4 || el < 15 {
+					continue
+				}
+				r := sinceStart(d.Get("k", start, now, LiveFilter{UseUnjudged: true, MinPrograms: 1}).Ranges, start)
+				if len(r) != 1 || math.Abs(r[0][0]-10) > 0.2 {
+					t.Fatalf("%.1f 秒: CM の区間 %v", el, r)
+				}
+				if el < c.notBefore && r[0][1] < 39.8 {
+					t.Errorf("%.1f 秒: まだ区切らないはずが %v", el, r)
+				}
+				if el >= c.by && math.Abs(r[0][1]-c.want) > 0.8 {
+					t.Errorf("%.1f 秒: 区間の終わり %v、%v 秒のはず", el, r, c.want)
+				}
+			}
+		})
+	}
+}
+
+// TestSilenceDetector は、0.2 秒以上続く無音を、続いたときと終わったときに知らせることを確かめる
+func TestSilenceDetector(t *testing.T) {
+	loud := toPCM(sound(1, 0.1))
+	quiet := make([]int16, audioBlock)
+	var sd silenceDetector
+	var got [][2]int64
+	for i, b := range [][]int16{loud, quiet, loud, quiet, quiet, quiet, loud} {
+		if r, ok := sd.add(int64(i*audioBlock), b); ok {
+			got = append(got, r)
+		}
+	}
+	want := [][2]int64{{3 * audioBlock, 5 * audioBlock}, {3 * audioBlock, 6 * audioBlock}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("無音: %v、%v のはず", got, want)
+	}
 }

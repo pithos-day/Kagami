@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -128,6 +129,19 @@ func TestLiveDetector(t *testing.T) {
 	got = d.Get("live:1:720p:main", from, start.Add(118*time.Second), LiveFilter{})
 	if !nearRanges(got.Ranges, start, [][2]float64{{110, 125}}) {
 		t.Errorf("CM の途中まで: %v", sinceStart(got.Ranges, start))
+	}
+	// セグメントの音からも、CM の切れ目の無音（録画では 0.8 秒）を見つけておく
+	d.mu.Lock()
+	var silences [][2]int64
+	for _, c := range d.chunks["live:1:720p:main"] {
+		silences = append(silences, c.silences...)
+	}
+	d.mu.Unlock()
+	for _, at := range []float64{110, 125, 185, 200} {
+		ms := start.Add(time.Duration(at * float64(time.Second))).UnixMilli()
+		if !slices.ContainsFunc(silences, func(r [2]int64) bool { return r[0] <= ms && ms <= r[1] }) {
+			t.Errorf("%v 秒の無音が見つからない: %v", at, sinceStart(silences, start))
+		}
 	}
 }
 
