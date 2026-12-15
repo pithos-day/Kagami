@@ -19,6 +19,7 @@ func TestPreferences(t *testing.T) {
 		"kagami.commentList.open":    "on",
 		"kagami.commentList.columns": `{"no":true,"badge":false}`,
 		"kagami.player.cmEffect":     `{"volume":20,"brightness":0}`,
+		"kagami.shortcuts":           `{"playPause":["space","shift+p"],"clip":[]}`,
 	} {
 		if err := s.SetPreference(u.ID, key, value); err != nil {
 			t.Fatalf("%s: %v", key, err)
@@ -29,7 +30,7 @@ func TestPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reopened.Preferences(u.ID)
-	if len(got) != 7 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
+	if len(got) != 8 || got["kagami.theme"] != "dark" || got["kagami.screenshot.overlay"] != `{"clock":false}` {
 		t.Fatalf("保存した設定: %v", got)
 	}
 	// 項目ごとに上書きする
@@ -53,6 +54,11 @@ func TestPreferenceRejectsInvalid(t *testing.T) {
 		{"kagami.commentList.columns", `{"text":false}`},
 		{"kagami.player.cmEffect", `{"volume":101}`},
 		{"kagami.player.cmEffect", `{"brightness":-1}`},
+		{"kagami.shortcuts", `{"unknown":["k"]}`},
+		{"kagami.shortcuts", `{"mute":["m","n","o","p"]}`},
+		{"kagami.shortcuts", `{"mute":[""]}`},
+		{"kagami.shortcuts", `{"mute":"m"}`},
+		{"kagami.shortcuts", `{"mute":null}`},
 	} {
 		if err := s.SetPreference(u.ID, c[0], c[1]); !errors.Is(err, ErrInvalidPreference) {
 			t.Fatalf("%s=%s は断る: %v", c[0], c[1], err)

@@ -20,6 +20,13 @@ import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
 import { cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
+import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
+import {
+  commandForKey,
+  isTypingTarget,
+  type ShortcutCommand,
+  withShortcut,
+} from '../../lib/shortcuts.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
@@ -166,6 +173,8 @@ type Props = {
 
 /** 操作がなければこの時間で操作部を隠す（再生中だけ） */
 const HIDE_MS = 2500;
+/** キーで音量を上げ下げする幅 */
+const VOLUME_STEP = 0.05;
 /** iPhone の全画面を閉じたとき、これ以内に止まっていたら閉じたことによる一時停止とみなす */
 const RESUME_WINDOW_MS = 1000;
 
@@ -443,13 +452,52 @@ export const PlayerControls = ({
     });
   };
 
+  /** ライブの最新の位置へ戻る（録画から再生していればライブに戻す） */
+  const goLive = () => {
+    if (timeline.kind !== 'live') return;
+    if (playingRecording) timeline.recording?.onLive();
+    else video.currentTime = hls?.liveSyncPosition ?? seekableEnd(video);
+  };
+  /** 音量を step だけ上げ下げする（ミュートしていれば解く） */
+  const changeVolume = (step: number) => {
+    const next = Math.round(Math.max(0, Math.min(1, scaled.userVolume + step)) * 100) / 100;
+    scaled.setUserVolume(next);
+    sound.muted = next === 0;
+    savePlayerVolume({ volume: next, muted: sound.muted });
+  };
+  /** いまの位置の CM の終わりへ飛ぶ。飛べなければ何もしない */
+  const skipCurrentCm = () => {
+    const to = cmSkipTarget(cm, cmPosition.current(), {
+      minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmSecond,
+      reachableEnd: cmReachableEnd(),
+    });
+    if (to !== undefined) skipCm(to);
+  };
+
+  const bindings = useShortcutBindings();
+  // キーの操作。使えない操作（字幕がないなど）は undefined にして、そのキーを奪わずにほかへ渡す
+  const actions: Partial<Record<ShortcutCommand, () => void>> = {
+    playPause: togglePlay,
+    seekBack: () => seekBy(-10),
+    seekForward: () => seekBy(10),
+    live: timeline.kind === 'live' ? goLive : undefined,
+    skipCm: cm && cm.length > 0 ? skipCurrentCm : undefined,
+    volumeUp: () => changeVolume(VOLUME_STEP),
+    volumeDown: () => changeVolume(-VOLUME_STEP),
+    mute: toggleMute,
+    captions: captions && (() => captions.onChange(!captions.value)),
+    comments: comments && !comments.disabledReason ? toggleComments : undefined,
+    fullscreen: goFullscreen,
+    pip: pip ? togglePip : undefined,
+    screenshot: takeScreenshot,
+    clip: clip ? startClip : undefined,
+  };
+
   // キーボード操作（プレイヤーにフォーカスがあるとき）
   const onKeyDown = (e: React.KeyboardEvent) => {
-    // 小窓（PiP）の中の要素は別の window のものなので、instanceof ではなく tagName で見る
     const target = e.target as Element;
-    if (target.tagName === 'INPUT' || target.tagName === 'SELECT') return;
-    // 設定のスライダーは矢印キーで動かすので、シークにしない
-    if (target.closest?.('[role="slider"]')) return;
+    // 入力欄や、設定のスライダー（矢印キーで動かす）では、キーを奪わない
+    if (isTypingTarget(target) || e.nativeEvent.isComposing) return;
     // データ放送が出ているあいだは、矢印・Enter・数字などをデータ放送の操作に使う。
     // 映像の部分もボタンだが、そこにフォーカスがあるときの Enter はデータ放送に渡す
     const onButton = target.tagName === 'BUTTON' && target !== tapAreaRef.current;
@@ -457,26 +505,15 @@ export const PlayerControls = ({
       e.preventDefault();
       return;
     }
-    // 字幕がない・実況コメントを出せないときは、そのキーを奪わずにほかへ渡す
-    const keys: [string, (() => void) | undefined][] = [
-      [' ', togglePlay],
-      ['k', togglePlay],
-      ['m', toggleMute],
-      ['f', goFullscreen],
-      ['i', pip ? togglePip : undefined],
-      ['s', takeScreenshot],
-      ['x', clip ? startClip : undefined],
-      ['c', captions && (() => captions.onChange(!captions.value))],
-      ['d', comments && !comments.disabledReason ? toggleComments : undefined],
-      ['ArrowLeft', () => seekBy(-10)],
-      ['ArrowRight', () => seekBy(10)],
-    ];
-    const action = keys.find(([key]) => key === e.key)?.[1];
+    const command = commandForKey(e, bindings, 'player');
+    const action = command && actions[command];
     if (!action) return;
     e.preventDefault();
     action();
     show();
   };
+  /** ボタンのツールチップに、割り当てたキーを添える */
+  const hint = (label: string, command: ShortcutCommand) => withShortcut(label, bindings, command);
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 映像の上の操作はキーボードでも同じことができる
@@ -568,6 +605,7 @@ export const PlayerControls = ({
         <div className="mt-1 flex items-center gap-1">
           <IconButton
             label={playback.paused ? t('player.play') : t('player.pause')}
+            title={hint(playback.paused ? t('player.play') : t('player.pause'), 'playPause')}
             onClick={togglePlay}
           >
             {playback.paused ? <Play className="size-5" /> : <Pause className="size-5" />}
@@ -578,18 +616,27 @@ export const PlayerControls = ({
           {clip && (
             <IconButton
               label={clip.disabledReason ?? t('clip.start')}
+              title={clip.disabledReason ?? hint(t('clip.start'), 'clip')}
               disabled={clip.disabledReason !== undefined}
               onClick={startClip}
             >
               <Scissors className="size-5" />
             </IconButton>
           )}
-          <IconButton label={t('player.screenshot')} onClick={takeScreenshot}>
+          <IconButton
+            label={t('player.screenshot')}
+            title={hint(t('player.screenshot'), 'screenshot')}
+            onClick={takeScreenshot}
+          >
             <Camera className="size-5" />
           </IconButton>
           {captions && (
             <IconButton
               label={captions.value ? t('player.captions.hide') : t('player.captions.show')}
+              title={hint(
+                captions.value ? t('player.captions.hide') : t('player.captions.show'),
+                'captions',
+              )}
               pressed={captions.value}
               onClick={() => captions.onChange(!captions.value)}
             >
@@ -605,7 +652,7 @@ export const PlayerControls = ({
               label={comments.disabledReason ?? commentsActionLabel}
               title={
                 comments.disabledReason ??
-                [commentsActionLabel, comments.label].filter(Boolean).join('\n')
+                [hint(commentsActionLabel, 'comments'), comments.label].filter(Boolean).join('\n')
               }
               pressed={comments.disabledReason ? undefined : comments.value}
               disabled={comments.disabledReason !== undefined}
@@ -655,6 +702,11 @@ export const PlayerControls = ({
           {pip && (
             <IconButton
               label={pip.active ? t('player.pip.exit') : (pip.unavailable ?? t('player.pip'))}
+              title={
+                pip.active
+                  ? hint(t('player.pip.exit'), 'pip')
+                  : (pip.unavailable ?? hint(t('player.pip'), 'pip'))
+              }
               pressed={pip.active}
               disabled={!pip.active && pip.unavailable !== undefined}
               onClick={togglePip}
@@ -666,6 +718,10 @@ export const PlayerControls = ({
           {!pip?.active && (
             <IconButton
               label={fullscreen ? t('player.fullscreen.exit') : t('player.fullscreen')}
+              title={hint(
+                fullscreen ? t('player.fullscreen.exit') : t('player.fullscreen'),
+                'fullscreen',
+              )}
               onClick={goFullscreen}
             >
               {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}

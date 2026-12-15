@@ -3,6 +3,7 @@ import {
   FlaskConical,
   HardDrive,
   History,
+  Keyboard,
   type LucideIcon,
   Megaphone,
   Palette,
@@ -23,6 +24,7 @@ const GROUPS: Group[] = [
     items: [
       { to: '/settings/account', label: 'settings.account', icon: UserRound },
       { to: '/settings/appearance', label: 'settings.appearance', icon: Palette },
+      { to: '/settings/keyboard', label: 'settings.keyboard', icon: Keyboard },
     ],
   },
   {

@@ -52,9 +52,60 @@ var preferenceValidators = map[string]func(string) bool{
 		"comments": isBool,
 		"clock":    isBool,
 	}),
+	// キーボードのショートカットのうち、既定から変えた分（操作ごとのキーの一覧）
+	"kagami.shortcuts": shortcutOverrides,
+}
+
+// shortcutCommands はキーを変えられる操作（画面の lib/shortcuts.ts の DEFINITIONS と同じ）
+var shortcutCommands = map[string]bool{
+	"playPause":   true,
+	"seekBack":    true,
+	"seekForward": true,
+	"live":        true,
+	"skipCm":      true,
+	"volumeUp":    true,
+	"volumeDown":  true,
+	"mute":        true,
+	"captions":    true,
+	"comments":    true,
+	"fullscreen":  true,
+	"pip":         true,
+	"screenshot":  true,
+	"clip":        true,
+}
+
+const (
+	// 1 つの操作に割り当てられるキーの数と、キー 1 つの文字列の長さ（画面と同じ）
+	maxShortcutKeys      = 3
+	maxShortcutKeyLength = 32
+)
+
+// shortcutOverrides は、知っている操作ごとに、キーの文字列の配列を持つ JSON のオブジェクトか
+func shortcutOverrides(v string) bool {
+	var obj map[string][]string
+	dec := json.NewDecoder(bytes.NewReader([]byte(v)))
+	if err := dec.Decode(&obj); err != nil || obj == nil || dec.More() {
+		return false
+	}
+	for command, keys := range obj {
+		if !shortcutCommands[command] || keys == nil || len(keys) > maxShortcutKeys {
+			return false
+		}
+		for _, k := range keys {
+			if k == "" || len(k) > maxShortcutKeyLength {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 const maxPreferenceLen = 1024
+
+// preferenceMaxLen は maxPreferenceLen より長くてよい項目（ショートカットはすべての操作のキーを変えると長くなる）
+var preferenceMaxLen = map[string]int{
+	"kagami.shortcuts": 4096,
+}
 
 func oneOf(values ...string) func(string) bool {
 	return func(v string) bool {
@@ -104,7 +155,11 @@ func (s *Store) Preferences(userID string) map[string]string {
 // SetPreference は 1 項目を保存する
 func (s *Store) SetPreference(userID, key, value string) error {
 	check, ok := preferenceValidators[key]
-	if !ok || len(value) > maxPreferenceLen || !check(value) {
+	limit := maxPreferenceLen
+	if n, ok := preferenceMaxLen[key]; ok {
+		limit = n
+	}
+	if !ok || len(value) > limit || !check(value) {
 		return ErrInvalidPreference
 	}
 	s.mu.Lock()

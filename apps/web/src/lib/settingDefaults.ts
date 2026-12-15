@@ -2,6 +2,7 @@ import type { CommentColumns } from '../features/jikkyo/commentList.ts';
 import type { CommentAppearance } from '../features/jikkyo/commentStyle.ts';
 import type { ScreenshotOverlay } from '../features/player/playerPrefs.ts';
 import type { CmEffect } from './cmEffect.ts';
+import type { ShortcutOverrides } from './shortcuts.ts';
 import type { ThemeSetting } from './theme.ts';
 
 /** 設定ごとの値の型（キーはブラウザの保存先と同じ。アカウントに保存する設定は server の preferenceValidators とも同じ） */
@@ -24,6 +25,7 @@ type SettingValues = {
   'kagami.datacast.remoteExpanded': boolean;
   'kagami.tv.syncDelay': number;
   'kagami.tv.preview': boolean;
+  'kagami.shortcuts': ShortcutOverrides;
 };
 
 export type SettingKey = keyof SettingValues;
@@ -60,6 +62,10 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   'kagami.screenshot.overlay': { captions: true, comments: true, clock: true },
   'kagami.screenshot.clipboard': false,
   'kagami.datacast.remoteExpanded': false,
+
+  // キーボード
+  // ショートカットのうち、既定から変えた分（既定のキーは lib/shortcuts.ts）
+  'kagami.shortcuts': {},
 
   // TV
   // TV の映像が、再生している位置より遅れて画面に出る時間（ミリ秒。TV の外観設定。手元の画面で TV と同じ場面を流すときに引く）
