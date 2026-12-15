@@ -2,6 +2,7 @@ package cmvprint
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"testing"
 )
 
@@ -99,5 +100,90 @@ func TestIndexMatch(t *testing.T) {
 	}
 	if got := x.Match([]Query{{Hash: hashOf(301), At: 1_000}}, len(cm1)); len(got) != 1 || got[0].ID != 2 || got[0].Start != 900 {
 		t.Errorf("続きのコマ: %+v", got)
+	}
+}
+
+// TestBlocks は、区切りが 256 ビットを重ならずに覆うことを確かめる（どのビットを変えても、変わる区切りは 1 つだけ）
+func TestBlocks(t *testing.T) {
+	var zero Hash
+	for bit := range 256 {
+		var h Hash
+		h[bit/64] = 1 << (bit % 64)
+		changed := 0
+		for b := range blocks {
+			if blockValue(h, b) != blockValue(zero, b) {
+				changed++
+			}
+		}
+		if changed != 1 {
+			t.Fatalf("ビット %d で変わる区切り: %d", bit, changed)
+		}
+	}
+}
+
+// TestIndexTable は、区切りの表で引いても、総当たりと同じ結果になることを確かめる
+// （違いが MaxDistance ちょうどのコマも見落とさない。表を作ったあとに足したコマも見る）
+func TestIndexTable(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	random := func() Hash { return Hash{r.Uint64(), r.Uint64(), r.Uint64(), r.Uint64()} }
+	flip := func(h Hash, n int) Hash {
+		for _, bit := range r.Perm(256)[:n] {
+			h[bit/64] ^= 1 << (bit % 64)
+		}
+		return h
+	}
+	var x Index
+	var all []Hash
+	for id := range 60 {
+		fs := make([]Frame, 500)
+		for i := range fs {
+			h := random()
+			if i > 0 && i%3 != 0 {
+				h = flip(fs[i-1].Hash, r.IntN(6)) // 続くコマは似ている
+			}
+			fs[i] = Frame{Hash: h, Ms: int32(i * 33)}
+			all = append(all, h)
+		}
+		x.Add(uint32(id), fs)
+	}
+	if x.table == nil || x.table.n == len(all) {
+		t.Fatalf("表に入れていないコマも残るはず: %+v", x.table != nil)
+	}
+	var qs []Query
+	for i := range 400 {
+		h := random()
+		if i%4 != 0 {
+			h = flip(all[r.IntN(len(all))], r.IntN(MaxDistance+6))
+		}
+		qs = append(qs, Query{Hash: h, At: int64(10_000 + i*100)})
+	}
+	brute := x
+	brute.table = nil
+	for _, from := range []int{0, 7_000, x.table.n - 1, x.table.n + 10, len(all)} {
+		for k := 0; k < len(qs); k += 5 {
+			got, want := x.Match(qs[k:k+5], from), brute.Match(qs[k:k+5], from)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("from %d, Query %d〜: 表 %+v、総当たり %+v", from, k, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkIndexMatch(b *testing.B) {
+	r := rand.New(rand.NewPCG(1, 2))
+	var x Index
+	for id := range 769 {
+		fs := make([]Frame, 580)
+		for i := range fs {
+			fs[i] = Frame{Hash: Hash{r.Uint64(), r.Uint64(), r.Uint64(), r.Uint64()}, Ms: int32(i * 33)}
+		}
+		x.Add(uint32(id), fs)
+	}
+	qs := make([]Query, 5)
+	for i := range qs {
+		qs[i] = Query{Hash: Hash{r.Uint64(), r.Uint64(), r.Uint64(), r.Uint64()}, At: int64(i * 100)}
+	}
+	for b.Loop() {
+		x.Match(qs, 0)
 	}
 }
