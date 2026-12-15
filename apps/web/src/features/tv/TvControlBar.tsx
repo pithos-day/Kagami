@@ -11,10 +11,10 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import {
-  clampSeek,
   currentTransport,
   estimateWall,
   seekSettled,
+  seekTarget,
   transportBar,
   transportLabel,
   transportPointLabel,
@@ -45,7 +45,7 @@ export const useTvPlayback = (
   if (!transport) return undefined;
   const playing = tv.playback?.status === 'playing';
   const seek = (wall: number) => {
-    const target = clampSeek(wall, transport);
+    const target = seekTarget(wall, transport);
     send({ transport: { action: 'seek', wall: target } });
     return target;
   };

@@ -6,6 +6,7 @@ import {
   estimateWall,
   nextCommand,
   seekSettled,
+  seekTarget,
   transportBar,
   transportLabel,
   transportRatio,
@@ -172,5 +173,13 @@ describe('transportBar', () => {
     const bar = transportBar({ from: 0, to: 1000 }, 250, false, 0);
     expect(bar.maxSeekable).toBe(1);
     expect(bar.ranges).toEqual([{ from: 0, to: 1 }]);
+  });
+});
+
+describe('seekTarget', () => {
+  it('再生バーで選んだ小数の時刻を、動ける位置の整数にする', () => {
+    expect(seekTarget(1_500_000.4, transport)).toBe(1_500_000);
+    expect(seekTarget(1_250_000.7, transport)).toBe(1_200_000);
+    expect(Number.isInteger(seekTarget(1_000_000 + 0.37 * 1_000_000, transport))).toBe(true);
   });
 });

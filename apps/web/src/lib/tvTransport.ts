@@ -54,6 +54,13 @@ export const clampSeek = (wall: number, t: Pick<TvTransport, 'from' | 'to' | 'ra
   return best;
 };
 
+/**
+ * TV に送るシークの行き先。動ける位置にして（clampSeek）、ミリ秒の整数にする
+ * （再生バーの押した位置から求めた時刻は小数になり、server は整数でないと受け付けない）
+ */
+export const seekTarget = (wall: number, t: Pick<TvTransport, 'from' | 'to' | 'ranges'>) =>
+  Math.round(clampSeek(wall, t));
+
 /** バーの中の位置（0〜1） */
 export const transportRatio = (t: Pick<TvTransport, 'from' | 'to'>, wall: number) =>
   t.to > t.from ? Math.min(1, Math.max(0, (wall - t.from) / (t.to - t.from))) : 0;
