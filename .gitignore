@@ -26,3 +26,6 @@ proxy/config/
 !.vscode/settings.json
 .idea
 .DS_Store
+
+# データ放送のフォント（apps/fontgen が作る。pnpm --filter @kagami/web fonts）
+apps/web/src/features/datacast/fonts/

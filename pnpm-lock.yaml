@@ -228,12 +228,6 @@ importers:
       '@chenglou/pretext':
         specifier: ^1.0.0
         version: 1.0.0
-      '@fontsource/kosugi':
-        specifier: 5.3.1
-        version: 5.3.1
-      '@fontsource/kosugi-maru':
-        specifier: 5.3.1
-        version: 5.3.1
       '@tanstack/react-query':
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
@@ -561,12 +555,6 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
-
-  '@fontsource/kosugi-maru@5.3.1':
-    resolution: {integrity: sha512-SCVikhbNtBgE3OEBbV5zX+rM5hVjtdD+swZHhe+l1RNo02cg2DVAwqNnmQWiXlh0cWdLTqzwMOcVUv7sdvl/uw==}
-
-  '@fontsource/kosugi@5.3.1':
-    resolution: {integrity: sha512-hMTXZJAswgPdyTP7XIe4dNgompcAABr4OVSZvCivWhCJuPGGd+d53a3U/0/fboB/bLWljE4CDS1FseOB/nJc/g==}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -3451,10 +3439,6 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
-
-  '@fontsource/kosugi-maru@5.3.1': {}
-
-  '@fontsource/kosugi@5.3.1': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
