@@ -29,6 +29,12 @@ export type Media = {
   sound?: HTMLMediaElement;
 };
 
+/**
+ * ライブで最新から何本分（TARGETDURATION、セグメントは 2 秒で 3 秒になる）遅れて再生するか（hls.js の既定は 3 本で約 9 秒）。
+ * CM は変換から受け取ったコマで見つけるので、セグメントを待たずに見つかる。遅れはセグメントを読み込む余裕の分だけでよい
+ */
+const LIVE_SYNC_DURATION_COUNT = 2;
+
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
 export const HlsVideo = ({
   src,
@@ -77,7 +83,13 @@ export const HlsVideo = ({
       // ライブは巻き戻せる区間が長くなるので、再生位置より前のバッファは 2 分だけ持つ
       // ライブは前に見た区間がプレイリストに残っているので、読み込みを始める位置を自分で決める（liveStartPosition）
       const hls = new Hls(
-        fromStart ? { startPosition: 0 } : { backBufferLength: 120, autoStartLoad: false },
+        fromStart
+          ? { startPosition: 0 }
+          : {
+              backBufferLength: 120,
+              autoStartLoad: false,
+              liveSyncDurationCount: LIVE_SYNC_DURATION_COUNT,
+            },
       );
       if (!fromStart) {
         // セグメントだけのプレイリストなので、MANIFEST_LOADED にセグメントの一覧が入っている
