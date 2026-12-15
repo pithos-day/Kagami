@@ -244,26 +244,33 @@ type tvPairing struct {
 	token string
 }
 
-// tvHub は登録中のコード、TV の接続、報告された再生の状態（メモリだけに持つもの）と、変わったことの知らせ
+// tvLiveState は TV ごとに、メモリだけに持つ状態
+type tvLiveState struct {
+	// conns は視聴用ページの接続の数
+	conns int
+	// playback は報告された再生の状態（ページがつながっているあいだだけ）、reportedAt はそれを受け取った時刻
+	playback   *tvPlayback
+	reportedAt time.Time
+	notice     string
+	// datacast はデータ放送を出すようにしたか、key は最後に押したデータ放送のキー
+	datacast bool
+	key      *tvKey
+	// command は最後にした再生の操作
+	command *tvCommand
+	// offline は接続が切れた TV をオフにするタイマー（つなぎ直したら止める）
+	offline *time.Timer
+}
+
+// tvHub は登録中のコード、TV ごとの接続と報告された再生の状態（メモリだけに持つもの）と、変わったことの知らせ
 type tvHub struct {
 	mu       sync.Mutex
 	pairings map[string]*tvPairing
-	conns    map[string]int
-	playback map[string]tvPlayback
-	notices  map[string]string
-	// datacast はデータ放送を出すようにした TV、keys は最後に押したデータ放送のキー
-	datacast map[string]bool
-	keys     map[string]tvKey
-	// commands は最後にした再生の操作、reportedAt は再生の状態を受け取った時刻
-	commands   map[string]tvCommand
-	reportedAt map[string]time.Time
+	states   map[string]*tvLiveState
 	// keySeq はデータ放送のキーと再生の操作の番号。server を起動し直しても前より大きくなるよう、起動した時刻から数える
 	keySeq int64
 	subs   map[chan struct{}]struct{}
 	// agents は TV ごとの kagami-tv の接続と、名乗ったバイナリの SHA-256
 	agents map[string]map[chan struct{}]string
-	// offline は接続が切れた TV をオフにするタイマー（つなぎ直したら止める）
-	offline map[string]*time.Timer
 	// onOffline は猶予を過ぎても接続がない TV で呼ぶ（Server が設定する）
 	onOffline func(tvID string)
 	grace     time.Duration
@@ -271,17 +278,20 @@ type tvHub struct {
 
 func (h *tvHub) init() {
 	h.pairings = map[string]*tvPairing{}
-	h.conns = map[string]int{}
-	h.playback = map[string]tvPlayback{}
-	h.notices = map[string]string{}
-	h.datacast = map[string]bool{}
-	h.keys = map[string]tvKey{}
-	h.commands = map[string]tvCommand{}
-	h.reportedAt = map[string]time.Time{}
+	h.states = map[string]*tvLiveState{}
 	h.keySeq = time.Now().UnixMilli()
 	h.subs = map[chan struct{}]struct{}{}
-	h.offline = map[string]*time.Timer{}
 	h.agents = map[string]map[chan struct{}]string{}
+}
+
+// stateLocked は TV の状態。なければ作る。h.mu を持って呼ぶ
+func (h *tvHub) stateLocked(tvID string) *tvLiveState {
+	s := h.states[tvID]
+	if s == nil {
+		s = &tvLiveState{}
+		h.states[tvID] = s
+	}
+	return s
 }
 
 func (h *tvHub) subscribeAgent(tvID, sha string) chan struct{} {
@@ -320,13 +330,14 @@ func (h *tvHub) agentSHA(tvID string) (string, bool) {
 
 // watchOfflineLocked は、猶予のあいだに TV がつながらなければ onOffline を呼ぶ。h.mu を持って呼ぶ
 func (h *tvHub) watchOfflineLocked(tvID string) {
-	if h.onOffline == nil || h.offline[tvID] != nil || h.conns[tvID] > 0 {
+	s := h.stateLocked(tvID)
+	if h.onOffline == nil || s.offline != nil || s.conns > 0 {
 		return
 	}
-	h.offline[tvID] = time.AfterFunc(h.grace, func() {
+	s.offline = time.AfterFunc(h.grace, func() {
 		h.mu.Lock()
-		stillOffline := h.offline[tvID] != nil && h.conns[tvID] == 0
-		delete(h.offline, tvID)
+		stillOffline := s.offline != nil && s.conns == 0
+		s.offline = nil
 		h.mu.Unlock()
 		if stillOffline {
 			h.onOffline(tvID)
@@ -338,9 +349,11 @@ func (h *tvHub) watchOfflineLocked(tvID string) {
 func (h *tvHub) stopTimers() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for id, t := range h.offline {
-		t.Stop()
-		delete(h.offline, id)
+	for _, s := range h.states {
+		if s.offline != nil {
+			s.offline.Stop()
+			s.offline = nil
+		}
 	}
 }
 
@@ -361,10 +374,11 @@ func (h *tvHub) subscribe(tvID string) chan struct{} {
 	h.mu.Lock()
 	h.subs[ch] = struct{}{}
 	if tvID != "" {
-		h.conns[tvID]++
-		if t := h.offline[tvID]; t != nil {
-			t.Stop()
-			delete(h.offline, tvID)
+		s := h.stateLocked(tvID)
+		s.conns++
+		if s.offline != nil {
+			s.offline.Stop()
+			s.offline = nil
 		}
 	}
 	h.mu.Unlock()
@@ -378,10 +392,11 @@ func (h *tvHub) unsubscribe(ch chan struct{}, tvID string) {
 	h.mu.Lock()
 	delete(h.subs, ch)
 	if tvID != "" {
-		h.conns[tvID]--
-		if h.conns[tvID] <= 0 {
-			delete(h.conns, tvID)
-			delete(h.playback, tvID)
+		s := h.stateLocked(tvID)
+		s.conns--
+		if s.conns <= 0 {
+			s.conns = 0
+			s.playback = nil
 			h.watchOfflineLocked(tvID)
 		}
 	}
@@ -394,51 +409,44 @@ func (h *tvHub) unsubscribe(ch chan struct{}, tvID string) {
 func (h *tvHub) connected(tvID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.conns[tvID] > 0
+	s := h.states[tvID]
+	return s != nil && s.conns > 0
 }
 
 // setPlayback は報告を覚え、前の報告から失敗に変わったら true を返す（受信状況だけの報告では動かない）
 func (h *tvHub) setPlayback(tvID string, p tvPlayback) bool {
 	h.mu.Lock()
-	prev, ok := h.playback[tvID]
-	h.playback[tvID] = p
-	h.reportedAt[tvID] = time.Now()
+	s := h.stateLocked(tvID)
+	prev := s.playback
+	s.playback, s.reportedAt = &p, time.Now()
 	h.mu.Unlock()
 	h.changed()
-	return p.Status == tvError && (!ok || prev.Status != tvError || prev.ChannelID != p.ChannelID)
+	return p.Status == tvError && (prev == nil || prev.Status != tvError || prev.ChannelID != p.ChannelID)
 }
 
 func (h *tvHub) setDatacast(tvID string, open bool) {
 	h.mu.Lock()
-	if open {
-		h.datacast[tvID] = true
-	} else {
-		delete(h.datacast, tvID)
-	}
+	h.stateLocked(tvID).datacast = open
 	h.mu.Unlock()
 }
 
 func (h *tvHub) pressKey(tvID string, key int) {
 	h.mu.Lock()
 	h.keySeq++
-	h.keys[tvID] = tvKey{Seq: h.keySeq, Key: key}
+	h.stateLocked(tvID).key = &tvKey{Seq: h.keySeq, Key: key}
 	h.mu.Unlock()
 }
 
 func (h *tvHub) command(tvID, action string, wall int64) {
 	h.mu.Lock()
 	h.keySeq++
-	h.commands[tvID] = tvCommand{Seq: h.keySeq, Action: action, Wall: wall}
+	h.stateLocked(tvID).command = &tvCommand{Seq: h.keySeq, Action: action, Wall: wall}
 	h.mu.Unlock()
 }
 
 func (h *tvHub) setNotice(tvID, notice string) {
 	h.mu.Lock()
-	if notice == "" {
-		delete(h.notices, tvID)
-	} else {
-		h.notices[tvID] = notice
-	}
+	h.stateLocked(tvID).notice = notice
 	h.mu.Unlock()
 }
 
@@ -659,23 +667,28 @@ func (srv *Server) tvView(tv store.TV) tvView {
 		v.Operator = &person{ID: u.ID, DisplayName: u.Shown(), AvatarVersion: avatarVersion(u)}
 	}
 	srv.tvs.mu.Lock()
-	if p, ok := srv.tvs.playback[tv.ID]; ok && tv.Power {
-		if p.Transport != nil {
+	if s := srv.tvs.states[tv.ID]; s != nil {
+		if s.playback != nil && tv.Power {
 			// 覚えている報告は書き換えず、送るたびに報告からの時間を入れる
-			t := *p.Transport
-			t.Age += time.Since(srv.tvs.reportedAt[tv.ID]).Milliseconds()
-			p.Transport = &t
+			p := *s.playback
+			if p.Transport != nil {
+				t := *p.Transport
+				t.Age += time.Since(s.reportedAt).Milliseconds()
+				p.Transport = &t
+			}
+			v.Playback = &p
 		}
-		v.Playback = &p
-	}
-	v.Notice = srv.tvs.notices[tv.ID]
-	if tv.Power {
-		v.DatacastOpen = srv.tvs.datacast[tv.ID]
-		if k, ok := srv.tvs.keys[tv.ID]; ok {
-			v.DatacastKey = &k
-		}
-		if c, ok := srv.tvs.commands[tv.ID]; ok {
-			v.Command = &c
+		v.Notice = s.notice
+		if tv.Power {
+			v.DatacastOpen = s.datacast
+			if s.key != nil {
+				k := *s.key
+				v.DatacastKey = &k
+			}
+			if s.command != nil {
+				c := *s.command
+				v.Command = &c
+			}
 		}
 	}
 	srv.tvs.mu.Unlock()
