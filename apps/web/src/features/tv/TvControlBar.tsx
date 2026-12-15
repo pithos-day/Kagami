@@ -12,6 +12,14 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import type { Span } from '../../lib/cmDetect.ts';
+import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
+import {
+  bindingFromEvent,
+  commandForKey,
+  isTypingTarget,
+  type ShortcutCommand,
+  withShortcut,
+} from '../../lib/shortcuts.ts';
 import {
   currentTransport,
   estimateWall,
@@ -35,6 +43,8 @@ import { type Bar, SeekBarView } from '../player/SeekBar.tsx';
 
 /** 押せないボタンを押したときの理由を出しておく時間 */
 const NOTICE_MS = 3000;
+/** キーで音量を上げ下げする幅（%） */
+const VOLUME_STEP = 5;
 
 /**
  * リモコンから TV の再生位置を読んだり動かしたりするもの（プレイヤーの PlaybackHandle と同じ形）。
@@ -159,6 +169,64 @@ export const TvControlBar = ({
         : { muted: !settings.muted },
     );
 
+  const seekBy = (seconds: number) => {
+    if (wall === undefined) return;
+    if (seconds > 0 && atLive) return flash(t('player.forward.atLive'));
+    seekTo(wall + seconds * 1000);
+  };
+  /** 音量を step（%）だけ上げ下げする（ミュートしていれば解く） */
+  const changeVolume = (step: number) => {
+    const next = Math.max(0, Math.min(100, Math.round(level * 100) + step));
+    send({ volume: next, muted: next === 0 });
+  };
+  const goLive = () => {
+    setPending(undefined);
+    send({ transport: { action: 'live' } });
+  };
+
+  const bindings = useShortcutBindings();
+  // キーの操作。TV の再生位置がまだ分からないときの再生の操作など、使えないものは undefined にしてキーを奪わない
+  const actions: Partial<Record<ShortcutCommand, () => void>> = {
+    playPause: transport && togglePlay,
+    seekBack: transport && (() => seekBy(-10)),
+    seekForward: transport && (() => seekBy(10)),
+    live: live && transport && !atLive ? goLive : undefined,
+    skipCm: cmSkip !== undefined ? () => seekTo(cmSkip) : undefined,
+    volumeUp: () => changeVolume(VOLUME_STEP),
+    volumeDown: () => changeVolume(-VOLUME_STEP),
+    mute: toggleMute,
+    captions: () => send({ captions: !settings.captions }),
+    comments: () => send({ comments: !settings.comments }),
+  };
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(undefined);
+  keyHandler.current = (e) => {
+    if (disabled || !tv.power || e.defaultPrevented || e.isComposing) return;
+    const target = e.target as Element | null;
+    // 入力欄・スライダー・ダイアログの中では、キーを奪わない
+    if (isTypingTarget(target) || target?.closest?.('dialog, [role="dialog"]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    // ボタンやリンクにフォーカスがあるときの Space と Enter は、それを押すのに使う
+    const binding = bindingFromEvent(e);
+    if (
+      (binding === 'space' || binding === 'enter') &&
+      target?.closest?.('button, a, summary, [role="button"], [role="tab"]')
+    )
+      return;
+    const command = commandForKey(e, bindings, 'remote');
+    const action = command && actions[command];
+    if (!action) return;
+    e.preventDefault();
+    // 押し続けたときは、操作のたびに TV へ送らないよう、最初の 1 回だけにする（スクロールはさせない）
+    if (e.repeat) return;
+    action();
+  };
+  // ページのどこにフォーカスがあっても（何も選んでいなくても）受ける
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandler.current?.(e);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black text-white select-none [container-type:size]">
       {children}
@@ -231,16 +299,7 @@ export const TvControlBar = ({
           />
           {transport && wall !== undefined && (
             <div className="ml-1 flex min-w-0 items-center gap-2 text-sm">
-              {live && (
-                <LiveButton
-                  atLive={atLive}
-                  disabled={disabled}
-                  onLive={() => {
-                    setPending(undefined);
-                    send({ transport: { action: 'live' } });
-                  }}
-                />
-              )}
+              {live && <LiveButton atLive={atLive} disabled={disabled} onLive={goLive} />}
               {!atLive && (
                 <span className={cn('shrink-0 tabular-nums', !live && 'ml-1')}>
                   {transportLabel(transport, wall, live, programStart)}
@@ -251,6 +310,11 @@ export const TvControlBar = ({
           <span className="flex-1" />
           <IconButton
             label={settings.captions ? t('player.captions.hide') : t('player.captions.show')}
+            title={withShortcut(
+              settings.captions ? t('player.captions.hide') : t('player.captions.show'),
+              bindings,
+              'captions',
+            )}
             pressed={settings.captions ?? false}
             disabled={disabled}
             onClick={() => !disabled && send({ captions: !settings.captions })}
@@ -263,6 +327,11 @@ export const TvControlBar = ({
           </IconButton>
           <IconButton
             label={settings.comments ? t('comments.hide') : t('comments.show')}
+            title={withShortcut(
+              settings.comments ? t('comments.hide') : t('comments.show'),
+              bindings,
+              'comments',
+            )}
             pressed={settings.comments ?? false}
             disabled={disabled}
             onClick={() => !disabled && send({ comments: !settings.comments })}
