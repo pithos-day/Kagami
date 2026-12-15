@@ -935,6 +935,30 @@ func (srv *Server) tvRecordedFor(ctx context.Context, c tvRecordedControl) (*sto
 	return &store.TVRecorded{ID: c.ID, VideoFileID: c.VideoFileID, Name: rec.Name, RequestedAt: time.Now().UnixMilli()}, 0, nil
 }
 
+// invalidReason は、TV の状態によらずに正しくない操作なら、その理由を返す（正しければ空）
+func (c tvControl) invalidReason() string {
+	if c.ChannelID != nil && *c.ChannelID <= 0 {
+		return "チャンネルが正しくありません"
+	}
+	if c.DatacastKey != nil && (*c.DatacastKey < minDatacastKey || *c.DatacastKey > maxDatacastKey) {
+		return "データ放送のキーが正しくありません"
+	}
+	if rc := c.Recorded; rc != nil && (rc.ID <= 0 || rc.VideoFileID <= 0 || math.IsNaN(rc.Position) || math.IsInf(rc.Position, 0) || rc.Position < 0) {
+		return "録画が正しくありません"
+	}
+	if c.Transport != nil && !c.Transport.valid() {
+		return "再生の操作が正しくありません"
+	}
+	// 再生の操作は、いま流しているものに対してだけする（チャンネルや録画を変えると一緒には送れない）
+	if c.Transport != nil && (c.ChannelID != nil || c.Recorded != nil || c.Power != nil) {
+		return "再生の操作は、チャンネルや電源と一緒には送れません"
+	}
+	if c.Recorded != nil && c.ChannelID != nil {
+		return "チャンネルと録画は一緒に選べません"
+	}
+	return ""
+}
+
 func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	var c tvControl
 	if !readJSON(w, r, &c) {
@@ -951,25 +975,8 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errTVOffline.Error())
 		return
 	}
-	if c.ChannelID != nil && *c.ChannelID <= 0 {
-		writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
-		return
-	}
-	if c.DatacastKey != nil && (*c.DatacastKey < minDatacastKey || *c.DatacastKey > maxDatacastKey) {
-		writeError(w, http.StatusBadRequest, "データ放送のキーが正しくありません")
-		return
-	}
-	if rc := c.Recorded; rc != nil && (rc.ID <= 0 || rc.VideoFileID <= 0 || math.IsNaN(rc.Position) || math.IsInf(rc.Position, 0) || rc.Position < 0) {
-		writeError(w, http.StatusBadRequest, "録画が正しくありません")
-		return
-	}
-	if c.Transport != nil && !c.Transport.valid() {
-		writeError(w, http.StatusBadRequest, "再生の操作が正しくありません")
-		return
-	}
-	// 再生の操作は、いま流しているものに対してだけする（チャンネルや録画を変えると一緒には送れない）
-	if c.Transport != nil && (c.ChannelID != nil || c.Recorded != nil || c.Power != nil) {
-		writeError(w, http.StatusBadRequest, "再生の操作は、チャンネルや電源と一緒には送れません")
+	if reason := c.invalidReason(); reason != "" {
+		writeError(w, http.StatusBadRequest, reason)
 		return
 	}
 	if c.Transport != nil && !tv.Power {
@@ -978,10 +985,6 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Transport != nil && c.Transport.Action == tvLive && tv.Recorded != nil {
 		writeError(w, http.StatusConflict, "録画にはライブの最新はありません。ライブに戻るときはチャンネルを選んでください")
-		return
-	}
-	if c.Recorded != nil && c.ChannelID != nil {
-		writeError(w, http.StatusBadRequest, "チャンネルと録画は一緒に選べません")
 		return
 	}
 	user := userFrom(r.Context())
