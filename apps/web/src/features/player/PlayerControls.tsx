@@ -462,13 +462,15 @@ export const PlayerControls = ({
     if (playingRecording) timeline.recording?.onLive();
     else video.currentTime = hls?.liveSyncPosition ?? seekableEnd(video);
   };
-  /** 音量を step だけ上げ下げする（ミュートしていれば解く） */
-  const changeVolume = (step: number) => {
-    const next = Math.round(Math.max(0, Math.min(1, scaled.userVolume + step)) * 100) / 100;
+  /** 音量を next にして覚える（0 ならミュート、それ以外ならミュートを解く） */
+  const setVolume = (next: number) => {
     scaled.setUserVolume(next);
     sound.muted = next === 0;
     savePlayerVolume({ volume: next, muted: sound.muted });
   };
+  /** 音量を step だけ上げ下げする（ミュートしていれば解く） */
+  const changeVolume = (step: number) =>
+    setVolume(Math.round(Math.max(0, Math.min(1, scaled.userVolume + step)) * 100) / 100);
   /** いまの位置の CM の終わりへ飛ぶ。飛べなければ何もしない */
   const skipCurrentCm = () => {
     const to = currentCmSkipTarget();
@@ -611,7 +613,7 @@ export const PlayerControls = ({
           >
             {playback.paused ? <Play className="size-5" /> : <Pause className="size-5" />}
           </IconButton>
-          <Volume sound={sound} scaled={scaled} muted={playback.muted} onMute={toggleMute} />
+          <Volume scaled={scaled} muted={playback.muted} onMute={toggleMute} onChange={setVolume} />
           <TimeLabel video={video} hls={hls} timeline={timeline} />
           <span className="flex-1" />
           {clip && (
@@ -825,26 +827,22 @@ const usePlayback = (video: HTMLVideoElement, sound: HTMLMediaElement) => {
 };
 
 const Volume = ({
-  sound,
   scaled,
   muted,
   onMute,
+  onChange,
 }: {
-  sound: HTMLMediaElement;
   /** 音量。CM の間は下げているので、スライダーにはユーザーが選んだ音量を出す（音量が変われば操作部ごと描き直す） */
   scaled: ScaledVolume;
   muted: boolean;
   onMute: () => void;
+  onChange: (next: number) => void;
 }) => (
   <VolumeControl
     level={muted ? 0 : scaled.userVolume}
     muted={muted}
     onMute={onMute}
-    onChange={(next) => {
-      scaled.setUserVolume(next);
-      sound.muted = next === 0;
-      savePlayerVolume({ volume: next, muted: sound.muted });
-    }}
+    onChange={onChange}
   />
 );
 
