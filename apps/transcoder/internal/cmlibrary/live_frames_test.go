@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -56,28 +57,27 @@ func TestLiveFrames(t *testing.T) {
 	d := NewLiveDetector(lib, writtenSegments{start, clock.now}, noAudio{}, slog.New(slog.DiscardHandler))
 	d.UseVideo(video)
 	d.now = clock.now
+	d.waitPrints = true
 	const key = "live:1:720p:main"
 	changed := d.Changed()
 
 	// 変換のコマは、最初のセグメントより 0.7 秒前から始まる（セグメントの先頭とずれる）。
-	// 次の CM（25.75 秒から）の 26 秒のコマまで受け取ったところで、まだ書き終えたセグメントは 24 秒まで
+	// 次の CM（25.75 秒から）の 26.3 秒のコマまで受け取ったところで、まだ書き終えたセグメントは 26 秒まで
 	r, w := io.Pipe()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		d.LiveFrames(key, r)
+		d.LivePrints(key, r, strings.NewReader(""))
 	}()
 	for n := 0; ; n++ {
 		s := float64(n-7) / cmvprint.LiveFPS
-		if s > 26 {
+		if s > 26.3 {
 			break
 		}
 		clock.set(at(s + 0.05))
 		if _, err := w.Write(video.liveFrame(s)); err != nil {
 			t.Fatal(err)
 		}
-		// 指紋にするのが追いつかずにコマを捨てないよう、少し待つ
-		time.Sleep(200 * time.Microsecond)
 	}
 	w.Close()
 	<-done

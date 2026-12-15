@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
@@ -76,14 +77,19 @@ func DeinterlaceFilter(mode string) string {
 	return mode + ","
 }
 
-// FramesFD は CM の映像の指紋にするコマ（Args の frames）を書くファイル記述子（exec.Cmd の ExtraFiles の 1 つ目）
-const FramesFD = 3
+// FramesFD・AudioFD は CM の指紋にするコマと音（Args の prints）を書くファイル記述子（exec.Cmd の ExtraFiles の 1 つ目と 2 つ目）
+const (
+	FramesFD = 3
+	AudioFD  = 4
+)
 
 // Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
 // timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く。
-// frames なら、CM の映像の指紋にするコマ（1 秒に cmvprint.LiveFPS コマの cmvprint.Size 四方のグレー）を FramesFD に書く。
-// セグメントができるのを待たずに CM を見つけるため、エンコードする前の映像から分けて取り出す
-func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, frames bool) []string {
+// prints なら、CM の指紋にするコマ（1 秒に cmvprint.LiveFPS コマの cmvprint.Size 四方のグレー）を FramesFD に、
+// 音（cmprint.SampleRate のモノラルの 16bit）を AudioFD に書く。セグメントができるのを待たずに CM を見つけるため、エンコードする前の映像と音から分けて取り出す。
+// コマと音には時刻が付かないので、どちらも変換の始まり（時刻 0）から並べる（コマは start_time、音は first_pts で 0 から埋める）。
+// こうすると、コマの時刻をセグメントに合わせれば、音の時刻も決まる
+func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, prints bool) []string {
 	thumbnails := e.Thumbnails && toTimeshift
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
@@ -135,9 +141,9 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, frames bo
 	if thumbnails {
 		labels, chains = append(labels, "[thumb]"), append(chains, "[thumb]fps=1,"+thumbnail+"[t]")
 	}
-	if frames {
+	if prints {
 		labels = append(labels, "[frame]")
-		chains = append(chains, "[frame]fps="+strconv.Itoa(cmvprint.LiveFPS)+","+frame+"[f]")
+		chains = append(chains, "[frame]fps="+strconv.Itoa(cmvprint.LiveFPS)+":start_time=0,"+frame+"[f]")
 	}
 	// 0:d は tsreadex が字幕を変換した ID3 timed metadata
 	if len(labels) > 1 {
@@ -195,10 +201,12 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, frames bo
 		args = append(args, "-map", "[t]", "-c:v", "mjpeg", "-q:v", "5",
 			"-f", "image2", "-frame_pts", "1", "-atomic_writing", "1", timeshift.ThumbnailPattern)
 	}
-	if frames {
+	if prints {
 		// 1 コマごとに書き出す（溜めると、コマが届くのが数秒遅れる）
 		args = append(args, "-map", "[f]", "-f", "rawvideo", "-fps_mode", "passthrough", "-flush_packets", "1",
 			"pipe:"+strconv.Itoa(FramesFD))
+		args = append(args, "-map", audioIndex, "-af", AudioGapFilter, "-ac", "1", "-ar", strconv.Itoa(cmprint.SampleRate),
+			"-f", "s16le", "-flush_packets", "1", "pipe:"+strconv.Itoa(AudioFD))
 	}
 	return args
 }

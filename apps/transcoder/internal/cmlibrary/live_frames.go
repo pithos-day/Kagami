@@ -66,6 +66,8 @@ type frameStream struct {
 	aligned            bool
 	zero               int64
 	alignedAt, triedAt time.Time
+	// audio は同じ変換の音（live_sound.go）。時刻はコマに合わせた zero から決まる
+	audio audioStream
 }
 
 func (s *frameStream) at(j int) int64 { return s.zero + int64(j)*1000/cmvprint.LiveFPS }
@@ -75,9 +77,41 @@ type rawFrame struct {
 	img []byte
 }
 
-// LiveFrames は key の変換 1 回分のコマを r が終わるまで読み、指紋にする（media.FrameSink）
-func (d *LiveDetector) LiveFrames(key string, r io.Reader) {
-	ch := make(chan rawFrame, frameQueue)
+// LivePrints は key の変換 1 回分のコマを frames から、音を audio から、どちらも終わるまで読み、指紋にする（media.PrintSink）
+func (d *LiveDetector) LivePrints(key string, frames, audio io.Reader) {
+	fch := d.readFrames(key, frames)
+	ach := d.readAudio(key, audio)
+	if d.video == nil {
+		// 時刻を合わせられない（映像の指紋を使わない）。読み捨てる
+		for range fch {
+		}
+		for range ach {
+		}
+		return
+	}
+	s := &frameStream{key: key, started: d.now()}
+	defer d.closeAudio(s)
+	for fch != nil || ach != nil {
+		select {
+		case f, ok := <-fch:
+			if !ok {
+				fch = nil
+				continue
+			}
+			d.addFrame(s, f)
+		case a, ok := <-ach:
+			if !ok {
+				ach = nil
+				continue
+			}
+			d.addAudio(s, a)
+		}
+	}
+}
+
+// readFrames は r のコマを読んで送る。指紋にするのが追いつかなくても読み続け、溢れたコマは捨てる（ffmpeg の書き込みを止めない）
+func (d *LiveDetector) readFrames(key string, r io.Reader) <-chan rawFrame {
+	ch := make(chan rawFrame, queueSize(frameQueue, d.waitPrints))
 	go func() {
 		defer close(ch)
 		dropped := 0
@@ -89,7 +123,11 @@ func (d *LiveDetector) LiveFrames(key string, r io.Reader) {
 				}
 				return
 			}
-			// 指紋にするのが追いつかなくても読み続ける。捨てたコマも番号は進める（時刻がずれないように）
+			// 捨てたコマも番号は進める（時刻がずれないように）
+			if d.waitPrints {
+				ch <- rawFrame{n: n, img: img}
+				continue
+			}
 			select {
 			case ch <- rawFrame{n: n, img: img}:
 			default:
@@ -97,15 +135,15 @@ func (d *LiveDetector) LiveFrames(key string, r io.Reader) {
 			}
 		}
 	}()
-	if d.video == nil {
-		for range ch {
-		}
-		return
+	return ch
+}
+
+// queueSize は読んだコマや音を溜めておく数。wait（テスト）なら溜めず、指紋にし終えるのを待つ（書く側の時計と足並みをそろえる）
+func queueSize(n int, wait bool) int {
+	if wait {
+		return 0
 	}
-	s := &frameStream{key: key, started: d.now()}
-	for f := range ch {
-		d.addFrame(s, f)
-	}
+	return n
 }
 
 func (d *LiveDetector) addFrame(s *frameStream, f rawFrame) {
@@ -115,6 +153,10 @@ func (d *LiveDetector) addFrame(s *frameStream, f rawFrame) {
 	h, ok := cmvprint.FromGray(f.img)
 	s.push(frameHash{hash: h, ok: ok})
 	d.align(s)
+	if s.aligned && s.audio.from < s.audio.print.Seconds() {
+		// 時刻を合わせるまで溜めておいた音
+		d.flushAudio(s)
+	}
 	if s.aligned && s.next-s.done >= frameBatch {
 		d.matchFrames(s)
 	}

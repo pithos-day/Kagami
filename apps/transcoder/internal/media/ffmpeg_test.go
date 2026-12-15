@@ -185,15 +185,17 @@ func TestArgsThumbnails(t *testing.T) {
 	}
 }
 
-func TestArgsFrames(t *testing.T) {
+func TestArgsPrints(t *testing.T) {
 	q, _ := FindQuality("720p")
 	gpu := strings.Join(Encoder{VAAPIDevice: "/dev/dri/renderD128", Settings: liveWith(encoding.VAAPI), Thumbnails: true}.
 		Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], true, true), " ")
 	for _, want := range []string{
 		"split=3[main][thumb][frame];",
 		// GPU で小さくしてから取り出し、集めた CM の指紋と同じく CPU で面積の平均で縮める
-		"[frame]fps=10,scale_vaapi=w=320:h=180,hwdownload,format=nv12,scale=32:32:flags=area,format=gray[f]",
+		// コマと音はどちらも変換の始まり（時刻 0）から並べる
+		"[frame]fps=10:start_time=0,scale_vaapi=w=320:h=180,hwdownload,format=nv12,scale=32:32:flags=area,format=gray[f]",
 		"-map [f] -f rawvideo -fps_mode passthrough -flush_packets 1 pipe:3",
+		"-af aresample=async=1:first_pts=0 -ac 1 -ar 8000 -f s16le -flush_packets 1 pipe:4",
 	} {
 		if !strings.Contains(gpu, want) {
 			t.Errorf("GPU に %q がない: %s", want, gpu)
@@ -201,14 +203,14 @@ func TestArgsFrames(t *testing.T) {
 	}
 	// 縮小画像を書かないときも、映像を分ける
 	soft := strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], true, true), " ")
-	if !strings.Contains(soft, "-filter_complex [0:v:0]yadif,split=2[main][frame];[main]scale=1280:720,setsar=1[v];[frame]fps=10,scale=32:32:flags=area,format=gray[f]") ||
+	if !strings.Contains(soft, "-filter_complex [0:v:0]yadif,split=2[main][frame];[main]scale=1280:720,setsar=1[v];[frame]fps=10:start_time=0,scale=32:32:flags=area,format=gray[f]") ||
 		strings.Contains(soft, "-vf") {
 		t.Errorf("CPU: %s", soft)
 	}
 }
 
-// TestFramesWithFFmpeg は ffmpeg で、ライブの変換と一緒に指紋のコマを FramesFD に書く
-func TestFramesWithFFmpeg(t *testing.T) {
+// TestPrintsWithFFmpeg は ffmpeg で、ライブの変換と一緒に指紋のコマを FramesFD に、音を AudioFD に書く
+func TestPrintsWithFFmpeg(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg がありません")
@@ -227,23 +229,39 @@ func TestFramesWithFFmpeg(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	ar, aw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ar.Close()
 	cmd := exec.Command(ffmpeg, Encoder{Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], true, true)...)
 	cmd.Dir = t.TempDir()
 	cmd.Stdin = bytes.NewReader(in)
-	cmd.ExtraFiles = []*os.File{w}
+	cmd.ExtraFiles = []*os.File{w, aw}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	w.Close()
+	aw.Close()
+	audio := make(chan []byte)
+	go func() {
+		b, _ := io.ReadAll(ar)
+		audio <- b
+	}()
 	frames, _ := io.ReadAll(r)
+	pcm := <-audio
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
 	}
 	// 3 秒を 1 秒に 10 コマ
 	if n := len(frames) / cmvprint.FrameBytes; len(frames)%cmvprint.FrameBytes != 0 || n < 28 || n > 31 {
 		t.Fatalf("コマが %d バイト（%d コマ）", len(frames), n)
+	}
+	// 3 秒を 8000Hz の 16bit
+	if n := len(pcm) / 2; n < 2.8*8000 || n > 3.2*8000 {
+		t.Fatalf("音が %d サンプル", n)
 	}
 }
 

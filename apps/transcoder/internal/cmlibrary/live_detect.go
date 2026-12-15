@@ -120,13 +120,19 @@ type LiveDetector struct {
 	// direct は変換から受け取ったコマで照らし合わせた区間（key ごとに時刻の順）
 	direct map[string][]*videoSeg
 
+	// directAudio は変換から受け取った音で照らし合わせた区間（key ごとに時刻の順、live_sound.go）
+	directAudio map[string][]*audioPiece
+	// waitPrints なら、変換から受け取ったコマと音を溜めずに、指紋にし終えるのを待つ（テスト用）
+	waitPrints bool
+
 	// changed は区間が変わったかもしれないときに閉じて、作り直す（Changed）
 	changed chan struct{}
 }
 
 func NewLiveDetector(lib *Library, win LiveSegments, audio LiveAudio, logger *slog.Logger) *LiveDetector {
 	return &LiveDetector{lib: lib, win: win, audio: audio, logger: logger, now: time.Now,
-		chunks: map[string]map[int64]*liveChunk{}, queued: map[string]bool{}, wake: make(chan struct{}, 1), changed: make(chan struct{})}
+		chunks: map[string]map[int64]*liveChunk{}, queued: map[string]bool{}, wake: make(chan struct{}, 1), changed: make(chan struct{}),
+		directAudio: map[string][]*audioPiece{}}
 }
 
 func segmentSeq(name string) (int64, bool) {
@@ -171,7 +177,8 @@ func findChunk(chunks map[int64]*liveChunk, first int64) (*liveChunk, int64) {
 	return nil, 0
 }
 
-// Get は key の from〜to の CM の区間。指紋にしていないまとまりがあれば、作るのを頼んで Pending にする
+// Get は key の from〜to の CM の区間。指紋にしていないまとまりがあれば、作るのを頼んで Pending にする。
+// 変換から受け取った音で照らし合わせた区間（live_sound.go）のセグメントは、まとまりから除く
 func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) LiveCM {
 	segs := d.win.Window(key, from.Add(-10*time.Second), to)
 	groups := liveChunks(segs)
@@ -186,12 +193,23 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 	defer d.mu.Unlock()
 	d.pruneLocked()
 	chunks := d.chunks[key]
-	var hits []liveHit
+	hits, directCovered, skip := d.directAudioLocked(key, from.UnixMilli(), gen)
 	queuedJob := false
-	for i, g := range groups {
-		if g[len(g)-1].End().Before(from) {
+	for i, whole := range groups {
+		if whole[len(whole)-1].End().Before(from) {
 			continue
 		}
+		// 音で照らし合わせた区間の外にあるセグメントだけを、まとまりにする
+		a, b := len(whole), 0
+		for k, s := range whole {
+			if !spanCovered(skip, s.Start.UnixMilli(), s.End().UnixMilli()) {
+				a, b = min(a, k), k+1
+			}
+		}
+		if a >= b {
+			continue
+		}
+		g := whole[a:b]
 		first, _ := segmentSeq(g[0].Name)
 		last := first + int64(len(g))
 		c, cFirst := findChunk(chunks, first)
@@ -212,14 +230,16 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 			out.Pending = need
 		case cFirst+int64(c.count) < last:
 			// 指紋にしたあとにセグメントが増えた（いま受信しているまとまり）。liveEdgeRegrow 本増えるか、まとまりが終わったら作り直す
-			ended := last%liveChunkSegments == 0 || i < len(groups)-1
+			ended := last%liveChunkSegments == 0 || i < len(groups)-1 || b < len(whole)
 			need = ended || last-(cFirst+int64(c.count)) >= liveEdgeRegrow
 		}
 		if !need {
 			continue
 		}
 		withPrev := g
-		if i > 0 {
+		if a > 0 {
+			withPrev = whole[a-1 : b]
+		} else if i > 0 {
 			prev := groups[i-1][len(groups[i-1])-1]
 			if prevSeq, _ := segmentSeq(prev.Name); prevSeq == first-1 && !g[0].Discontinuity && g[0].Start.Sub(prev.End()) <= liveGap {
 				withPrev = append([]timeshift.Segment{prev}, g...)
@@ -244,7 +264,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 		default:
 		}
 	}
-	covered := liveCovered{audio: mergeMs(out.Covered)}
+	covered := liveCovered{audio: mergeMs(append(out.Covered, directCovered...))}
 	if d.video != nil {
 		vhits, vcovered := d.getVideoLocked(key, segs, from, vi)
 		hits = append(hits, vhits...)
@@ -416,6 +436,7 @@ func (d *LiveDetector) pruneLocked() {
 	}
 	d.pruneVideoLocked(cutoff)
 	d.pruneDirectLocked(cutoff)
+	d.pruneDirectAudioLocked(cutoff)
 }
 
 // matchLive は指紋（時刻は base ミリ秒からのコマ）の中で見つかった集めた CM と、照らし合わせた集めた CM の版

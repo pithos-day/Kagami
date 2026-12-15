@@ -44,15 +44,15 @@ type Runtime struct {
 	Timeshift *timeshift.Store
 	// RawTS はライブで受け取った TS を変換せずに残す（途中から始まった録画の前につなげる）。nil なら残さない
 	RawTS *rawts.Store
-	// Frames はライブの変換から CM の映像の指紋にするコマを受け取る。nil なら取り出さない
-	Frames FrameSink
+	// Prints はライブの変換から CM の指紋にするコマと音を受け取る。nil なら取り出さない
+	Prints PrintSink
 }
 
-// FrameSink はライブの変換が書く、CM の映像の指紋にするコマ（Encoder.Args の frames）の受け取り先（cmlibrary.LiveDetector）
-type FrameSink interface {
-	// LiveFrames は key（ShareKey）の変換 1 回分のコマを r から読む。r が終わるまで読み続ける
+// PrintSink はライブの変換が書く、CM の指紋にするコマと音（Encoder.Args の prints）の受け取り先（cmlibrary.LiveDetector）
+type PrintSink interface {
+	// LivePrints は key（ShareKey）の変換 1 回分のコマを frames から、音を audio から読む。どちらも終わるまで読み続ける
 	// （読むのが止まると、ffmpeg の書き込みが詰まってライブの変換ごと止まる）
-	LiveFrames(key string, r io.Reader)
+	LivePrints(key string, frames, audio io.Reader)
 }
 
 // errRetry は準備ができる前に ffmpeg が止まったとき。入力の解析を長くしてやり直す
@@ -209,33 +209,29 @@ func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality
 	stderr := tailbuf.New(4096)
 	// ライブと、録画中のファイルから巻き戻し用に作る変換（feed）は、timeshift に残す
 	timeshift := rt.Timeshift != nil && (src.Kind == Live || p.feed != nil)
-	// 指紋のコマはライブだけ。録画中のファイルからの変換（feed）は実際の時間より速く進むことがある
-	framesR, framesW := rt.framesPipe(src, p, timeshift)
-	if framesR != nil {
-		defer framesR.Close()
-	}
-	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt], timeshift, framesW != nil)...)
+	// 指紋のコマと音はライブだけ。録画中のファイルからの変換（feed）は実際の時間より速く進むことがある
+	prints := rt.printPipes(src, p, timeshift)
+	defer prints.closeRead()
+	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt], timeshift, prints != nil)...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 5 * time.Second
-	if framesW != nil {
-		cmd.ExtraFiles = []*os.File{framesW} // FramesFD
+	if prints != nil {
+		cmd.ExtraFiles = []*os.File{prints.framesW, prints.audioW} // FramesFD, AudioFD
 	}
 	err = cmd.Start()
 	// 読み込み側は ffmpeg だけが持つ。ffmpeg が止まれば tsreadex の書き込みが失敗して終わる
 	stdin.Close()
-	if framesW != nil {
-		// 書き込み側も ffmpeg だけが持つ。ffmpeg が止まれば読む側に EOF が届く
-		framesW.Close()
-	}
+	// 書き込み側も ffmpeg だけが持つ。ffmpeg が止まれば読む側に EOF が届く
+	prints.closeWrite()
 	if err != nil {
 		_ = filter.Process.Kill()
 		return fmt.Errorf("ffmpeg を起動できません: %w", err)
 	}
-	if framesR != nil {
+	if prints != nil {
 		key, _ := src.ShareKey(q.Name)
-		go rt.Frames.LiveFrames(key, framesR)
+		go rt.Prints.LivePrints(key, prints.framesR, prints.audioR)
 	}
 
 	go watchReady(ctx, filepath.Join(p.dir, PlaylistName), p.markReady)
@@ -268,17 +264,43 @@ func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality
 	return nil // 録画を最後まで変換した
 }
 
-// framesPipe は指紋のコマを受け取るパイプ。取り出さないとき（ライブでない・受け取り先がない・パイプを作れない）は nil
-func (rt Runtime) framesPipe(src Source, p *Pipeline, timeshift bool) (r, w *os.File) {
-	if rt.Frames == nil || src.Kind != Live || p.feed != nil || !timeshift {
-		return nil, nil
+// printPipes は指紋のコマと音を受け取るパイプ
+type printPipes struct {
+	framesR, framesW, audioR, audioW *os.File
+}
+
+func (p *printPipes) closeRead() {
+	if p != nil {
+		p.framesR.Close()
+		p.audioR.Close()
 	}
-	r, w, err := os.Pipe()
+}
+
+func (p *printPipes) closeWrite() {
+	if p != nil {
+		p.framesW.Close()
+		p.audioW.Close()
+	}
+}
+
+// printPipes は指紋のコマと音を受け取るパイプ。取り出さないとき（ライブでない・受け取り先がない・パイプを作れない）は nil
+func (rt Runtime) printPipes(src Source, p *Pipeline, timeshift bool) *printPipes {
+	if rt.Prints == nil || src.Kind != Live || p.feed != nil || !timeshift {
+		return nil
+	}
+	framesR, framesW, err := os.Pipe()
 	if err != nil {
 		rt.Logger.Warn("指紋のコマを受け取るパイプを作れません", "err", err)
-		return nil, nil
+		return nil
 	}
-	return r, w
+	audioR, audioW, err := os.Pipe()
+	if err != nil {
+		framesR.Close()
+		framesW.Close()
+		rt.Logger.Warn("指紋の音を受け取るパイプを作れません", "err", err)
+		return nil
+	}
+	return &printPipes{framesR: framesR, framesW: framesW, audioR: audioR, audioW: audioW}
 }
 
 // openInput は変換の入力を開く。録画中のファイルを追いかける feed、Mirakurun のライブ、EPGStation の録画のどれか。

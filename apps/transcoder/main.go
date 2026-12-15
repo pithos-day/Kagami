@@ -69,7 +69,7 @@ func run(logger *slog.Logger) error {
 	qualities := media.QualitiesFor(effective)
 
 	// ライブの変換から CM の映像の指紋にするコマを受け取る先。CM を見つける準備（cmLive）は後で作る
-	frames := &laterFrames{}
+	prints := &laterPrints{}
 	rt := media.Runtime{
 		FFmpeg:   cfg.FFmpeg,
 		TSReadEx: cfg.TSReadEx,
@@ -80,7 +80,7 @@ func run(logger *slog.Logger) error {
 		MirakurunPriority: cfg.MirakurunPriority,
 		TuneTimeout:       cfg.TuneTimeout,
 		Logger:            logger,
-		Frames:            frames,
+		Prints:            prints,
 	}
 	ts, err := timeshift.New(filepath.Join(cfg.WorkDir, "timeshift"), cfg.TimeshiftMaxBytes, cfg.TimeshiftKeep, logger)
 	if err != nil {
@@ -207,7 +207,7 @@ func run(logger *slog.Logger) error {
 	// 映像の指紋でも見つける。集めた CM の映像の指紋がなければ、1 本ずつ作る
 	cmLive.UseVideo(cmFFmpeg)
 	// ライブの変換から、エンコードする前のコマも受け取る（セグメントができるのを待たない）
-	frames.sink.Store(cmLive)
+	prints.sink.Store(cmLive)
 	go cmLibrary.RunVideoPrints(ctx, cmFFmpeg)
 	go cmLive.Run(ctx)
 	go cmLive.RunVideo(ctx)
@@ -259,16 +259,17 @@ func resetDir(dir string) error {
 	return os.MkdirAll(dir, 0o755)
 }
 
-// laterFrames は、あとで作る受け取り先にコマを渡す media.FrameSink。
+// laterPrints は、あとで作る受け取り先にコマと音を渡す media.PrintSink。
 // 受け取り先がまだなければ、読み捨てる（読まないと ffmpeg の書き込みが詰まる）
-type laterFrames struct {
+type laterPrints struct {
 	sink atomic.Pointer[cmlibrary.LiveDetector]
 }
 
-func (l *laterFrames) LiveFrames(key string, r io.Reader) {
+func (l *laterPrints) LivePrints(key string, frames, audio io.Reader) {
 	if d := l.sink.Load(); d != nil {
-		d.LiveFrames(key, r)
+		d.LivePrints(key, frames, audio)
 		return
 	}
-	_, _ = io.Copy(io.Discard, r)
+	go func() { _, _ = io.Copy(io.Discard, audio) }()
+	_, _ = io.Copy(io.Discard, frames)
 }
