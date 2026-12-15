@@ -314,6 +314,8 @@ export const PlayerControls = ({
     if (!sound.muted && scaled.userVolume === 0) scaled.setUserVolume(0.5);
     savePlayerVolume({ volume: scaled.userVolume, muted: sound.muted });
   };
+  /** 実況コメントを流しているか（流せないときは流していないとする） */
+  const commentsOn = comments?.value === true && !comments.disabledReason;
   // いまのフレームを PNG で保存する（表示しているものを重ねられる）
   const screenshot = () =>
     takeScreenshot(
@@ -332,7 +334,6 @@ export const PlayerControls = ({
   const toggleComments = () => {
     if (comments && !comments.disabledReason) comments.onChange(!comments.value);
   };
-  const commentsOn = comments?.value === true && !comments.disabledReason;
   // クリップを作り始める。作れないときは理由を出す
   const startClip = () => {
     if (!clip) return;
