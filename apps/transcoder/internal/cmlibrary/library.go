@@ -237,8 +237,8 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// writeJSON は path に v を書く（電源が落ちても書きかけを残さない）
-func writeJSON(path string, v any) error {
+// writeJSONFile は path に v を書く（電源が落ちても書きかけを残さない）
+func writeJSONFile(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
@@ -247,11 +247,11 @@ func writeJSON(path string, v any) error {
 }
 
 func (l *Library) saveEntryLocked(e Entry) error {
-	return writeJSON(filepath.Join(l.dir, e.ID, metaFile), e)
+	return writeJSONFile(filepath.Join(l.dir, e.ID, metaFile), e)
 }
 
 func (l *Library) saveHarvestedLocked() error {
-	return writeJSON(filepath.Join(l.dir, harvestedFile), l.harvested)
+	return writeJSONFile(filepath.Join(l.dir, harvestedFile), l.harvested)
 }
 
 // liveHarvestedKeep は巻き戻し用のセグメントから集め終えた番組を覚えておく間（セグメントは 3 時間で消える。
@@ -265,7 +265,7 @@ func (l *Library) saveLiveHarvestedLocked() error {
 			delete(l.liveHarvested, id)
 		}
 	}
-	return writeJSON(filepath.Join(l.dir, liveHarvestedFile), l.liveHarvested)
+	return writeJSONFile(filepath.Join(l.dir, liveHarvestedFile), l.liveHarvested)
 }
 
 // Entries は集めた CM（新しく流れた順）

@@ -27,7 +27,7 @@ func Handler(lib *Library, harvester *Harvester) http.Handler {
 		result, err := harvester.Harvest(r.Context(), req)
 		switch {
 		case err == nil:
-			writeResponse(w, http.StatusOK, result)
+			writeJSON(w, http.StatusOK, result)
 		case errors.Is(err, ErrRecording):
 			writeError(w, http.StatusConflict, err.Error())
 		default:
@@ -39,7 +39,7 @@ func Handler(lib *Library, harvester *Harvester) http.Handler {
 		for id, h := range lib.HarvestedPrograms() {
 			programs[strconv.FormatInt(id, 10)] = h
 		}
-		writeResponse(w, http.StatusOK, map[string]any{"coverage": harvester.Coverage(), "programs": programs})
+		writeJSON(w, http.StatusOK, map[string]any{"coverage": harvester.Coverage(), "programs": programs})
 	})
 	mux.HandleFunc("POST /cm/library/harvest-live", func(w http.ResponseWriter, r *http.Request) {
 		var req LiveRequest
@@ -52,17 +52,17 @@ func Handler(lib *Library, harvester *Harvester) http.Handler {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeResponse(w, http.StatusOK, result)
+		writeJSON(w, http.StatusOK, result)
 	})
 	mux.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
 		out := map[string]Harvested{}
 		for id, h := range lib.HarvestedRecords() {
 			out[strconv.FormatInt(id, 10)] = h
 		}
-		writeResponse(w, http.StatusOK, map[string]any{"records": out})
+		writeJSON(w, http.StatusOK, map[string]any{"records": out})
 	})
 	mux.HandleFunc("GET /cm/library/entries", func(w http.ResponseWriter, _ *http.Request) {
-		writeResponse(w, http.StatusOK, map[string]any{"entries": lib.Entries()})
+		writeJSON(w, http.StatusOK, map[string]any{"entries": lib.Entries()})
 	})
 	mux.HandleFunc("GET /cm/library/entries/{id}/{file}", func(w http.ResponseWriter, r *http.Request) {
 		path, ok := lib.File(r.PathValue("id"), r.PathValue("file"))
@@ -83,7 +83,7 @@ func Handler(lib *Library, harvester *Harvester) http.Handler {
 		e, err := lib.Judge(r.PathValue("id"), body.Verdict)
 		switch {
 		case err == nil:
-			writeResponse(w, http.StatusOK, e)
+			writeJSON(w, http.StatusOK, e)
 		case errors.Is(err, ErrNotFound):
 			writeError(w, http.StatusNotFound, err.Error())
 		case !body.Verdict.valid():
@@ -95,7 +95,7 @@ func Handler(lib *Library, harvester *Harvester) http.Handler {
 	return mux
 }
 
-func writeResponse(w http.ResponseWriter, status int, v any) {
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -103,5 +103,5 @@ func writeResponse(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeResponse(w, status, map[string]string{"error": msg})
+	writeJSON(w, status, map[string]string{"error": msg})
 }
