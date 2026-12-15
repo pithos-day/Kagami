@@ -601,9 +601,9 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
         }}
         command={tv.command}
         seen={seenCommand}
-        onReport={(t) => {
+        onReport={(next) => {
           transportAt.current = Date.now();
-          report({ transport: t });
+          report({ transport: next });
         }}
         onResume={() => {
           const status = reported.current?.status;
@@ -930,18 +930,18 @@ const TvTransportSync = ({
 
   useEffect(() => {
     const send = () => {
-      const t = latest.current.snapshot();
-      if (!t) return;
+      const snapshot = latest.current.snapshot();
+      if (!snapshot) return;
       const offset = clockOffset.current;
       const at = offset === undefined ? undefined : Math.round(Date.now() + offset);
       // server は整数で受け取る
       const round = Math.round;
       latest.current.onReport({
-        ...t,
-        wall: round(t.wall),
-        from: round(t.from),
-        to: round(t.to),
-        ranges: t.ranges?.map(([a, b]) => [round(a), round(b)]),
+        ...snapshot,
+        wall: round(snapshot.wall),
+        from: round(snapshot.from),
+        to: round(snapshot.to),
+        ranges: snapshot.ranges?.map(([a, b]) => [round(a), round(b)]),
         at,
       });
     };
