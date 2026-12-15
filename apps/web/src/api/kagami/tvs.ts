@@ -41,6 +41,8 @@ export type TvPlayback = {
   channelId: number;
   /** 流している録画（ライブならない） */
   recordedId?: number;
+  /** ライブを流している画質。手元の画面は同じ画質で開き、transcoder の同じ変換を見る */
+  quality?: string;
   signal?: TvSignal;
   datacast?: TvDatacast;
   /** 再生位置と一時停止。リモコンの再生バーに出す */
@@ -65,6 +67,11 @@ export type TvTransport = {
    * wall を読んでからのミリ秒。TV は報告するまでの時間を入れ、server は受け取ってから送るまでの時間を足す
    */
   age?: number;
+  /**
+   * wall を読んだときの server の時計（Unix ミリ秒）。手元の画面はこれで TV と同じ場面を流す。
+   * TV が server の時計とのずれを求めるまではない
+   */
+  at?: number;
 };
 
 /** リモコンからの再生の操作。seq は操作するたびに増える */

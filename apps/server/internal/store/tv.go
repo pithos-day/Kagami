@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -163,10 +164,35 @@ var tvPreferenceKeys = map[string]bool{
 	"kagami.player.clock":      true,
 }
 
+// tvOnlyPreferenceValidators は TV にだけある外観設定と、値の確かめ方
+var tvOnlyPreferenceValidators = map[string]func(string) bool{
+	// TV の映像が、再生している位置より遅れて画面に出る時間（ミリ秒）。手元の画面で TV と同じ場面を流すときに引く
+	"kagami.tv.syncDelay": integerIn(-1000, 3000),
+}
+
+// tvPreferenceValidator は TV の外観設定にしてよい項目の値の確かめ方。してよくない項目なら ok が false
+func tvPreferenceValidator(key string) (check func(string) bool, ok bool) {
+	if check, ok := tvOnlyPreferenceValidators[key]; ok {
+		return check, true
+	}
+	if !tvPreferenceKeys[key] {
+		return nil, false
+	}
+	check, ok = preferenceValidators[key]
+	return check, ok
+}
+
+func integerIn(lo, hi int) func(string) bool {
+	return func(v string) bool {
+		n, err := strconv.Atoi(v)
+		return err == nil && n >= lo && n <= hi
+	}
+}
+
 // SetTVPreference は TV の外観設定を 1 項目だけ保存する。値の確かめ方はユーザーの表示の設定と同じ
 func (s *Store) SetTVPreference(id, key, value string) error {
-	check, ok := preferenceValidators[key]
-	if !tvPreferenceKeys[key] || !ok || len(value) > maxPreferenceLen || !check(value) {
+	check, ok := tvPreferenceValidator(key)
+	if !ok || len(value) > maxPreferenceLen || !check(value) {
 		return ErrInvalidPreference
 	}
 	// TVs・TV が返した TV と map を分け合わないよう、作り直して入れ替える
@@ -182,7 +208,7 @@ func (s *Store) SetTVPreference(id, key, value string) error {
 
 // DeleteTVPreference は TV の外観設定の 1 項目を既定に戻す
 func (s *Store) DeleteTVPreference(id, key string) error {
-	if !tvPreferenceKeys[key] {
+	if _, ok := tvPreferenceValidator(key); !ok {
 		return ErrInvalidPreference
 	}
 	return s.updateTV(id, func(tv *TV) {

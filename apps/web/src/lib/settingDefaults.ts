@@ -22,6 +22,8 @@ type SettingValues = {
   'kagami.commentList.columns': CommentColumns;
   'kagami.experimental.show': boolean;
   'kagami.datacast.remoteExpanded': boolean;
+  'kagami.tv.syncDelay': number;
+  'kagami.tv.preview': boolean;
 };
 
 export type SettingKey = keyof SettingValues;
@@ -58,6 +60,12 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   'kagami.screenshot.overlay': { captions: true, comments: true, clock: true },
   'kagami.screenshot.clipboard': false,
   'kagami.datacast.remoteExpanded': false,
+
+  // TV
+  // TV の映像が、再生している位置より遅れて画面に出る時間（ミリ秒。TV の外観設定。手元の画面で TV と同じ場面を流すときに引く）
+  'kagami.tv.syncDelay': 0,
+  // リモコンに TV と同じ場面の映像を出すか（このブラウザに覚える）
+  'kagami.tv.preview': false,
 
   // 実況コメント
   'kagami.comments': false,

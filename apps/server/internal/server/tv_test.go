@@ -230,6 +230,8 @@ func TestTVAccess(t *testing.T) {
 		{"PUT", "/api/kagami/experimental", `{"enabled":true}`, 401},
 		{"GET", "/api/kagami/history", "", 401},
 		{"GET", "/api/auth/status", "", 200},
+		// 再生位置に server の時計の時刻を付けるため、時計は読める
+		{"GET", "/api/kagami/clock", "", 200},
 	}
 	for _, a := range access {
 		code, body := e.do(e.tv, a.method, a.path, a.body)
@@ -724,12 +726,20 @@ func TestTVPreferences(t *testing.T) {
 	if code, body := e.do(e.member, "PUT", path+"kagami.player.autoSkipCm", `{"value":"on"}`); code != 204 {
 		t.Fatalf("保存: %d %s", code, body)
 	}
+	if code, body := e.do(e.member, "PUT", path+"kagami.tv.syncDelay", `{"value":"120"}`); code != 204 {
+		t.Fatalf("映像の遅れ: %d %s", code, body)
+	}
+	if code, _ := e.do(e.member, "DELETE", path+"kagami.tv.syncDelay", ""); code != 204 {
+		t.Fatalf("映像の遅れを既定に戻す: %d", code)
+	}
 	bad := []struct{ key, value string }{
 		{"kagami.player.autoSkipCm", "yes"},
 		// TV の画面に効かない項目は保存しない
 		{"kagami.theme", "dark"},
 		{"kagami.unknown", "on"},
 		{"kagami.player.cmEffect", `{"volume":101}`},
+		{"kagami.tv.syncDelay", "1.5"},
+		{"kagami.tv.syncDelay", "5000"},
 	}
 	for _, b := range bad {
 		if code, _ := e.do(e.member, "PUT", path+b.key, `{"value":`+strconv.Quote(b.value)+`}`); code != 400 {

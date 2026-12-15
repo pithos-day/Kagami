@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { tvPreferenceKeys } from '../../lib/settingDefaults.ts';
-import type { StoredStore } from '../../lib/storedStore.ts';
+import { createStoredStore, type StoredStore } from '../../lib/storedStore.ts';
+import { parseSyncDelay } from '../../lib/tvSync.ts';
 import { commentAppearanceSetting } from '../jikkyo/commentStyle.ts';
 import { autoSkipCmSetting, clockSetting, cmEffectSetting } from '../player/playerPrefs.ts';
 
@@ -28,6 +29,11 @@ export const tvPreferenceStores: { [K in TvPreferenceKey]: TvPreferenceStore } =
   'kagami.player.autoSkipCm': entry(autoSkipCmSetting),
   'kagami.player.clock': entry(clockSetting),
 };
+
+/**
+ * TV の映像の遅れ（ミリ秒）。TV にだけある外観設定で、手元に TV と同じ場面を流すときに使う（TV の外観設定の画面で読み書きする）
+ */
+export const syncDelaySetting = createStoredStore('kagami.tv.syncDelay', parseSyncDelay, String);
 
 /**
  * TV の視聴用ページで、TV に保存した外観設定をプレイヤーと同じ設定に入れる（実況コメントや CM の処理はそれを読む）。

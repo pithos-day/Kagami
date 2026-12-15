@@ -5,13 +5,15 @@ import { putTvPreference, useTvs } from '../../api/kagami/tvs.ts';
 import { CheckboxField } from '../../components/CheckboxField.tsx';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
+import { Label } from '../../components/ui/label.tsx';
+import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
-import { tvPreferenceKeys } from '../../lib/settingDefaults.ts';
+import { settingDefaults, tvPreferenceKeys } from '../../lib/settingDefaults.ts';
 import { type SettingTarget, SettingTargetProvider, useSetting } from '../../lib/settingTarget.tsx';
 import { clockSetting } from '../player/playerPrefs.ts';
 import { CommentSettings } from '../settings/AppearancePage.tsx';
 import { CmAutoSkipSettings, CmEffectSettings } from '../settings/CmEffectSettings.tsx';
-import { tvPreferenceStores } from './tvPreferences.ts';
+import { syncDelaySetting, tvPreferenceStores } from './tvPreferences.ts';
 
 /** 変えてから server に送るまで（ms）。スライダーを動かす間に何度も送らない */
 const PUSH_DELAY = 400;
@@ -113,6 +115,7 @@ export const TvAppearancePage = () => {
           <TvClockSettings />
           <CmAutoSkipSettings />
           <CmEffectSettings />
+          <TvSyncDelaySettings />
         </SettingTargetProvider>
       </SettingsPage>
     </div>
@@ -130,6 +133,39 @@ const TvClockSettings = () => {
         checked={clock}
         onChange={setClock}
       />
+    </SettingsPanel>
+  );
+};
+
+/** TV の映像が画面に出るまでの遅れ。手元に出す TV の映像を、TV の画面とそろえるのに使う */
+const TvSyncDelaySettings = () => {
+  const [delay, setDelay] = useSetting(syncDelaySetting);
+  const fallback = settingDefaults['kagami.tv.syncDelay'];
+  return (
+    <SettingsPanel
+      title={t('tv.appearance.syncDelay')}
+      description={t('tv.appearance.syncDelay.description')}
+      footer={
+        <Button variant="outline" disabled={delay === fallback} onClick={() => setDelay(fallback)}>
+          {t('appearance.reset')}
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <Label htmlFor="tv-sync-delay">{t('tv.appearance.syncDelay.label')}</Label>
+          <span className="text-sm text-muted-foreground tabular-nums">{delay} ms</span>
+        </div>
+        <Slider
+          id="tv-sync-delay"
+          aria-label={t('tv.appearance.syncDelay.label')}
+          value={[delay]}
+          min={-1000}
+          max={3000}
+          step={10}
+          onValueChange={([next]) => next !== undefined && setDelay(next)}
+        />
+      </div>
     </SettingsPanel>
   );
 };

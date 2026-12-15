@@ -22,6 +22,7 @@ import {
   remoteUnavailableReason,
   tvRemoteState,
 } from '../../lib/tvRemote.ts';
+import { useStoredFlag } from '../../lib/useStoredFlag.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { OnAirList } from '../channels/OnAirList.tsx';
 import { DataRemote } from '../datacast/DataRemote.tsx';
@@ -31,6 +32,7 @@ import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import { TvControlBar, useTvPlayback } from './TvControlBar.tsx';
+import { TvPreview } from './TvPreview.tsx';
 
 /**
  * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
@@ -134,6 +136,8 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   const send = (c: TvControl) => control.mutate({ id: tv.id, control: c });
   const broadcasting = useBroadcasting();
   const program = broadcasting.data?.find((s) => s.channel.id === tv.channelId)?.programs[0];
+  // 手元に TV と同じ場面の映像を出すか（このブラウザに覚える）
+  const [preview, setPreview] = useStoredFlag('kagami.tv.preview');
 
   return (
     <div className="flex flex-col gap-4">
@@ -217,7 +221,12 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         disabled={disabled}
         programStart={tv.recorded ? undefined : program?.startAt}
         send={send}
-      />
+        preview={{ on: preview, onToggle: () => setPreview(!preview) }}
+      >
+        {preview && tv.power && (
+          <TvPreview tv={tv} programStart={program?.startAt} programEnd={program?.endAt} />
+        )}
+      </TvControlBar>
 
       {tv.power && tv.channelId !== undefined && (
         <TvLivePanels

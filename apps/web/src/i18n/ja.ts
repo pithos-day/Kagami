@@ -540,6 +540,17 @@ export const ja = {
   'tv.remote.recordedStalled':
     'TV の映像が止まっています。続くときは録画のページからもう一度再生してください',
   'tv.remote.appearance': '外観設定',
+  'tv.preview.show': '手元に TV の映像を出す',
+  'tv.preview.hide': '手元の TV の映像を消す',
+  'tv.preview.unmute': '手元でも音を出す',
+  'tv.preview.mute': '手元の音を消す',
+  'tv.preview.syncing': 'TV に合わせています…',
+  'tv.preview.tsUnavailable':
+    'TS の録画は手元に映像を出せません。mp4 にエンコードした録画なら出せます',
+  'tv.appearance.syncDelay': '映像の遅れ',
+  'tv.appearance.syncDelay.description':
+    'TV の映像が画面に出るまでの遅れです。手元に出す TV の映像が TV より先に進むときは大きく、遅れるときは小さくします',
+  'tv.appearance.syncDelay.label': '遅れ',
   'tv.appearance.title': '{name} の外観設定',
   'tv.appearance.description':
     'この TV に出す実況コメントの見た目や、CM の間の処理を変えます。変えるとすぐ TV に効きます',

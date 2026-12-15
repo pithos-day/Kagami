@@ -1,5 +1,12 @@
 import { cn } from 'cn';
-import { Captions, CaptionsOff, MessageSquareOff, MessageSquareText } from 'lucide-react';
+import {
+  Captions,
+  CaptionsOff,
+  MessageSquareOff,
+  MessageSquareText,
+  Monitor,
+  MonitorOff,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
@@ -64,6 +71,7 @@ export const TvControlBar = ({
   programStart,
   send,
   children,
+  preview,
 }: {
   tv: Tv;
   receivedAt: number;
@@ -72,6 +80,8 @@ export const TvControlBar = ({
   programStart?: number;
   send: (c: TvControl) => void;
   children?: ReactNode;
+  /** 手元に TV と同じ場面の映像（children）を出すかの切り替え */
+  preview?: { on: boolean; onToggle: () => void };
 }) => {
   const now = useNow(250);
   const transport = currentTransport(tv);
@@ -162,8 +172,20 @@ export const TvControlBar = ({
           onBlocked={flash}
         />
       )}
+      {/* 手元の映像の出し入れは、操作部の列が狭いので右上に置く */}
+      {preview && (
+        <div className="absolute top-1 right-1 z-[1]">
+          <IconButton
+            label={preview.on ? t('tv.preview.hide') : t('tv.preview.show')}
+            pressed={preview.on}
+            onClick={preview.onToggle}
+          >
+            {preview.on ? <Monitor className="size-5" /> : <MonitorOff className="size-5" />}
+          </IconButton>
+        </div>
+      )}
       {notice && (
-        <p className="absolute top-2 right-2 m-0 max-w-[min(24rem,100%)] rounded bg-black/80 px-2 py-1 text-sm">
+        <p className="absolute top-2 left-1/2 m-0 max-w-[min(24rem,70%)] -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-sm">
           {notice}
         </p>
       )}

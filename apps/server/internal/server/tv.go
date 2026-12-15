@@ -64,6 +64,8 @@ type tvPlayback struct {
 	ChannelID int64  `json:"channelId"`
 	// RecordedID は流している録画（ライブなら 0）
 	RecordedID int64 `json:"recordedId,omitempty"`
+	// Quality はライブを流している画質。手元の画面は同じ画質で開き、transcoder の同じ変換を見る
+	Quality string `json:"quality,omitempty"`
 	// Signal はチューナーの受信状況（直近 10 秒）。リモコンにアンテナの本数で出す
 	Signal *tvSignal `json:"signal,omitempty"`
 	// Datacast はデータ放送の状態。リモコンのデータ放送のボタンを押せるかを決める
@@ -86,6 +88,9 @@ type tvTransport struct {
 	// Age は Wall を読んでからのミリ秒。TV は報告するまでの時間を入れ、server は受け取ってから送るまでの時間を足す。
 	// リモコンは時計を合わせずに、これで今の位置を見積もる（位置を読み直さずに送り直した報告でも、古さが分かる）
 	Age int64 `json:"age"`
+	// At は Wall を読んだときの server の時計（Unix ミリ秒。TV が server の時計とのずれを足して入れる）。
+	// 手元の画面はこれで TV と同じ場面を流す。ずれが分からないうちはない
+	At int64 `json:"at,omitempty"`
 }
 
 // 再生バーの区間の数の上限（報告の大きさを抑える）
@@ -95,7 +100,7 @@ func (t *tvTransport) valid() bool {
 	if t == nil {
 		return true
 	}
-	if t.Wall < 0 || t.From < 0 || t.To < t.From || t.Age < 0 || len(t.Ranges) > maxTransportRanges {
+	if t.Wall < 0 || t.From < 0 || t.To < t.From || t.Age < 0 || t.At < 0 || len(t.Ranges) > maxTransportRanges {
 		return false
 	}
 	for _, r := range t.Ranges {
@@ -138,7 +143,7 @@ func (p tvPlayback) valid() bool {
 	if p.ChannelID < 0 || p.RecordedID < 0 || !p.Transport.valid() {
 		return false
 	}
-	if len(p.Error) > 1024 {
+	if len(p.Error) > 1024 || len(p.Quality) > 64 {
 		return false
 	}
 	if s := p.Signal; s != nil && (s.Packets < 0 || s.Errors < 0 || s.IdleSeconds < 0) {

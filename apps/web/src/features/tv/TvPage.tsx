@@ -6,6 +6,7 @@ import {
   useRecorded,
   useVideoDuration,
 } from '../../api/epgstation/queries.ts';
+import { serverClockOffset } from '../../api/kagami/clock.ts';
 import {
   fetchTvSelf,
   pollTvPairing,
@@ -77,8 +78,11 @@ const RECONNECT_MS = 5000;
 const BANNER_MS = 6000;
 /** TV が自分でチャンネルを変えたときの知らせを出しておく時間 */
 const NOTICE_MS = 10000;
-/** 再生位置を知らせる間隔。リモコンはあいだを見積もるので、再生・一時停止・シークのときのほかはこれで足りる */
-const TRANSPORT_REPORT_MS = 10000;
+/**
+ * 再生位置を知らせる間隔。リモコンはあいだを見積もるので、再生・一時停止・シークのときのほかはこれで足りる
+ * （手元の画面で TV と同じ場面を流すときも、TV の再生の速さはほぼ変わらないので、ずれはたまらない）
+ */
+const TRANSPORT_REPORT_MS = 5000;
 
 type SelfState =
   | { status: 'loading' }
@@ -293,10 +297,10 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   const update = (patch: Partial<TvPlayback>) => {
     if (reported.current?.channelId === channelId) report({ ...reported.current, ...patch });
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）も知らせる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）も知らせる。画質は手元の画面が同じ変換を開くのに使う
   useEffect(() => {
-    report({ status: 'starting', channelId });
-  }, [channelId, attempt]);
+    report({ status: 'starting', channelId, quality });
+  }, [channelId, attempt, quality]);
   useEffect(() => {
     if (error === undefined) return;
     const id = setTimeout(() => {
@@ -905,11 +909,29 @@ const TvTransportSync = ({
   const { video } = media;
   const latest = useRef({ handle, snapshot, onReport, onResume, goLive });
   latest.current = { handle, snapshot, onReport, onResume, goLive };
+  // server の時計とのずれ。分かったら、位置を読んだときの server の時計も知らせる（手元の画面が TV と同じ場面を流す）
+  // 聞けなかったら時刻を付けずに知らせ、聞き直す（serverClockOffset は聞けた値をしばらく使い回し、時々聞き直す）
+  const clockOffset = useRef<number>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    const measure = () =>
+      void serverClockOffset().then((offset) => {
+        if (!cancelled) clockOffset.current = offset;
+      });
+    measure();
+    const id = setInterval(measure, TRANSPORT_REPORT_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
 
   useEffect(() => {
     const send = () => {
       const t = latest.current.snapshot();
       if (!t) return;
+      const offset = clockOffset.current;
+      const at = offset === undefined ? undefined : Math.round(Date.now() + offset);
       // server は整数で受け取る
       const round = Math.round;
       latest.current.onReport({
@@ -918,6 +940,7 @@ const TvTransportSync = ({
         from: round(t.from),
         to: round(t.to),
         ranges: t.ranges?.map(([a, b]) => [round(a), round(b)]),
+        at,
       });
     };
     const resume = () => latest.current.onResume?.();
