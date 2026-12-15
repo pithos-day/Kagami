@@ -243,6 +243,55 @@ const TvStandby = ({ tv }: { tv: Tv }) => {
   );
 };
 
+/**
+ * 失敗したら retryDelay(failures) 待って開き直す（attempt を増やす）。onRetry は待ったあと、開き直す前に呼ぶ。
+ * 再生が始まったら succeeded で失敗の数を戻す
+ */
+const useRetry = (onRetry?: () => void) => {
+  const [attempt, setAttempt] = useState(0);
+  const [failures, setFailures] = useState(0);
+  const [error, setError] = useState<string>();
+  const onRetryRef = useRef(onRetry);
+  onRetryRef.current = onRetry;
+  useEffect(() => {
+    if (error === undefined) return;
+    const id = setTimeout(() => {
+      setError(undefined);
+      onRetryRef.current?.();
+      setAttempt((a) => a + 1);
+    }, retryDelay(failures));
+    return () => clearTimeout(id);
+  }, [error, failures]);
+  return {
+    attempt,
+    failures,
+    error,
+    fail: (message: string) => {
+      setError(message);
+      setFailures((f) => f + 1);
+    },
+    succeeded: () => setFailures(0),
+    /** 待たずにすぐ開き直す */
+    restart: () => {
+      setError(undefined);
+      setAttempt((a) => a + 1);
+    },
+    /** 別のものを流し始めたので、失敗を数え直す */
+    reset: () => {
+      setFailures(0);
+      setError(undefined);
+    },
+  };
+};
+
+/** 開き直すのを待っているあいだの知らせ */
+const RetryStatus = ({ retry }: { retry: ReturnType<typeof useRetry> }) =>
+  retry.error !== undefined && (
+    <p className="tv-status">
+      {t('tv.screen.retrying', { seconds: retryDelay(retry.failures) / 1000 })}
+    </p>
+  );
+
 /** 再生中の画面。チャンネルの番組を流し、字幕と実況コメントを重ねる */
 const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   const channels = useChannels();
@@ -276,14 +325,12 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   );
 
   // 失敗したら少し待って開き直す（TV の前で再読み込みする人はいない）
-  const [attempt, setAttempt] = useState(0);
-  const [failures, setFailures] = useState(0);
-  const [error, setError] = useState<string>();
+  const retry = useRetry();
+  const { attempt } = retry;
   const [channelOfAttempt, setChannelOfAttempt] = useState(channelId);
   if (channelOfAttempt !== channelId) {
     setChannelOfAttempt(channelId);
-    setFailures(0);
-    setError(undefined);
+    retry.reset();
   }
   // server に知らせた再生の状態。受信状況とデータ放送の状態も一緒に送り直す（リモコンに出す）
   const reported = useRef<TvPlayback>(undefined);
@@ -302,14 +349,6 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   useEffect(() => {
     report({ status: 'starting', channelId, quality });
   }, [channelId, attempt, quality]);
-  useEffect(() => {
-    if (error === undefined) return;
-    const id = setTimeout(() => {
-      setError(undefined);
-      setAttempt((a) => a + 1);
-    }, retryDelay(failures));
-    return () => clearTimeout(id);
-  }, [error, failures]);
 
   const sourceKey = `tv:${channelId}:${attempt}`;
   // 画質の一覧は一度取れたら取り直さないので、取れないあいだ（transcoder が起動中など）は聞き直す
@@ -347,8 +386,7 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
             }
           }}
           onError={(e) => {
-            setError(e.message);
-            setFailures((f) => f + 1);
+            retry.fail(e.message);
             update({ status: 'error', error: e.message });
           }}
           renderControls={(media, _start, datacastUrl) => (
@@ -390,7 +428,7 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
                 />
               }
               onPlaying={() => {
-                setFailures(0);
+                retry.succeeded();
                 update({ status: 'playing', error: undefined });
               }}
               history={
@@ -408,11 +446,7 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
         />
       )}
       {quality === undefined && <p className="tv-status">{t('player.transcode.preparing')}</p>}
-      {error !== undefined && (
-        <p className="tv-status">
-          {t('tv.screen.retrying', { seconds: retryDelay(failures) / 1000 })}
-        </p>
-      )}
+      <RetryStatus retry={retry} />
       <TvBanner
         bannerKey={`${channelId}:${program?.id ?? ''}`}
         logo={
@@ -447,9 +481,8 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
   // 失敗したら少し待って、最後に流した位置から開き直す
   const positionRef = useRef(recorded.position);
   const [from, setFrom] = useState(recorded.position);
-  const [attempt, setAttempt] = useState(0);
-  const [failures, setFailures] = useState(0);
-  const [error, setError] = useState<string>();
+  const retry = useRetry(() => setFrom(positionRef.current));
+  const { attempt } = retry;
   const reported = useRef<TvPlayback>(undefined);
   // 状態だけを変えても、再生位置（transport）は残して送り直す
   const report = (patch: Partial<TvPlayback>) => {
@@ -468,9 +501,8 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
   /** position 秒から開き直す（TS の変換済みより先へシークしたとき） */
   const restartAt = (position: number) => {
     positionRef.current = position;
-    setError(undefined);
     setFrom(position);
-    setAttempt((a) => a + 1);
+    retry.restart();
   };
   const fail = (message: string) => {
     // 終わりの近くで止まったのなら、開き直しても終わりから流すだけなので、終わりまで流したとする
@@ -478,23 +510,13 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
       report({ status: 'ended' });
       return;
     }
-    setError(message);
-    setFailures((f) => f + 1);
+    retry.fail(message);
     report({ status: 'error', error: message });
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）に知らせる
   useEffect(() => {
     report({ status: 'starting' });
   }, [attempt]);
-  useEffect(() => {
-    if (error === undefined) return;
-    const id = setTimeout(() => {
-      setError(undefined);
-      setFrom(positionRef.current);
-      setAttempt((a) => a + 1);
-    }, retryDelay(failures));
-    return () => clearTimeout(id);
-  }, [error, failures]);
   // 録画かファイルが消されていたら、開き直しても流せないので知らせるだけにする
   const missing = info.error
     ? info.error.message
@@ -649,7 +671,7 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
             }
             transport={transport(media, handle)}
             onPlaying={() => {
-              setFailures(0);
+              retry.succeeded();
               report({ status: 'playing', error: undefined });
             }}
             onEnded={() => report({ status: 'ended' })}
@@ -708,11 +730,7 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
         <p className="tv-status">{t('player.transcode.preparing')}</p>
       )}
       {missing !== undefined && <p className="tv-status">{missing}</p>}
-      {error !== undefined && (
-        <p className="tv-status">
-          {t('tv.screen.retrying', { seconds: retryDelay(failures) / 1000 })}
-        </p>
-      )}
+      <RetryStatus retry={retry} />
       <TvBanner
         bannerKey={`recorded:${recorded.id}:${recorded.requestedAt}`}
         logo={
