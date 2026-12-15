@@ -683,10 +683,7 @@ export const PlayerControls = ({
         {cm && cm.length > 0 && !menuOpen && (
           <CmSkipButton
             video={video}
-            cm={cm}
-            position={cmPosition}
-            second={cmSecond}
-            reachableEnd={cmReachableEnd}
+            target={currentCmSkipTarget}
             // タッチの画面では、操作部を出すと中央の「10 秒進む」と重なるので、隠れているときだけ出す
             hiddenOnTouch={controlsShown}
             onSkip={(to) => {
@@ -706,29 +703,18 @@ export const PlayerControls = ({
  */
 const CmSkipButton = ({
   video,
-  cm,
-  position,
-  second,
-  reachableEnd,
+  target: currentTarget,
   hiddenOnTouch,
   onSkip,
 }: {
   video: HTMLVideoElement;
-  cm: readonly Span[];
-  /** 再生している位置（cm と同じ単位） */
-  position: RefObject<() => number | undefined>;
-  /** cm の単位で 1 秒 */
-  second: number;
-  /** 再生できるいちばん先（cm と同じ単位） */
-  reachableEnd: () => number;
+  /** いまの位置の CM の終わり（飛べなければ undefined） */
+  target: () => number | undefined;
   hiddenOnTouch: boolean;
   onSkip: (to: number) => void;
 }) => {
   useTick(video, 500);
-  const target = cmSkipTarget(cm, position.current(), {
-    minRemaining: CM_SKIP_MIN_REMAINING_SEC * second,
-    reachableEnd: reachableEnd(),
-  });
+  const target = currentTarget();
   if (target === undefined) return null;
   return (
     <button
