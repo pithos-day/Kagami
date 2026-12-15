@@ -232,6 +232,12 @@ export const PlayerControls = ({
       wallTimeAt(fragments, hls?.liveSyncPosition ?? seekableEnd(video)) ?? Number.NEGATIVE_INFINITY
     );
   };
+  /** いまの位置の CM の終わり（CM の区間と同じ単位）。飛べなければ undefined */
+  const currentCmSkipTarget = () =>
+    cmSkipTarget(cm, cmPosition.current(), {
+      minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmSecond,
+      reachableEnd: cmReachableEnd(),
+    });
   /** CM の区間の終わり to（CM の区間と同じ単位）へ飛ぶ */
   const skipCm = (to: number) => {
     if (timeline.kind === 'live') seekLive(video, fragments, timeline, to);
@@ -271,10 +277,7 @@ export const PlayerControls = ({
     video,
     autoSkipCmSetting.use() ? cm : undefined,
     () => {
-      const to = cmSkipTarget(cm, cmPosition.current(), {
-        minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmSecond,
-        reachableEnd: cmReachableEnd(),
-      });
+      const to = currentCmSkipTarget();
       return to === undefined ? undefined : { to, skip: () => skipCm(to) };
     },
     () => flash(t('player.cmAutoSkipped')),
@@ -468,10 +471,7 @@ export const PlayerControls = ({
   };
   /** いまの位置の CM の終わりへ飛ぶ。飛べなければ何もしない */
   const skipCurrentCm = () => {
-    const to = cmSkipTarget(cm, cmPosition.current(), {
-      minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmSecond,
-      reachableEnd: cmReachableEnd(),
-    });
+    const to = currentCmSkipTarget();
     if (to !== undefined) skipCm(to);
   };
 
