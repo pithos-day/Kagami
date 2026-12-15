@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { Person } from './auth.ts';
+import { subscribeEvents } from './events.ts';
 import type { RecordedArchive } from './recorded.ts';
 import { json, request } from './request.ts';
 
@@ -154,55 +155,6 @@ export type TvControl = Partial<{
 }>;
 
 const tvsKey = ['tvs'] as const;
-
-/** SSE が切れてブラウザがつなぎ直すのをやめたとき（server の再起動中に 502 が返ったなど）に、つなぎ直すまでの時間 */
-const REOPEN_MS = 5000;
-
-type Stream = {
-  source?: EventSource;
-  timer?: ReturnType<typeof setTimeout>;
-  listeners: Set<(data: string) => void>;
-};
-
-/**
- * server からの SSE を受ける。同じ URL は 1 本だけつなぎ、使う画面が全部閉じたら切る。
- * server はつながるたびに最初に全体を送るので、つなぎ直したら最新の状態に戻る
- */
-const streams = new Map<string, Stream>();
-
-const open = (url: string, stream: Stream) => {
-  const source = new EventSource(url);
-  stream.source = source;
-  source.onmessage = (event: MessageEvent<string>) => {
-    for (const listener of stream.listeners) listener(event.data);
-  };
-  source.onerror = () => {
-    if (source.readyState !== EventSource.CLOSED) return;
-    source.close();
-    stream.timer = setTimeout(() => {
-      if (streams.get(url) === stream) open(url, stream);
-    }, REOPEN_MS);
-  };
-};
-
-const subscribeEvents = <T>(url: string, onData: (data: T) => void) => {
-  let stream = streams.get(url);
-  if (!stream) {
-    stream = { listeners: new Set() };
-    streams.set(url, stream);
-    open(url, stream);
-  }
-  const listener = (data: string) => onData(JSON.parse(data) as T);
-  stream.listeners.add(listener);
-  const current = stream;
-  return () => {
-    current.listeners.delete(listener);
-    if (current.listeners.size > 0) return;
-    clearTimeout(current.timer);
-    current.source?.close();
-    streams.delete(url);
-  };
-};
 
 /**
  * 登録した TV と状態。live のあいだは server から受け取り続け、変わるたびに更新する

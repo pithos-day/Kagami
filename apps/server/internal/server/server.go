@@ -184,6 +184,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	// TV も流している録画・チャンネルの CM の区間を読む（TV の外観設定の CM の自動スキップと、CM の間の音量・明るさ）
 	mux.Handle("GET /api/kagami/recorded/{id}/cm-signals", srv.requireViewer(srv.tvRecordedAllowed, http.HandlerFunc(srv.recordedCMSignals)))
 	mux.Handle("GET /api/kagami/live/{channelId}/cm", srv.requireViewer(srv.tvLiveAllowed, http.HandlerFunc(srv.liveCM)))
+	mux.Handle("GET /api/kagami/live/{channelId}/cm/events", srv.requireViewer(srv.tvLiveAllowed, http.HandlerFunc(srv.liveCMEvents)))
 	mux.Handle("GET /api/kagami/cm-library", srv.requireAdmin(http.HandlerFunc(srv.cmLibraryEntries)))
 	mux.Handle("PUT /api/kagami/cm-library/{id}/verdict", srv.requireAdmin(http.HandlerFunc(srv.putCMLibraryVerdict)))
 	mux.Handle("GET /api/kagami/cm-library/{id}/video", srv.requireAdmin(srv.serveCMLibraryFile("clip.mp4")))

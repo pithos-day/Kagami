@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,16 @@ func TestCMSignals(t *testing.T) {
 		liveQuery = r.URL.RawQuery
 		_, _ = w.Write([]byte(`{"ranges":[],"covered":[],"pending":true}`))
 	})
+	var eventsQuery string
+	release := make(chan struct{})
+	backend.HandleFunc("GET /cm/live/3/events", func(w http.ResponseWriter, r *http.Request) {
+		eventsQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"ranges\":[],\"pending\":false}\n\n"))
+		http.NewResponseController(w).Flush()
+		<-release
+		_, _ = w.Write([]byte("data: {\"ranges\":[[1,2]],\"pending\":false}\n\n"))
+	})
 	fake := httptest.NewServer(backend)
 	t.Cleanup(fake.Close)
 	u, _ := url.Parse(fake.URL)
@@ -76,6 +87,24 @@ func TestCMSignals(t *testing.T) {
 	// CM の設定は server が足す（クライアントの x=y や設定は渡さない）
 	if liveQuery != "audio=main&from=1&minPrograms=3&quality=720p&to=2&useUnjudged=false" {
 		t.Fatalf("transcoder に渡すクエリ: %s", liveQuery)
+	}
+
+	// SSE は届いた分をすぐ送る（次が来るまで溜めない）
+	res, err := admin.Get(e.srv.URL + "/api/kagami/live/3/cm/events?quality=720p&audio=main&span=60000&x=y")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewReader(res.Body)
+	if line, err := lines.ReadString('\n'); err != nil || line != "data: {\"ranges\":[],\"pending\":false}\n" || res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("SSE の最初: %q %v %s", line, err, res.Header.Get("Content-Type"))
+	}
+	close(release)
+	if eventsQuery != "audio=main&minPrograms=3&quality=720p&span=60000&useUnjudged=false" {
+		t.Fatalf("SSE で transcoder に渡すクエリ: %s", eventsQuery)
+	}
+	if code, _ := e.do(admin, "GET", "/api/kagami/live/3259310248/cm/events?quality=720p&audio=main&span=60000", ""); code != 404 {
+		t.Fatalf("NHK の SSE は断る: %d", code)
 	}
 
 	// NHK は CM が流れないので、解析させない

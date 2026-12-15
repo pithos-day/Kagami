@@ -85,6 +85,59 @@ func (srv *Server) liveCM(w http.ResponseWriter, r *http.Request) {
 	srv.forwardCMSignals(w, r, u)
 }
 
+// liveCMEvents は liveCM の区間を SSE で受け取り続ける（transcoder が見つけたらすぐ送る）。
+// span は直近何ミリ秒の区間か（クエリは transcoder が確かめる）
+func (srv *Server) liveCMEvents(w http.ResponseWriter, r *http.Request) {
+	channelID, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
+	if err != nil || channelID <= 0 {
+		writeError(w, http.StatusBadRequest, "チャンネルの指定が正しくありません")
+		return
+	}
+	if !srv.allowCMChannel(w, r, channelID) {
+		return
+	}
+	q := r.URL.Query()
+	settings := srv.store.CMSettings()
+	u := srv.cfg.TranscoderURL.JoinPath("/cm/live", strconv.FormatInt(channelID, 10), "events")
+	u.RawQuery = url.Values{"quality": {q.Get("quality")}, "audio": {q.Get("audio")}, "span": {q.Get("span")},
+		"useUnjudged": {strconv.FormatBool(settings.UseUnjudged)}, "minPrograms": {strconv.Itoa(settings.MinPrograms)}}.Encode()
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// 見ている間つなぎ続けるので、時間の上限のない client で受ける
+	res, err := (&http.Client{}).Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(res.StatusCode)
+		_, _ = io.Copy(w, io.LimitReader(res.Body, cmSignalsMaxBytes))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	// 届いた分をすぐ送る（溜めると、見つけた CM が画面に届くのが遅れる）
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := res.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil || rc.Flush() != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
 // allowCMChannel は CM の流れないチャンネル（NHK）なら 404 を返して false（解析させない）
 func (srv *Server) allowCMChannel(w http.ResponseWriter, r *http.Request, channelID int64) bool {
 	noCM, err := srv.noCMChannels(r.Context())

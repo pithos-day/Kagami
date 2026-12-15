@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { subscribeEvents } from './events.ts';
 import { request } from './request.ts';
 
 /** 録画ファイルの CM の手がかり。時刻はファイルの先頭からの秒数 */
@@ -16,12 +18,11 @@ export type RecordedCmSignals =
     };
 
 /**
- * ライブで見た区間の CM の区間。集めた CM の音の指紋で見つける。時刻は放送時刻（Unix ミリ秒）。
- * covered は照らし合わせを終えた区間、pending はまだ照らし合わせていない区間があるか
+ * ライブで見た区間の CM の区間。集めた CM の音と映像の指紋で見つける。時刻は放送時刻（Unix ミリ秒）。
+ * pending はまだ照らし合わせていない区間があるか
  */
 export type LiveCmRanges = {
   ranges: [number, number][];
-  covered: [number, number][];
   pending: boolean;
 };
 
@@ -33,8 +34,7 @@ const RECORDED_PENDING_INTERVAL = 30 * 1000;
 const RECORDING_INTERVAL = 60 * 1000;
 /**
  * ライブは見ている間にセグメントが増えるので、照らし合わせ終えてもこの間隔で聞き直す（流れ始めた CM を早く出す）。
- * CM は流れ始めてから 3〜4 秒で見つかる。聞き直すまでの待ちもプレイヤーが CM に着くまでに間に合わせる必要があるので、
- * 短くする（問い合わせは覚えておいた指紋を引くだけで軽い）
+ * ふだんは SSE で受け取るので、聞き直すのは SSE がつながっていない間だけ
  */
 const LIVE_INTERVAL = 1000;
 
@@ -63,14 +63,36 @@ export const useRecordedCmSignals = (
     },
   });
 
-/** ライブのチャンネル・画質・音声の、直近 spanMs（巻き戻せる範囲）の CM の区間。見た区間だけが照らし合わされる */
+/**
+ * ライブのチャンネル・画質・音声の、直近 spanMs（巻き戻せる範囲）の CM の区間。見た区間だけが照らし合わされる。
+ * server は見つけたらすぐ SSE で送るので、受け取るたびにキャッシュを置き換える。SSE がつながっていない間は問い合わせる
+ */
 export const useLiveCmRanges = (
   live: { channelId: number; quality: string; audio: string } | undefined,
   spanMs: number,
   enabled: boolean,
-) =>
-  useQuery({
-    queryKey: ['liveCm', live?.channelId, live?.quality, live?.audio],
+) => {
+  const client = useQueryClient();
+  const [streaming, setStreaming] = useState(false);
+  const channelId = live?.channelId;
+  const quality = live?.quality;
+  const audio = live?.audio;
+  const queryKey = ['liveCm', channelId, quality, audio];
+  useEffect(() => {
+    if (!enabled || channelId === undefined || quality === undefined || audio === undefined) return;
+    const params = new URLSearchParams({ quality, audio, span: String(spanMs) });
+    const stop = subscribeEvents<LiveCmRanges>(
+      `/api/kagami/live/${channelId}/cm/events?${params}`,
+      (data) => client.setQueryData(['liveCm', channelId, quality, audio], data),
+      setStreaming,
+    );
+    return () => {
+      stop();
+      setStreaming(false);
+    };
+  }, [client, enabled, channelId, quality, audio, spanMs]);
+  return useQuery({
+    queryKey,
     queryFn: () => {
       if (!live) throw new Error('チャンネルがありません');
       const now = Date.now();
@@ -83,5 +105,9 @@ export const useLiveCmRanges = (
       return request<LiveCmRanges>(`/api/kagami/live/${live.channelId}/cm?${params}`);
     },
     enabled: enabled && live !== undefined,
-    refetchInterval: (query) => (query.state.data?.pending ? PENDING_INTERVAL : LIVE_INTERVAL),
+    refetchInterval: (query) => {
+      if (streaming) return false;
+      return query.state.data?.pending ? PENDING_INTERVAL : LIVE_INTERVAL;
+    },
   });
+};

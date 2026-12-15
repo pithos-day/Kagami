@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bufio"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,16 +25,44 @@ func (f fakeCMRecorded) Peek(id, _ int64) (cmsignal.State, cmsignal.Signals, str
 	return cmsignal.Ready, s, ""
 }
 
-// fakeCMLive は受け取った区間と設定を覚えておく
+// fakeCMLive は受け取った区間と設定を覚えておく。ranges があればそれを、なければ from の 1〜16 秒後を返す
 type fakeCMLive struct {
+	mu       sync.Mutex
 	key      string
 	from, to time.Time
 	filter   cmlibrary.LiveFilter
+	ranges   [][2]int64
+	changed  chan struct{}
 }
 
 func (f *fakeCMLive) Get(key string, from, to time.Time, filter cmlibrary.LiveFilter) cmlibrary.LiveCM {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.key, f.from, f.to, f.filter = key, from, to, filter
+	if f.ranges != nil {
+		return cmlibrary.LiveCM{Ranges: f.ranges, Covered: [][2]int64{}}
+	}
 	return cmlibrary.LiveCM{Ranges: [][2]int64{{from.UnixMilli() + 1000, from.UnixMilli() + 16000}}, Covered: [][2]int64{}}
+}
+
+func (f *fakeCMLive) Changed() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.changed == nil {
+		f.changed = make(chan struct{})
+	}
+	return f.changed
+}
+
+// set は区間を変えて、変わったと知らせる
+func (f *fakeCMLive) set(ranges [][2]int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ranges = ranges
+	if f.changed != nil {
+		close(f.changed)
+	}
+	f.changed = make(chan struct{})
 }
 
 // TestCMRecordedRanges は、解析した録画ファイルの CM の区間（見分け方 E）を返し、まだなら state だけ返すことを確かめる
@@ -103,5 +134,52 @@ func TestCMLiveRanges(t *testing.T) {
 		if code, _ := get("/cm/live/3269104120/ranges?" + q); code != 400 {
 			t.Errorf("断る %s: %d", q, code)
 		}
+	}
+}
+
+// TestCMLiveEvents は、ライブの CM の区間を SSE で送り、変わったと知らされたらすぐ送り直すことを確かめる
+func TestCMLiveEvents(t *testing.T) {
+	live := &fakeCMLive{ranges: [][2]int64{{1000, 16000}}}
+	srv := httptest.NewServer(NewCMHandler(fakeCMRecorded{}, live))
+	defer srv.Close()
+	if res, err := http.Get(srv.URL + "/cm/live/3269104120/events?quality=720p&audio=main&span=0&minPrograms=1"); err != nil || res.StatusCode != 400 {
+		t.Fatalf("span がなければ断る: %v %v", res.StatusCode, err)
+	}
+	res, err := http.Get(srv.URL + "/cm/live/3269104120/events?quality=720p&audio=main&span=60000&useUnjudged=true&minPrograms=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("Content-Type: %s", res.Header.Get("Content-Type"))
+	}
+	lines := bufio.NewScanner(res.Body)
+	next := func() string {
+		for lines.Scan() {
+			if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+				return data
+			}
+		}
+		t.Fatalf("送られてこない: %v", lines.Err())
+		return ""
+	}
+	if got := next(); got != `{"ranges":[[1000,16000]],"pending":false}` {
+		t.Errorf("最初: %s", got)
+	}
+	live.mu.Lock()
+	span := live.to.Sub(live.from)
+	key := live.key
+	live.mu.Unlock()
+	if span != time.Minute || key != "live:3269104120:720p:main" {
+		t.Errorf("聞いた区間: %v %s", span, key)
+	}
+	// 知らされたら、作り直す間隔（1 秒）を待たずに送る
+	sent := time.Now()
+	live.set([][2]int64{{1000, 16000}, {20000, 35000}})
+	if got := next(); got != `{"ranges":[[1000,16000],[20000,35000]],"pending":false}` {
+		t.Errorf("変わったあと: %s", got)
+	}
+	if d := time.Since(sent); d > 500*time.Millisecond {
+		t.Errorf("送るのが遅い: %v", d)
 	}
 }
