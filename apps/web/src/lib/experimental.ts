@@ -18,3 +18,13 @@ export const experimentalShowBlocked = (
   if (enabled !== false) return undefined;
   return isAdmin ? 'admin' : 'user';
 };
+
+/**
+ * 今ある試験的な機能（`useExperimental` で出し分けている機能の名前）。試験的な機能を足したらここにも書き、
+ * 試験的な機能から外したら消す。空のあいだは、押しても何も変わらないので設定のページを出さない
+ */
+export const EXPERIMENTAL_FEATURES: readonly string[] = [];
+
+/** 試験的な機能の設定のページを出すか。試験的な機能が 1 つもないときは出さない */
+export const hasExperimentalFeatures = (features: readonly string[] = EXPERIMENTAL_FEATURES) =>
+  features.length > 0;

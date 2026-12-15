@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { experimentalShowBlocked, isExperimentalShown } from './experimental.ts';
+import {
+  experimentalShowBlocked,
+  hasExperimentalFeatures,
+  isExperimentalShown,
+} from './experimental.ts';
 
 describe('isExperimentalShown', () => {
   it('管理者が有効にし、ユーザーが表示すると選んだときだけ出す', () => {
@@ -23,5 +27,15 @@ describe('experimentalShowBlocked', () => {
   it('有効なとき、まだ読めていないときは止めない', () => {
     expect(experimentalShowBlocked(true, false)).toBeUndefined();
     expect(experimentalShowBlocked(undefined, false)).toBeUndefined();
+  });
+});
+
+describe('hasExperimentalFeatures', () => {
+  it('試験的な機能が 1 つもないときは設定のページを出さない', () => {
+    expect(hasExperimentalFeatures([])).toBe(false);
+  });
+
+  it('試験的な機能があるときは設定のページを出す', () => {
+    expect(hasExperimentalFeatures(['thumbnail'])).toBe(true);
   });
 });

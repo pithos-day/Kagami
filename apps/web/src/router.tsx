@@ -34,6 +34,7 @@ import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayou
 import { RemotePage } from './features/tv/RemotePage.tsx';
 import { TvAppearancePage } from './features/tv/TvAppearancePage.tsx';
 import { TvPage } from './features/tv/TvPage.tsx';
+import { hasExperimentalFeatures } from './lib/experimental.ts';
 
 export const router = createBrowserRouter([
   // テレビにつないだ端末で全画面に開く視聴用ページ。ログインせず、管理者が登録した TV のトークンで動く
@@ -145,7 +146,12 @@ export const router = createBrowserRouter([
           },
           {
             path: 'experimental',
-            element: <ExperimentalPage />,
+            // 試験的な機能が 1 つもないときはメニューに出さないので、直接開いたときも設定の最初へ飛ばす
+            element: hasExperimentalFeatures() ? (
+              <ExperimentalPage />
+            ) : (
+              <Navigate to="/settings" replace />
+            ),
           },
         ],
       },

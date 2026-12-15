@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Navigate, NavLink, Outlet } from 'react-router';
 import { type MessageKey, t } from '../../i18n/index.ts';
+import { hasExperimentalFeatures } from '../../lib/experimental.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 
 type Item = { to: string; label: MessageKey; icon: LucideIcon };
@@ -39,17 +40,22 @@ const GROUPS: Group[] = [
       { to: '/settings/antenna', label: 'settings.antenna', icon: RadioTower },
     ],
   },
-  {
-    // 試験的な機能は、ユーザーごとの設定と管理者の設定を同じページにまとめる（管理者の設定はページの中で出し分ける）
-    label: 'settings.experimental',
-    items: [
-      {
-        to: '/settings/experimental',
-        label: 'settings.experimental.general',
-        icon: FlaskConical,
-      },
-    ],
-  },
+  // 試験的な機能は、ユーザーごとの設定と管理者の設定を同じページにまとめる（管理者の設定はページの中で出し分ける）。
+  // 試験的な機能が 1 つもないときは、押しても何も変わらないのでメニューに出さない
+  ...(hasExperimentalFeatures()
+    ? [
+        {
+          label: 'settings.experimental',
+          items: [
+            {
+              to: '/settings/experimental',
+              label: 'settings.experimental.general',
+              icon: FlaskConical,
+            },
+          ],
+        } satisfies Group,
+      ]
+    : []),
 ];
 
 /** 管理の設定の先頭（ユーザーメニューの「アプリの設定」が開くページ） */
