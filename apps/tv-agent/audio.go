@@ -98,30 +98,50 @@ func (a *agent) audioArgs(ctx context.Context) []string {
 		return nil
 	}
 	if _, err := exec.LookPath("pactl"); err == nil {
-		// PipeWire はソケットで起動するので、最初の問い合わせで動き出す。HDMI のシンクは少しあとに出てくる
-		deadline := time.Now().Add(pulseWait)
-		for {
-			if out, err := pactl(ctx, "-f", "json", "list", "sinks"); err == nil {
-				if sink := findPulseSink(out, card); sink != "" {
-					if _, err := pactl(ctx, "set-default-sink", sink); err == nil {
-						// WirePlumber は新しい出力の音量を 40% にする。音量は視聴用ページ（リモコン）で決めるので、出力は 100% にする
-						if _, err := pactl(ctx, "set-sink-volume", sink, "100%"); err != nil {
-							a.log.Warn("HDMI の出力の音量を変えられません", "err", err)
-						}
-						_, _ = pactl(ctx, "set-sink-mute", sink, "0")
-						a.log.Info("音を出す先", "sink", sink)
-						return nil
-					}
-				}
-			}
-			if time.Now().After(deadline) || ctx.Err() != nil {
-				a.log.Warn("PipeWire で HDMI の出力が見つかりません。ALSA に直接出します（効果音は鳴りません）", "card", card)
-				break
-			}
-			time.Sleep(time.Second)
+		if sink, ok := a.usePulseSink(ctx, card); ok {
+			a.log.Info("音を出す先", "sink", sink)
+			return nil
 		}
+		a.log.Warn("PipeWire で HDMI の出力が見つかりません。ALSA に直接出します（効果音は鳴りません）", "card", card)
 	}
 	device := alsaDevice(card)
 	a.log.Info("音を出す先", "device", device)
 	return []string{"--alsa-output-device=" + device}
+}
+
+// usePulseSink は PipeWire（pactl）で card の HDMI のシンクを既定の出力にし、音量を 100% にする。
+// pulseWait のあいだ見つからなければ false
+func (a *agent) usePulseSink(ctx context.Context, card string) (string, bool) {
+	// PipeWire はソケットで起動するので、最初の問い合わせで動き出す。HDMI のシンクは少しあとに出てくる
+	deadline := time.Now().Add(pulseWait)
+	for {
+		if sink, ok := a.trySetPulseSink(ctx, card); ok {
+			return sink, true
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return "", false
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// trySetPulseSink は card の HDMI のシンクを一度だけ探し、あれば既定の出力にする
+func (a *agent) trySetPulseSink(ctx context.Context, card string) (string, bool) {
+	out, err := pactl(ctx, "-f", "json", "list", "sinks")
+	if err != nil {
+		return "", false
+	}
+	sink := findPulseSink(out, card)
+	if sink == "" {
+		return "", false
+	}
+	if _, err := pactl(ctx, "set-default-sink", sink); err != nil {
+		return "", false
+	}
+	// WirePlumber は新しい出力の音量を 40% にする。音量は視聴用ページ（リモコン）で決めるので、出力は 100% にする
+	if _, err := pactl(ctx, "set-sink-volume", sink, "100%"); err != nil {
+		a.log.Warn("HDMI の出力の音量を変えられません", "err", err)
+	}
+	_, _ = pactl(ctx, "set-sink-mute", sink, "0")
+	return sink, true
 }
