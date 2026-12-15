@@ -36,8 +36,14 @@ func TestLivePrintsAudio(t *testing.T) {
 	const key = "live:1:720p:main"
 	all := LiveFilter{UseUnjudged: true, MinPrograms: 1}
 
-	// 変換のコマと音は、最初のセグメントより 0.7 秒前から始まる。CM は 20〜35 秒に流れる
-	live := toPCM(append(append(sound(300, 20.7), cm...), sound(301, 20)...))
+	// 変換のコマと音は、最初のセグメントより 0.7 秒前から始まる。CM は 20〜35 秒に流れる。
+	// 55〜70 秒には、まだ集めていない CM が流れる
+	cm2 := sound(202, 15)
+	var x []float64
+	for _, part := range [][]float64{sound(300, 20.7), cm, sound(301, 20), cm2, sound(302, 15)} {
+		x = append(x, part...)
+	}
+	live := toPCM(x)
 	fr, fw := io.Pipe()
 	ar, aw := io.Pipe()
 	done := make(chan struct{})
@@ -46,22 +52,29 @@ func TestLivePrintsAudio(t *testing.T) {
 		d.LivePrints(key, fr, ar)
 	}()
 	block := make([]byte, 2*cmprint.SampleRate/cmvprint.LiveFPS)
-	for n := 0; ; n++ {
-		s := float64(n-7) / cmvprint.LiveFPS
-		if s > 27 {
-			break
-		}
-		clock.set(at(s + 0.05))
-		if _, err := fw.Write(video.liveFrame(s)); err != nil {
-			t.Fatal(err)
-		}
-		for i := range len(block) / 2 {
-			binary.LittleEndian.PutUint16(block[2*i:], uint16(live[n*len(block)/2+i]))
-		}
-		if _, err := aw.Write(block); err != nil {
-			t.Fatal(err)
+	n := 0
+	feed := func(until float64) {
+		t.Helper()
+		for ; float64(n-7)/cmvprint.LiveFPS <= until; n++ {
+			s := float64(n-7) / cmvprint.LiveFPS
+			clock.set(at(s + 0.05))
+			if _, err := fw.Write(video.liveFrame(s)); err != nil {
+				t.Fatal(err)
+			}
+			for i := range len(block) / 2 {
+				binary.LittleEndian.PutUint16(block[2*i:], uint16(live[n*len(block)/2+i]))
+			}
+			if _, err := aw.Write(block); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+	queued := func() []liveJob {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return append([]liveJob(nil), d.queue...)
+	}
+	feed(27)
 
 	// 変換が続いている間: 書き終えたセグメント（26 秒まで）を待たずに CM が分かり、セグメントの音はデコードしない
 	var got LiveCM
@@ -79,22 +92,38 @@ func TestLivePrintsAudio(t *testing.T) {
 	if c := sinceStart(got.Covered, start); got.Pending || len(c) != 1 || c[0][0] > 0 || c[0][1] < 25 {
 		t.Errorf("照らし合わせた区間: %v（Pending %v）", c, got.Pending)
 	}
-	d.mu.Lock()
-	queued := len(d.queue)
-	d.mu.Unlock()
-	if queued != 0 {
-		t.Errorf("セグメントの音を %d まとまりデコードしようとしている", queued)
+	if q := queued(); len(q) != 0 {
+		t.Errorf("セグメントの音を %d まとまりデコードしようとしている", len(q))
 	}
 
-	// 変換が終わったら、音を受け取っていない先のセグメント（12 番、24〜26 秒）だけをデコードする
+	// 1 分ごとに照らし合わせる区間を分けても、つながって見える。あとで集めた CM も、受け取った音で照らし合わせ直して見つける
+	// （そのあとに届いた音を数え足しても、前の音の票を数え直す）
+	feed(75)
+	lib.mu.Lock()
+	lib.addLocked(Entry{ID: newID(), Duration: 15, PrintVersion: cmprint.Version, Programs: []string{"番組"}}, cmprint.FromPCM(toPCM(cm2)))
+	lib.mu.Unlock()
+	feed(77)
+	got = d.Get(key, at(0), at(77), all)
+	if r := sinceStart(got.Ranges, start); !nearRanges(got.Ranges, start, [][2]float64{{20, 35}, {55, 70}}) {
+		t.Errorf("CM の区間: %v、[[20 35] [55 70]] のはず", r)
+	}
+	d.mu.Lock()
+	pieces := len(d.directAudio[key])
+	d.mu.Unlock()
+	if c := sinceStart(got.Covered, start); got.Pending || len(c) != 1 || c[0][0] > 0 || c[0][1] < 75 || pieces < 2 {
+		t.Errorf("照らし合わせた区間: %v（Pending %v、区間 %d 個）", c, got.Pending, pieces)
+	}
+	if q := queued(); len(q) != 0 {
+		t.Errorf("セグメントの音を %d まとまりデコードしようとしている", len(q))
+	}
+
+	// 変換が終わったら、音を受け取っていない先のセグメント（37 番、74〜76 秒）だけをデコードする
 	fw.Close()
 	aw.Close()
 	<-done
-	got = d.Get(key, at(0), at(27), all)
-	d.mu.Lock()
-	jobs := append([]liveJob(nil), d.queue...)
-	d.mu.Unlock()
-	if !got.Pending || len(jobs) != 1 || jobs[0].first != 12 || jobs[0].count != 1 || len(jobs[0].segs) != 2 {
+	got = d.Get(key, at(0), at(77), all)
+	jobs := queued()
+	if !got.Pending || len(jobs) != 1 || jobs[0].first != 37 || jobs[0].count != 1 || len(jobs[0].segs) != 2 {
 		t.Errorf("変換が終わったあとにデコードするまとまり: %+v（Pending %v）", jobs, got.Pending)
 	}
 }

@@ -62,41 +62,69 @@ type Match struct {
 // Match は query の指紋と時刻のずれがそろったハッシュが minVotes 以上の CM を、票の多い順に返す。
 // 同じ CM の近いずれ（隣のまとまり）は 1 つにまとめる
 func (x *Index) Match(query []Hash, minVotes int) []Match {
-	type key struct {
-		id  uint32
-		bin int32
-	}
-	type acc struct {
-		votes       int
-		first, last int32
-	}
-	votes := map[key]*acc{}
+	t := NewTally(minVotes)
+	x.Count(t, query)
+	return t.Matches()
+}
+
+type tallyKey struct {
+	id  uint32
+	bin int32
+}
+
+type tallyAcc struct {
+	votes       int
+	first, last int32
+}
+
+// Tally は Match の票。続けて届く指紋（ライブ）を、届いた分だけ数え足せる（前の分を数え直さない）
+type Tally struct {
+	minVotes int
+	votes    map[tallyKey]*tallyAcc
+	// candidates は Matches に出うるもの（隣と合わせて minVotes に届くなら、3 つのうちいちばん多いものは minVotes の 1/3 以上）
+	candidates map[tallyKey]bool
+}
+
+func NewTally(minVotes int) *Tally {
+	return &Tally{minVotes: minVotes, votes: map[tallyKey]*tallyAcc{}, candidates: map[tallyKey]bool{}}
+}
+
+// Count は query の指紋の票を t に足す
+func (x *Index) Count(t *Tally, query []Hash) {
 	for _, q := range query {
 		for _, e := range x.byHash[q.Hash] {
-			k := key{e.id, xmath.FloorDiv(q.T-e.t, offsetBin)}
-			a := votes[k]
+			k := tallyKey{e.id, xmath.FloorDiv(q.T-e.t, offsetBin)}
+			a := t.votes[k]
 			if a == nil {
-				a = &acc{first: q.T, last: q.T}
-				votes[k] = a
+				a = &tallyAcc{first: q.T, last: q.T}
+				t.votes[k] = a
 			}
 			a.votes++
 			a.first, a.last = min(a.first, q.T), max(a.last, q.T)
+			if a.votes*3 >= t.minVotes {
+				t.candidates[k] = true
+			}
 		}
 	}
+}
+
+// Matches は票が minVotes 以上の CM を、票の多い順に返す
+func (t *Tally) Matches() []Match {
 	var out []Match
-	for k, a := range votes {
+	for k := range t.candidates {
+		a := t.votes[k]
 		// 隣のまとまりと合わせて数える（ずれがまとまりの境目にかかったとき）。自分より多い隣があれば、そちらに任せる
 		total := a.votes
 		skip := false
 		for _, d := range []int32{-1, 1} {
-			if n := votes[key{k.id, k.bin + d}]; n != nil {
+			if n := t.votes[tallyKey{k.id, k.bin + d}]; n != nil {
 				if n.votes > a.votes || (n.votes == a.votes && d < 0) {
 					skip = true
 				}
 				total += n.votes
 			}
 		}
-		if skip || total < minVotes {
+		if skip || total < t.minVotes {
 			continue
 		}
 		out = append(out, Match{ID: k.id, Offset: k.bin * offsetBin, Votes: total, First: a.first, Last: a.last})

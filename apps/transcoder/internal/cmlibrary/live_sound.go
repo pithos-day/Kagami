@@ -54,6 +54,9 @@ type audioPiece struct {
 	hashes []cmprint.Hash
 	gen    uint64
 	hits   []liveHit
+	// tally は hashes の票（集めた CM の版 tallyGen の）。届いた指紋だけを数え足す。変換から受け取るところだけが使う
+	tally    *cmprint.Tally
+	tallyGen uint64
 	// open なら変換が続いていて、to の先も音を受け取る
 	open bool
 }
@@ -139,13 +142,15 @@ func (d *LiveDetector) flushAudio(s *frameStream) {
 		p, st.piece = next, next
 		d.directAudio[s.key] = append(d.directAudio[s.key], p)
 	}
-	p.hashes = append(p.hashes, st.hashes...)
+	added := slices.Clone(st.hashes)
+	p.hashes = append(p.hashes, added...)
 	p.to = sec(upTo)
 	st.hashes, st.from = st.hashes[:0], upTo
 	hashes, base := p.hashes, p.base
 	d.mu.Unlock()
 
-	hits, gen := d.lib.matchLive(hashes, base)
+	hits, tally, gen := d.lib.tallyLive(p.tally, p.tallyGen, hashes, added, base)
+	p.tally, p.tallyGen = tally, gen
 
 	d.mu.Lock()
 	defer d.mu.Unlock()

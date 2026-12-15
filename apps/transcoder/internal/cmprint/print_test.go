@@ -3,6 +3,7 @@ package cmprint
 import (
 	"math"
 	"math/rand/v2"
+	"reflect"
 	"testing"
 )
 
@@ -94,5 +95,30 @@ func TestFFT(t *testing.T) {
 		if k == 10 && math.Abs(mag-fftSize/2) > 1e-6 || k != 10 && mag > 1e-6 {
 			t.Errorf("%d: %.3f", k, mag)
 		}
+	}
+}
+
+// TestTally は、指紋を分けて数え足した票が、まとめて照らし合わせたもの（Match）と同じになることを確かめる
+func TestTally(t *testing.T) {
+	idx := NewIndex()
+	for i := range 5 {
+		idx.Add(uint32(i), FromPCM(pcm(synth(uint64(20+i), 15), 1, 0, 1)))
+	}
+	var stream []float64
+	for i := range 5 {
+		stream = append(stream, synth(uint64(40+i), 3.3)...)
+		stream = append(stream, synth(uint64(20+i), 15)...)
+	}
+	query := FromPCM(pcm(stream, 0.5, 0.01, 9))
+	want := idx.Match(query, MinVotes)
+	if len(want) < 5 {
+		t.Fatalf("CM が見つからない: %+v", want)
+	}
+	tally := NewTally(MinVotes)
+	for i := 0; i < len(query); i += 97 {
+		idx.Count(tally, query[i:min(len(query), i+97)])
+	}
+	if got := tally.Matches(); !reflect.DeepEqual(got, want) {
+		t.Errorf("数え足した票: %+v、%+v のはず", got, want)
 	}
 }

@@ -441,18 +441,34 @@ func (d *LiveDetector) pruneLocked() {
 
 // matchLive は指紋（時刻は base ミリ秒からのコマ）の中で見つかった集めた CM と、照らし合わせた集めた CM の版
 func (l *Library) matchLive(query []cmprint.Hash, base int64) ([]liveHit, uint64) {
-	ms := func(t int32) int64 { return base + int64(math.Round(float64(t)/cmprint.FramesPerSecond*1000)) }
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.liveHitsLocked(l.index.Match(query, liveMinVotes), base), l.gen
+}
+
+// tallyLive は matchLive を、票 t に指紋を数え足して求める。t が集めた CM の版 gen の票なら added だけを、
+// そうでなければ（CM が変わった・まだ数えていない）票を作り直して all を数える。返す版は t の版
+func (l *Library) tallyLive(t *cmprint.Tally, gen uint64, all, added []cmprint.Hash, base int64) ([]liveHit, *cmprint.Tally, uint64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if t == nil || gen != l.gen {
+		t, added = cmprint.NewTally(liveMinVotes), all
+	}
+	l.index.Count(t, added)
+	return l.liveHitsLocked(t.Matches(), base), t, l.gen
+}
+
+func (l *Library) liveHitsLocked(matches []cmprint.Match, base int64) []liveHit {
+	ms := func(t int32) int64 { return base + int64(math.Round(float64(t)/cmprint.FramesPerSecond*1000)) }
 	var out []liveHit
-	for _, m := range l.index.Match(query, liveMinVotes) {
+	for _, m := range matches {
 		id, ok := l.byKey[m.ID]
 		if !ok {
 			continue
 		}
 		out = append(out, liveHit{id: id, start: ms(m.Offset), first: ms(m.First), last: ms(m.Last), votes: m.Votes})
 	}
-	return out, l.gen
+	return out
 }
 
 // liveTargets はライブの CM を見つけるのに使う集めた CM（ID ごとの長さ）と、集めた CM の版。
