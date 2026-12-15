@@ -1,7 +1,7 @@
 import type { Tv, TvCommand, TvTransport } from '../api/kagami/tvs.ts';
 import { formatClock, formatProgramTime, liveTimeLabel } from '../features/player/timeline.ts';
 import type { Span } from './cmDetect.ts';
-import { cmSkipTarget } from './cmEffect.ts';
+import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget } from './cmEffect.ts';
 
 /**
  * リモコンの再生バー。TV が報告した再生位置（放送時刻）から、いまの位置を見積もり、動かす先を決める。
@@ -137,9 +137,6 @@ export const seekSettled = (
     snapshotAt(t, receivedAt) > pending.at &&
     Math.abs(t.wall - pending.wall) < SEEK_SETTLED_MS);
 
-/** CM の終わりまでこれより短ければ、リモコンに「CM をスキップ」を出さない（プレイヤーと同じ 2 秒） */
-const CM_SKIP_MIN_REMAINING_MS = 2000;
-
 /**
  * 再生バーに出す CM の区間（0〜1）。ライブはまだ来ていない先（now より後）を切り詰め、バーの外に出たものは捨てる
  */
@@ -168,5 +165,5 @@ export const transportCmSkip = (
 ) => {
   if (live && atLive) return undefined;
   const reachableEnd = live ? Math.min(now, t.ranges?.at(-1)?.[1] ?? now) : t.to;
-  return cmSkipTarget(cm, wall, { minRemaining: CM_SKIP_MIN_REMAINING_MS, reachableEnd });
+  return cmSkipTarget(cm, wall, { minRemaining: CM_SKIP_MIN_REMAINING_SEC * 1000, reachableEnd });
 };

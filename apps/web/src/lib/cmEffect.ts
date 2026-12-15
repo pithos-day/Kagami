@@ -73,6 +73,9 @@ export class ScaledVolume {
   }
 }
 
+/** CM の終わりまでこれより短ければ、スキップしない（秒。プレイヤーの「CM をスキップ」・自動スキップ・リモコンで共通） */
+export const CM_SKIP_MIN_REMAINING_SEC = 2;
+
 /**
  * いまの位置 at が入っている CM の区間の終わり（スキップの行き先）。単位は再生バーの CM の区間と同じ。
  * - 終わりまで minRemaining より短ければ出さない（飛んだ先が少し手前に着いても、もう一度出さない）
