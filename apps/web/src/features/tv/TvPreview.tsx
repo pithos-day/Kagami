@@ -34,7 +34,7 @@ export const TvPreview = ({
 }) => {
   const [muted, setMuted] = useState(true);
   const sound = (
-    <div className="absolute top-1 left-1 z-[1]">
+    <div className="absolute top-1 right-11 z-[1]">
       <IconButton
         label={muted ? t('tv.preview.unmute') : t('tv.preview.mute')}
         onClick={() => setMuted((m) => !m)}
@@ -300,7 +300,7 @@ const FollowTv = ({
   }, [video]);
 
   return waiting ? (
-    <p className="absolute top-2.5 left-1/2 m-0 -translate-x-1/2 rounded bg-black/70 px-2 py-0.5 text-xs whitespace-nowrap text-white/80">
+    <p className="absolute top-12 left-1/2 m-0 -translate-x-1/2 rounded bg-black/70 px-2 py-0.5 text-xs whitespace-nowrap text-white/80">
       {t('tv.preview.syncing')}
     </p>
   ) : null;

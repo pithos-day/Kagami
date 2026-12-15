@@ -8,6 +8,8 @@ import {
   seekSettled,
   seekTarget,
   transportBar,
+  transportCm,
+  transportCmSkip,
   transportLabel,
   transportRatio,
 } from './tvTransport.ts';
@@ -181,5 +183,78 @@ describe('seekTarget', () => {
     expect(seekTarget(1_500_000.4, transport)).toBe(1_500_000);
     expect(seekTarget(1_250_000.7, transport)).toBe(1_200_000);
     expect(Number.isInteger(seekTarget(1_000_000 + 0.37 * 1_000_000, transport))).toBe(true);
+  });
+});
+
+describe('transportCm', () => {
+  const t = { from: 0, to: 1000 };
+  it('バーの中の比にし、外に出たものは捨てる', () => {
+    expect(
+      transportCm(
+        t,
+        [
+          { from: 100, to: 200 },
+          { from: 2000, to: 3000 },
+        ],
+        false,
+        0,
+      ),
+    ).toEqual([{ from: 0.1, to: 0.2 }]);
+  });
+  it('ライブは now より先を切り詰める', () => {
+    expect(
+      transportCm(
+        t,
+        [
+          { from: 100, to: 600 },
+          { from: 700, to: 800 },
+        ],
+        true,
+        500,
+      ),
+    ).toEqual([{ from: 0.1, to: 0.5 }]);
+  });
+  it('CM の区間がなければ undefined', () => {
+    expect(transportCm(t, undefined, false, 0)).toBeUndefined();
+  });
+});
+
+describe('transportCmSkip', () => {
+  const cm = [{ from: 100_000, to: 200_000 }];
+  it('録画は CM の終わりへ飛ぶ', () => {
+    const t = { to: 1_000_000 };
+    expect(transportCmSkip(t, cm, 150_000, { live: false, atLive: false, now: 0 })).toBe(200_000);
+  });
+  it('CM の外や、終わりまで 2 秒もないときは出さない', () => {
+    const t = { to: 1_000_000 };
+    expect(transportCmSkip(t, cm, 50_000, { live: false, atLive: false, now: 0 })).toBeUndefined();
+    expect(transportCmSkip(t, cm, 199_000, { live: false, atLive: false, now: 0 })).toBeUndefined();
+  });
+  it('録画の終わりより先へは飛ばない', () => {
+    expect(
+      transportCmSkip({ to: 180_000 }, cm, 150_000, { live: false, atLive: false, now: 0 }),
+    ).toBeUndefined();
+  });
+  it('ライブの最新にいるときは出さない', () => {
+    const t = { to: 1_000_000 };
+    expect(
+      transportCmSkip(t, cm, 150_000, { live: true, atLive: true, now: 300_000 }),
+    ).toBeUndefined();
+  });
+  it('ライブは受けた区間と now の先へは飛ばない', () => {
+    const t = { to: 1_000_000, ranges: [[0, 300_000]] as [number, number][] };
+    expect(transportCmSkip(t, cm, 150_000, { live: true, atLive: false, now: 400_000 })).toBe(
+      200_000,
+    );
+    expect(
+      transportCmSkip(t, cm, 150_000, { live: true, atLive: false, now: 190_000 }),
+    ).toBeUndefined();
+    expect(
+      transportCmSkip({ to: 1_000_000, ranges: [[0, 180_000]] }, cm, 150_000, {
+        live: true,
+        atLive: false,
+        now: 400_000,
+      }),
+    ).toBeUndefined();
   });
 });

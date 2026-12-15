@@ -37,6 +37,7 @@ import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import { TvControlBar, useTvPlayback } from './TvControlBar.tsx';
 import { TvPreview } from './TvPreview.tsx';
+import { useTvCm } from './useTvCm.ts';
 
 /**
  * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
@@ -154,6 +155,7 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   const program = broadcasting.data?.find((s) => s.channel.id === tv.channelId)?.programs[0];
   // 手元に TV と同じ場面の映像を出すか（このブラウザに覚える）
   const [preview, setPreview] = useStoredFlag('kagami.tv.preview');
+  const cm = useTvCm(tv);
 
   return (
     <div className="flex flex-col gap-4">
@@ -238,6 +240,7 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         programStart={tv.recorded ? undefined : program?.startAt}
         send={send}
         preview={{ on: preview, onToggle: () => setPreview(!preview) }}
+        cm={cm}
       >
         {preview && tv.power && (
           <TvPreview tv={tv} programStart={program?.startAt} programEnd={program?.endAt} />

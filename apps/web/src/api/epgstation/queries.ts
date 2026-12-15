@@ -317,10 +317,12 @@ export const useRecordedList = ({ keyword, page }: { keyword: string; page: numb
       ),
   });
 
-export const useRecorded = (recordedId: number) =>
+/** 録画の情報。enabled でなければ聞かない（TV が録画を流していないときなど） */
+export const useRecorded = (recordedId: number, enabled = true) =>
   useQuery({
     queryKey: [...queryKeys.recorded, recordedId],
     queryFn: () => fetchRecorded(recordedId),
+    enabled,
   });
 
 const fetchRecorded = async (recordedId: number) =>

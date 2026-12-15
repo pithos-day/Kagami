@@ -6,16 +6,20 @@ import {
   MessageSquareText,
   Monitor,
   MonitorOff,
+  SkipForward,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
+import type { Span } from '../../lib/cmDetect.ts';
 import {
   currentTransport,
   estimateWall,
   seekSettled,
   seekTarget,
   transportBar,
+  transportCm,
+  transportCmSkip,
   transportLabel,
   transportPointLabel,
 } from '../../lib/tvTransport.ts';
@@ -72,6 +76,7 @@ export const TvControlBar = ({
   send,
   children,
   preview,
+  cm,
 }: {
   tv: Tv;
   receivedAt: number;
@@ -82,6 +87,8 @@ export const TvControlBar = ({
   children?: ReactNode;
   /** 手元に TV と同じ場面の映像（children）を出すかの切り替え */
   preview?: { on: boolean; onToggle: () => void };
+  /** TV が流しているものの CM の区間（放送時刻）。再生バーに出し、CM の中にいれば「CM をスキップ」を出す */
+  cm?: readonly Span[];
 }) => {
   const now = useNow(250);
   const transport = currentTransport(tv);
@@ -123,10 +130,16 @@ export const TvControlBar = ({
             position: layout.position,
             ranges: layout.ranges,
             maxSeekable: layout.maxSeekable,
+            cm: transportCm(transport, cm, live, now),
             seek: (r) => seekTo(layout.wallAt(r)),
             label: (r) => transportPointLabel(transport, layout.wallAt(r), live, programStart),
           };
         })()
+      : undefined;
+
+  const cmSkip =
+    transport && wall !== undefined
+      ? transportCmSkip(transport, cm, wall, { live, atLive, now })
       : undefined;
 
   const togglePlay = () => send({ transport: { action: paused ? 'play' : 'pause' } });
@@ -186,8 +199,20 @@ export const TvControlBar = ({
           </IconButton>
         </div>
       )}
+      {/* 中央の大きなボタンや操作部と重ならないよう、左上に出す */}
+      {cmSkip !== undefined && (
+        <button
+          type="button"
+          className="absolute top-2 left-2 z-[1] flex items-center gap-1.5 rounded border border-white/30 bg-black/70 py-2 pr-3 pl-4 text-sm text-white enabled:hover:bg-black/85 disabled:opacity-50"
+          disabled={disabled}
+          onClick={() => seekTo(cmSkip)}
+        >
+          {t('player.skipCm')}
+          <SkipForward className="size-4 fill-current" />
+        </button>
+      )}
       {notice && (
-        <p className="absolute top-2 left-1/2 m-0 max-w-[min(24rem,70%)] -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-sm">
+        <p className="absolute top-12 left-1/2 m-0 max-w-[min(24rem,70%)] -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-sm">
           {notice}
         </p>
       )}
