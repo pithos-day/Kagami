@@ -26,7 +26,6 @@ import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
 import type { Span } from '../../lib/cmDetect.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
-import { cmTargetFile } from '../../lib/recordedCm.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
 import {
   nextDatacastKey,
@@ -49,7 +48,7 @@ import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { BroadcastClock } from '../player/BroadcastClock.tsx';
 import { useQualities } from '../player/backend.ts';
 import { attachStoredCaptions } from '../player/captions.ts';
-import { useLiveCm, useRecordedCm } from '../player/cmMarks.ts';
+import { useLiveCm } from '../player/cmMarks.ts';
 import { useCmAutoSkip, useCmEffect } from '../player/cmPlayback.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { PlayerFrame } from '../player/pip.tsx';
@@ -61,9 +60,9 @@ import { seekableEnd, seekRecorded } from '../player/seek.ts';
 import type { Signal } from '../player/session.ts';
 import { isAtLiveEdge, liveBarRange, type Range, rangesFrom } from '../player/timeline.ts';
 import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
-import { fileStartAt, startedLate } from '../recorded/recordingStart.ts';
 import { useWatchProgress } from '../recorded/watchProgress.ts';
 import { useApplyTvPreferences } from './tvPreferences.ts';
+import { useRecordedCmWall } from './useTvCm.ts';
 
 // web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
 const DataBroadcast = lazy(() =>
@@ -543,32 +542,14 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
       report({ status: stalled ? 'stalled' : 'playing' });
     }
   };
-  const fileStart =
-    item && fileStartAt(item, recorded.videoFileId, recorded.archive, duration.data);
-  // CM の区間（ファイルの先頭からの秒）。mp4 にエンコードして検出したものを、その mp4 を流しているときだけ使う
+  // CM の区間（再生位置と同じ放送時刻）
   const cmUsed = useCmUsed();
-  const recordedCm = useRecordedCm({
-    recordedId: recorded.id,
-    targetFileId: cmTargetFile(item?.videoFiles ?? undefined, recorded.archive?.encodedVideoFileId)
-      ?.id,
-    playingFileId: recorded.videoFileId,
+  const { cm, fileStart } = useRecordedCmWall({
+    recorded,
+    item,
     duration: duration.data,
-    lateStart:
-      item !== undefined && fileStart !== undefined && startedLate(item.startAt, fileStart),
     noCm: hasNoCm(channel) || !cmUsed,
-    awaitingFile: false,
   });
-  // 再生位置と同じ放送時刻にする
-  const cm = useMemo(
-    () =>
-      fileStart === undefined || recordedCm.ranges.length === 0
-        ? undefined
-        : recordedCm.ranges.map((r) => ({
-            from: fileStart + r.from * 1000,
-            to: fileStart + r.to * 1000,
-          })),
-    [fileStart, recordedCm.ranges],
-  );
   const clockOn = clockSetting.use();
   const archived =
     recorded.archive?.state === 'done' &&
