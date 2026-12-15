@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
@@ -75,9 +76,14 @@ func DeinterlaceFilter(mode string) string {
 	return mode + ","
 }
 
+// FramesFD は CM の映像の指紋にするコマ（Args の frames）を書くファイル記述子（exec.Cmd の ExtraFiles の 1 つ目）
+const FramesFD = 3
+
 // Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
-// timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く
-func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []string {
+// timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く。
+// frames なら、CM の映像の指紋にするコマ（1 秒に cmvprint.LiveFPS コマの cmvprint.Size 四方のグレー）を FramesFD に書く。
+// セグメントができるのを待たずに CM を見つけるため、エンコードする前の映像から分けて取り出す
+func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, frames bool) []string {
 	thumbnails := e.Thumbnails && toTimeshift
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
@@ -107,7 +113,9 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []st
 
 	s := e.settings()
 	// インターレース解除と、再生の大きさへの縮小・縮小画像への縮小
-	var deinterlace, scale, thumbnail string
+	var deinterlace, scale, thumbnail, frame string
+	// 指紋のコマは、集めた CM の指紋（CPU で元の大きさから縮める）とそろえて、最後は CPU で面積の平均で縮める
+	frameScale := "scale=" + strconv.Itoa(cmvprint.Size) + ":" + strconv.Itoa(cmvprint.Size) + ":flags=area,format=gray"
 	if s.Encoder == encoding.VAAPI {
 		// GPU の解除は 1 種類だけ。縮小画像は GPU で小さくしてから取り出す
 		if s.Deinterlace != "none" {
@@ -115,16 +123,27 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []st
 		}
 		scale = "scale_vaapi=w=" + strconv.Itoa(q.Width) + ":h=" + strconv.Itoa(q.Height)
 		thumbnail = "scale_vaapi=w=320:h=180,hwdownload,format=nv12,setsar=1"
+		frame = "scale_vaapi=w=320:h=180,hwdownload,format=nv12," + frameScale
 	} else {
 		deinterlace = DeinterlaceFilter(s.Deinterlace)
 		scale = "scale=" + size + ",setsar=1"
 		thumbnail = "scale=" + thumbnailSize + ",setsar=1"
+		frame = frameScale
+	}
+	// 解除した映像を分けて、縮小画像（1 秒ごと。ファイル名は先頭からの秒数）と指紋のコマにする
+	labels, chains := []string{"[main]"}, []string{"[main]" + scale + "[v]"}
+	if thumbnails {
+		labels, chains = append(labels, "[thumb]"), append(chains, "[thumb]fps=1,"+thumbnail+"[t]")
+	}
+	if frames {
+		labels = append(labels, "[frame]")
+		chains = append(chains, "[frame]fps="+strconv.Itoa(cmvprint.LiveFPS)+","+frame+"[f]")
 	}
 	// 0:d は tsreadex が字幕を変換した ID3 timed metadata
-	if thumbnails {
-		// 解除した映像を分けて、1 秒ごとに縮小画像にする（ファイル名は先頭からの秒数）
+	if len(labels) > 1 {
+		graph := "[0:v:0]" + deinterlace + "split=" + strconv.Itoa(len(labels)) + strings.Join(labels, "") + ";" + strings.Join(chains, ";")
 		args = append(args,
-			"-filter_complex", "[0:v:0]"+deinterlace+"split=2[main][thumb];[main]"+scale+"[v];[thumb]fps=1,"+thumbnail+"[t]",
+			"-filter_complex", graph,
 			"-map", "[v]", "-map", audioIndex, "-map", "0:d?",
 		)
 	} else {
@@ -175,6 +194,11 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift bool) []st
 		// 書きかけを timeshift が取り込まないよう、書き終えてから名前を付ける
 		args = append(args, "-map", "[t]", "-c:v", "mjpeg", "-q:v", "5",
 			"-f", "image2", "-frame_pts", "1", "-atomic_writing", "1", timeshift.ThumbnailPattern)
+	}
+	if frames {
+		// 1 コマごとに書き出す（溜めると、コマが届くのが数秒遅れる）
+		args = append(args, "-map", "[f]", "-f", "rawvideo", "-fps_mode", "passthrough", "-flush_packets", "1",
+			"pipe:"+strconv.Itoa(FramesFD))
 	}
 	return args
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image/jpeg"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/encoding"
 )
 
@@ -25,7 +27,7 @@ func liveWith(encoder string) encoding.Live {
 
 func TestArgsVAAPILive(t *testing.T) {
 	q, _ := FindQuality("720p")
-	args := Encoder{VAAPIDevice: "/dev/dri/renderD128", Settings: liveWith(encoding.VAAPI)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false)
+	args := Encoder{VAAPIDevice: "/dev/dri/renderD128", Settings: liveWith(encoding.VAAPI)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false, false)
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -58,7 +60,7 @@ func TestArgsVAAPILive(t *testing.T) {
 
 func TestArgsSoftwareRecorded(t *testing.T) {
 	q, _ := FindQuality("480p")
-	args := Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, Probes[1], false)
+	args := Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Recorded, VideoFileID: 2, Position: 90.5}, q, Probes[1], false, false)
 	joined := strings.Join(args, " ")
 
 	for _, want := range []string{
@@ -86,11 +88,11 @@ func TestArgsSoftwareRecorded(t *testing.T) {
 
 func TestArgsSubAudio(t *testing.T) {
 	q, _ := FindQuality("720p")
-	joined := strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q, Probes[0], false), " ")
+	joined := strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1, Audio: SubAudio}, q, Probes[0], false, false), " ")
 	if !strings.Contains(joined, "-dual_mono_mode sub") || !strings.Contains(joined, "-map 0:a:1") {
 		t.Errorf("副音声は第 2 音声の右: %s", joined)
 	}
-	joined = strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false), " ")
+	joined = strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false, false), " ")
 	if !strings.Contains(joined, "-dual_mono_mode main") || !strings.Contains(joined, "-map 0:a:0") {
 		t.Errorf("既定は主音声: %s", joined)
 	}
@@ -140,19 +142,19 @@ func TestArgsFollowEncodingSettings(t *testing.T) {
 		t.Fatalf("設定のビットレートで、解像度はそのまま: %+v", q)
 	}
 	s.Live.Encoder = encoding.Software
-	soft := strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false), " ")
+	soft := strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false, false), " ")
 	for _, want := range []string{"-vf scale=1280:720,setsar=1", "-preset fast -profile:v main", "-b:v 4500k -maxrate 6000k -bufsize 9000k"} {
 		if !strings.Contains(soft, want) {
 			t.Fatalf("%q がない: %s", want, soft)
 		}
 	}
 	s.Live.Encoder = encoding.VAAPI
-	gpu := strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false), " ")
+	gpu := strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false, false), " ")
 	if !strings.Contains(gpu, "-vf scale_vaapi=w=1280:h=720 -c:v h264_vaapi -profile:v main") || strings.Contains(gpu, "-preset") {
 		t.Fatalf("GPU は解除せず、プリセットも使わない: %s", gpu)
 	}
 	s.Live.Encoder, s.Live.Deinterlace = encoding.Software, "bwdif"
-	soft = strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false), " ")
+	soft = strings.Join(Encoder{Settings: s.Live}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], false, false), " ")
 	if !strings.Contains(soft, "-vf bwdif,scale=1280:720,setsar=1") {
 		t.Fatalf("bwdif で解除する: %s", soft)
 	}
@@ -161,7 +163,7 @@ func TestArgsFollowEncodingSettings(t *testing.T) {
 func TestArgsThumbnails(t *testing.T) {
 	q, _ := FindQuality("720p")
 	gpu := strings.Join(Encoder{VAAPIDevice: "/dev/dri/renderD128", Settings: liveWith(encoding.VAAPI), Thumbnails: true}.
-		Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], true), " ")
+		Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], true, false), " ")
 	for _, want := range []string{
 		"-filter_complex [0:v:0]deinterlace_vaapi,split=2[main][thumb];[main]scale_vaapi=w=1280:h=720[v];[thumb]fps=1,scale_vaapi=w=320:h=180,hwdownload,format=nv12,setsar=1[t]",
 		"-map [v] -map 0:a:0 -map 0:d?",
@@ -177,9 +179,71 @@ func TestArgsThumbnails(t *testing.T) {
 	}
 	// 巻き戻しに残さない変換（録画の再生）では書かない
 	rec := strings.Join(Encoder{Settings: liveWith(encoding.Software), Thumbnails: true}.
-		Args(Source{Kind: Recorded, VideoFileID: 2}, q, Probes[0], false), " ")
+		Args(Source{Kind: Recorded, VideoFileID: 2}, q, Probes[0], false, false), " ")
 	if strings.Contains(rec, "thumb") || !strings.Contains(rec, "-vf yadif,scale=1280:720,setsar=1") {
 		t.Errorf("録画の再生: %s", rec)
+	}
+}
+
+func TestArgsFrames(t *testing.T) {
+	q, _ := FindQuality("720p")
+	gpu := strings.Join(Encoder{VAAPIDevice: "/dev/dri/renderD128", Settings: liveWith(encoding.VAAPI), Thumbnails: true}.
+		Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], true, true), " ")
+	for _, want := range []string{
+		"split=3[main][thumb][frame];",
+		// GPU で小さくしてから取り出し、集めた CM の指紋と同じく CPU で面積の平均で縮める
+		"[frame]fps=10,scale_vaapi=w=320:h=180,hwdownload,format=nv12,scale=32:32:flags=area,format=gray[f]",
+		"-map [f] -f rawvideo -fps_mode passthrough -flush_packets 1 pipe:3",
+	} {
+		if !strings.Contains(gpu, want) {
+			t.Errorf("GPU に %q がない: %s", want, gpu)
+		}
+	}
+	// 縮小画像を書かないときも、映像を分ける
+	soft := strings.Join(Encoder{Settings: liveWith(encoding.Software)}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[0], true, true), " ")
+	if !strings.Contains(soft, "-filter_complex [0:v:0]yadif,split=2[main][frame];[main]scale=1280:720,setsar=1[v];[frame]fps=10,scale=32:32:flags=area,format=gray[f]") ||
+		strings.Contains(soft, "-vf") {
+		t.Errorf("CPU: %s", soft)
+	}
+}
+
+// TestFramesWithFFmpeg は ffmpeg で、ライブの変換と一緒に指紋のコマを FramesFD に書く
+func TestFramesWithFFmpeg(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg がありません")
+	}
+	in, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-f", "lavfi", "-i", "testsrc2=s=1440x1080:r=30000/1001:d=3", "-f", "lavfi", "-i", "sine=d=3",
+		"-c:v", "mpeg2video", "-c:a", "aac", "-f", "mpegts", "pipe:1").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, _ := FindQuality("480p")
+	s := liveWith(encoding.Software)
+	s.Preset = "ultrafast"
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	cmd := exec.Command(ffmpeg, Encoder{Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], true, true)...)
+	cmd.Dir = t.TempDir()
+	cmd.Stdin = bytes.NewReader(in)
+	cmd.ExtraFiles = []*os.File{w}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	frames, _ := io.ReadAll(r)
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	// 3 秒を 1 秒に 10 コマ
+	if n := len(frames) / cmvprint.FrameBytes; len(frames)%cmvprint.FrameBytes != 0 || n < 28 || n > 31 {
+		t.Fatalf("コマが %d バイト（%d コマ）", len(frames), n)
 	}
 }
 
@@ -199,7 +263,7 @@ func TestThumbnailsWithFFmpeg(t *testing.T) {
 	q, _ := FindQuality("480p")
 	s := liveWith(encoding.Software)
 	s.Preset = "ultrafast"
-	cmd := exec.Command(ffmpeg, Encoder{Settings: s, Thumbnails: true}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], true)...)
+	cmd := exec.Command(ffmpeg, Encoder{Settings: s, Thumbnails: true}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], true, false)...)
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(in)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -243,7 +307,7 @@ func TestAudioGapWithFFmpeg(t *testing.T) {
 	q, _ := FindQuality("480p")
 	s := liveWith(encoding.Software)
 	s.Preset = "ultrafast"
-	cmd := exec.Command(ffmpeg, Encoder{Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], false)...)
+	cmd := exec.Command(ffmpeg, Encoder{Settings: s}.Args(Source{Kind: Live, ChannelID: 1}, q, Probes[1], false, false)...)
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(in)
 	if out, err := cmd.CombinedOutput(); err != nil {

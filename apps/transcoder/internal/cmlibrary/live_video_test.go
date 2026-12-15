@@ -3,6 +3,7 @@ package cmlibrary
 import (
 	"context"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -76,16 +77,19 @@ func (f fakeVideo) SegmentsFrames(_ context.Context, paths []string, fps string)
 	}
 	var out []byte
 	for k := range 20 {
-		t := float64(i)*liveSegment + float64(k)/10
-		frame := videoFrame(1000+uint64(t*10), 0) // 本編
-		for _, c := range f.live {
-			if t >= c.from && t < c.from+c.duration {
-				frame = videoFrame(c.seed, int((t-c.from)*fakeClipFPS+0.5))
-			}
-		}
-		out = append(out, frame...)
+		out = append(out, f.liveFrame(float64(i)*liveSegment+float64(k)/10)...)
 	}
 	return out, nil
+}
+
+// liveFrame はライブの放送の始まりから t 秒のコマ
+func (f fakeVideo) liveFrame(t float64) []byte {
+	for _, c := range f.live {
+		if t >= c.from && t < c.from+c.duration {
+			return videoFrame(c.seed, int((t-c.from)*fakeClipFPS+0.5))
+		}
+	}
+	return videoFrame(1000+uint64(math.Round(t*10)), 0) // 本編
 }
 
 // noAudio は音を読めない LiveAudio（照らし合わせた区間は、映像の指紋の分だけになる）
@@ -117,38 +121,10 @@ func (videoSegments) SegmentPath(_, name string) (string, bool) { return "/seg/"
 // TestLiveVideo は、集めた CM の映像の指紋で、ライブの CM を 1 コマから見つけることを確かめる。
 // CM が続けて流れたとき、次の CM の最初の 1 コマしか受信していなくても、次の CM の区間を CM の長さの分まで返す
 func TestLiveVideo(t *testing.T) {
-	lib, err := Open(t.TempDir(), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	clips := map[string]uint64{}
-	lib.mu.Lock()
-	for _, seed := range []uint64{1, 2} {
-		e := Entry{ID: newID(), Duration: 15, Padding: 1, HasVideo: true, Programs: []string{"番組"}}
-		if err := os.MkdirAll(filepath.Join(lib.dir, e.ID), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := lib.saveEntryLocked(e); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(lib.dir, e.ID, printFile), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		clips[e.ID] = seed
-		lib.addLocked(e, nil)
-	}
-	lib.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	lib, clips := newVideoLibrary(t, ctx, 1, 2)
 	video := fakeVideo{clips: clips, live: []videoCM{{1, 10.75, 15}, {2, 25.75, 15}}}
-	go lib.RunVideoPrints(ctx, video)
-	deadline := time.Now().Add(10 * time.Second)
-	for lib.videoIndex().Len() < 2*13*29 {
-		if time.Now().After(deadline) {
-			t.Fatalf("映像の指紋を作り終えません: %d コマ", lib.videoIndex().Len())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 	// 作った指紋はファイルに残り、開き直しても読む
 	again, err := Open(lib.dir, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -229,4 +205,39 @@ func TestLiveRangesVideo(t *testing.T) {
 	if len(got) != 1 || got[0] != [2]int64{10_000, 25_000} {
 		t.Errorf("音だけの一致: %v", got)
 	}
+}
+
+// newVideoLibrary は、seeds の 15 秒の CM（映像の指紋つき）を集めたライブラリ。clips は CM の ID ごとの seed
+func newVideoLibrary(t *testing.T, ctx context.Context, seeds ...uint64) (*Library, map[string]uint64) {
+	t.Helper()
+	lib, err := Open(t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clips := map[string]uint64{}
+	lib.mu.Lock()
+	for _, seed := range seeds {
+		e := Entry{ID: newID(), Duration: 15, Padding: 1, HasVideo: true, Programs: []string{"番組"}}
+		if err := os.MkdirAll(filepath.Join(lib.dir, e.ID), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.saveEntryLocked(e); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lib.dir, e.ID, printFile), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		clips[e.ID] = seed
+		lib.addLocked(e, nil)
+	}
+	lib.mu.Unlock()
+	go lib.RunVideoPrints(ctx, fakeVideo{clips: clips})
+	deadline := time.Now().Add(10 * time.Second)
+	for lib.videoIndex().Len() < len(seeds)*13*29 {
+		if time.Now().After(deadline) {
+			t.Fatalf("映像の指紋を作り終えません: %d コマ", lib.videoIndex().Len())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return lib, clips
 }

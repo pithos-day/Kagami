@@ -117,11 +117,16 @@ type LiveDetector struct {
 	vqueue   []videoJob
 	vwake    chan struct{}
 	watching map[string]time.Time
+	// direct は変換から受け取ったコマで照らし合わせた区間（key ごとに時刻の順）
+	direct map[string][]*videoSeg
+
+	// changed は区間が変わったかもしれないときに閉じて、作り直す（Changed）
+	changed chan struct{}
 }
 
 func NewLiveDetector(lib *Library, win LiveSegments, audio LiveAudio, logger *slog.Logger) *LiveDetector {
 	return &LiveDetector{lib: lib, win: win, audio: audio, logger: logger, now: time.Now,
-		chunks: map[string]map[int64]*liveChunk{}, queued: map[string]bool{}, wake: make(chan struct{}, 1)}
+		chunks: map[string]map[int64]*liveChunk{}, queued: map[string]bool{}, wake: make(chan struct{}, 1), changed: make(chan struct{})}
 }
 
 func segmentSeq(name string) (int64, bool) {
@@ -357,6 +362,7 @@ func (d *LiveDetector) Run(ctx context.Context) {
 		if old := d.chunks[job.key][job.first]; c.failedAt.IsZero() || old == nil || !old.failedAt.IsZero() {
 			d.chunks[job.key][job.first] = c
 		}
+		d.notifyLocked()
 		d.mu.Unlock()
 		if ctx.Err() != nil {
 			return
@@ -409,6 +415,7 @@ func (d *LiveDetector) pruneLocked() {
 		}
 	}
 	d.pruneVideoLocked(cutoff)
+	d.pruneDirectLocked(cutoff)
 }
 
 // matchLive は指紋（時刻は base ミリ秒からのコマ）の中で見つかった集めた CM と、照らし合わせた集めた CM の版
@@ -440,4 +447,17 @@ func (l *Library) liveTargets(f LiveFilter) (map[string]float64, uint64) {
 		}
 	}
 	return out, l.gen
+}
+
+// Changed は、区間が変わったかもしれないとき（指紋にし終えた・コマが集めた CM と一致した）に閉じるチャネル。
+// 閉じたら、もう一度 Changed を呼んで次を待つ
+func (d *LiveDetector) Changed() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.changed
+}
+
+func (d *LiveDetector) notifyLocked() {
+	close(d.changed)
+	d.changed = make(chan struct{})
 }

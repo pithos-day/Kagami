@@ -27,3 +27,11 @@ func MinTime(a, b time.Time) time.Time {
 	}
 	return b
 }
+
+// Abs は v の絶対値
+func Abs[T int | int64](v T) T {
+	if v < 0 {
+		return -v
+	}
+	return v
+}

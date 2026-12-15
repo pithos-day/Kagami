@@ -19,6 +19,8 @@ const (
 	FrameBytes = Size * Size
 	// Version は指紋の作り方の版。変えたら、集めた CM の指紋は作り直す
 	Version = 1
+	// LiveFPS はライブのコマを指紋にする間隔（1 秒あたり）
+	LiveFPS = 10
 
 	coef = 16
 	// 画素の標準偏差がこれより小さいコマ（絵柄のないコマ）は指紋にしない

@@ -17,8 +17,6 @@ import (
 // （3 時間分のセグメントを 1 本ずつデコードしない。指紋は覚えておくだけなので、起動し直すとまた作ることになる）
 
 const (
-	// liveVideoFPS はライブのコマを指紋にする間隔（1 秒あたり）
-	liveVideoFPS = 10
 	// 画面に聞かれてからこの間は、聞かれなくても新しいセグメントを指紋にする
 	liveVideoFollow = 30 * time.Second
 	// いまからこれより前に終わったセグメントは、映像の指紋にしない（音の指紋に任せる）
@@ -58,31 +56,39 @@ func (d *LiveDetector) UseVideo(v LiveVideo) {
 	d.vqueued = map[string]bool{}
 	d.watching = map[string]time.Time{}
 	d.vwake = make(chan struct{}, 1)
+	d.direct = map[string][]*videoSeg{}
 }
 
 // getVideoLocked は segs のうち from より後に終わるものの、映像で見つけた CM と照らし合わせを終えた区間。
 // いま受信しているあたりで指紋にしていないセグメントは、作るのを頼む。
 // 映像の指紋はすぐ作るので、まだ作っていなくても Pending にしない（Pending だと画面が聞き直す間隔を延ばす）
+// 変換から受け取ったコマ（live_frames.go）で照らし合わせた区間のセグメントは、指紋にしない
 func (d *LiveDetector) getVideoLocked(key string, segs []timeshift.Segment, from time.Time, vi cmvprint.Index) (hits []liveHit, covered [][2]int64) {
 	d.watching[key] = d.now()
 	recent := d.now().Add(-liveVideoRecent)
 	m := d.vsegs[key]
 	queued := false
+	direct := d.directCoveredLocked(key)
+	for _, vs := range d.direct[key] {
+		if vs.to < from.UnixMilli() {
+			continue
+		}
+		d.refreshVideoLocked(vs, vi)
+		hits = append(hits, vs.hits...)
+	}
+	covered = append(covered, direct...)
 	for _, s := range segs {
 		if s.End().Before(from) {
 			continue
 		}
 		vs := m[s.Name]
 		if vs != nil && vs.failedAt.IsZero() {
-			if vs.upTo < vi.Len() {
-				vs.hits = append(vs.hits, d.lib.videoHits(vi.Match(vs.queries, vs.upTo))...)
-				vs.upTo = vi.Len()
-			}
+			d.refreshVideoLocked(vs, vi)
 			hits = append(hits, vs.hits...)
 			covered = append(covered, [2]int64{vs.from, vs.to})
 			continue
 		}
-		if (vs != nil && d.now().Sub(vs.failedAt) < liveChunkRetryAfter) || s.End().Before(recent) {
+		if (vs != nil && d.now().Sub(vs.failedAt) < liveChunkRetryAfter) || s.End().Before(recent) || spanCovered(direct, s.Start.UnixMilli(), s.End().UnixMilli()) {
 			continue
 		}
 		if d.queueVideoLocked(key, s) {
@@ -125,8 +131,9 @@ func (d *LiveDetector) followVideo() {
 	for _, key := range keys {
 		segs := d.win.Window(key, now.Add(-liveVideoRecent), now.Add(time.Minute))
 		d.mu.Lock()
+		direct := d.directCoveredLocked(key)
 		for _, s := range segs {
-			if d.vsegs[key][s.Name] == nil {
+			if d.vsegs[key][s.Name] == nil && !spanCovered(direct, s.Start.UnixMilli(), s.End().UnixMilli()) {
 				d.queueVideoLocked(key, s)
 			}
 		}
@@ -157,6 +164,12 @@ func (d *LiveDetector) RunVideo(ctx context.Context) {
 			}
 			job = d.vqueue[i]
 			d.vqueue = slices.Delete(d.vqueue, i, i+1)
+			// 頼んだあとに、変換から受け取ったコマで照らし合わせ終えたものは指紋にしない
+			if spanCovered(d.directCoveredLocked(job.key), job.seg.Start.UnixMilli(), job.seg.End().UnixMilli()) {
+				delete(d.vqueued, videoJobID(job.key, job.seg.Name))
+				d.mu.Unlock()
+				continue
+			}
 		}
 		d.mu.Unlock()
 		if !ok {
@@ -176,6 +189,7 @@ func (d *LiveDetector) RunVideo(ctx context.Context) {
 			d.vsegs[job.key] = map[string]*videoSeg{}
 		}
 		d.vsegs[job.key][job.seg.Name] = vs
+		d.notifyLocked()
 		d.mu.Unlock()
 		if ctx.Err() != nil {
 			return
@@ -189,7 +203,7 @@ func liveVideoQueries(raw []byte, start time.Time, seconds float64) []cmvprint.Q
 	end := base + int64(seconds*1000)
 	var out []cmvprint.Query
 	for k := 0; (k+1)*cmvprint.FrameBytes <= len(raw); k++ {
-		at := base + int64(k)*1000/liveVideoFPS
+		at := base + int64(k)*1000/cmvprint.LiveFPS
 		if at >= end {
 			break
 		}
@@ -209,7 +223,7 @@ func (d *LiveDetector) analyzeVideo(ctx context.Context, job videoJob) *videoSeg
 	if !ok {
 		return failed
 	}
-	raw, err := d.video.SegmentsFrames(ctx, []string{path}, strconv.Itoa(liveVideoFPS))
+	raw, err := d.video.SegmentsFrames(ctx, []string{path}, strconv.Itoa(cmvprint.LiveFPS))
 	if err != nil {
 		d.logger.Debug("ライブの映像を指紋にできません", "key", job.key, "segment", s.Name, "err", err)
 		return failed
@@ -250,5 +264,13 @@ func (d *LiveDetector) pruneVideoLocked(cutoff int64) {
 		if len(m) == 0 {
 			delete(d.vsegs, key)
 		}
+	}
+}
+
+// refreshVideoLocked は、指紋にしたあとに集めた CM が増えていれば、増えた分と照らし合わせる
+func (d *LiveDetector) refreshVideoLocked(vs *videoSeg, vi cmvprint.Index) {
+	if vs.upTo < vi.Len() {
+		vs.hits = append(vs.hits, d.lib.videoHits(vi.Match(vs.queries, vs.upTo))...)
+		vs.upTo = vi.Len()
 	}
 }
