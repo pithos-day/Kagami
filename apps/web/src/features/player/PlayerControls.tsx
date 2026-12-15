@@ -466,7 +466,7 @@ export const PlayerControls = ({
       // 時計とメニューの大きさをプレイヤーの大きさから決める（コンテナクエリ）
       className={cn(
         'absolute inset-0 flex flex-col justify-end outline-none select-none [container-type:size]',
-        !visible && !menuOpen && 'cursor-none',
+        !controlsShown && 'cursor-none',
       )}
       // タッチでは指が少し動いただけでも pointermove が来るので、操作部を出すのはマウスのときだけにする
       onPointerMove={(e) => {
@@ -514,7 +514,7 @@ export const PlayerControls = ({
         timeline={timeline}
         fragments={fragments}
         paused={playback.paused}
-        shown={visible || menuOpen}
+        shown={controlsShown}
         onPlay={() => {
           togglePlay();
           show();
@@ -533,7 +533,7 @@ export const PlayerControls = ({
         ref={controlsRef}
         className={cn(
           'relative bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-8 pb-2 text-white transition-opacity duration-200',
-          visible || menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
+          controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
         <SeekBar
