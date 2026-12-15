@@ -56,7 +56,7 @@ import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandl
 import { autoSkipCmSetting, clockSetting, cmEffectSetting } from '../player/playerPrefs.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { signalLevel } from '../player/SignalBars.tsx';
-import { seekableEnd, seekRecorded } from '../player/seek.ts';
+import { liveEdge, seekRecorded } from '../player/seek.ts';
 import type { Signal } from '../player/session.ts';
 import { isAtLiveEdge, liveBarRange, type Range, rangesFrom } from '../player/timeline.ts';
 import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
@@ -1008,7 +1008,7 @@ const TvLiveTransport = ({
     [programStart, programEnd],
   );
   const { video, hls } = media;
-  const edge = () => hls?.liveSyncPosition ?? seekableEnd(video);
+  const edge = () => liveEdge(video, hls);
   return (
     <>
       <LivePlaybackHandle media={media} timeline={timeline} handle={handle} />
@@ -1109,7 +1109,7 @@ const TvCm = ({
  */
 const liveReachableEnd = (media: Media, handle: PlaybackHandle | undefined) => {
   const wall = handle?.wallTime();
-  const edge = media.hls?.liveSyncPosition ?? seekableEnd(media.video);
+  const edge = liveEdge(media.video, media.hls);
   if (isAtLiveEdge({ wall, now: Date.now(), currentTime: media.video.currentTime, edge })) {
     return Number.NEGATIVE_INFINITY;
   }

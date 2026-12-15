@@ -1,5 +1,6 @@
 /** 操作部のシーク。ライブは放送時刻で、録画は録画の先頭からの秒で動く */
 
+import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
 import {
   chaseWallTime,
@@ -57,6 +58,10 @@ export const seekableStart = (video: HTMLVideoElement) =>
   video.seekable.length > 0 ? video.seekable.start(0) : 0;
 export const seekableEnd = (video: HTMLVideoElement) =>
   video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : video.duration || 0;
+
+/** ライブの最新の位置（video の秒）。hls.js があればその追いかける位置、なければシークできるいちばん先 */
+export const liveEdge = (video: HTMLVideoElement, hls: Media['hls']) =>
+  hls?.liveSyncPosition ?? seekableEnd(video);
 
 /** 録画のシーク。変換済みの範囲なら video の中で動き、それより先は変換し直す */
 export const seekRecorded = (

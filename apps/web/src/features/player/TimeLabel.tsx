@@ -1,7 +1,7 @@
 import { LiveButton } from './controlButtons.tsx';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
-import { liveWallTime, seekableEnd } from './seek.ts';
+import { liveEdge, liveWallTime } from './seek.ts';
 import {
   formatClock,
   formatProgramTime,
@@ -26,7 +26,7 @@ export const TimeLabel = ({
 
   if (timeline.kind === 'live') {
     const at = liveWallTime(video, fragments, timeline);
-    const edge = hls?.liveSyncPosition ?? seekableEnd(video);
+    const edge = liveEdge(video, hls);
     // 録画から再生しているときは、ライブに戻れるようにいつも押せるようにする
     const onLive = isPlayingRecording(timeline.recording) ? timeline.recording.onLive : undefined;
     const atEdge =

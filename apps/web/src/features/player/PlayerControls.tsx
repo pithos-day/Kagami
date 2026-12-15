@@ -52,6 +52,7 @@ import {
 } from './SettingsMenu.tsx';
 import {
   applyLiveSeek,
+  liveEdge,
   liveWallTime,
   seekableEnd,
   seekableStart,
@@ -216,9 +217,7 @@ export const PlayerControls = ({
     if (timeline.kind === 'file') return video.duration;
     if (atLiveEdge(video, hls, fragments, timeline)) return Number.NEGATIVE_INFINITY;
     if (isPlayingRecording(timeline.recording)) return Date.now();
-    return (
-      wallTimeAt(fragments, hls?.liveSyncPosition ?? seekableEnd(video)) ?? Number.NEGATIVE_INFINITY
-    );
+    return wallTimeAt(fragments, liveEdge(video, hls)) ?? Number.NEGATIVE_INFINITY;
   };
   /** いまの位置の CM の終わり（CM の区間と同じ単位）。飛べなければ undefined */
   const currentCmSkipTarget = () =>
@@ -399,7 +398,7 @@ export const PlayerControls = ({
   const goLive = () => {
     if (timeline.kind !== 'live') return;
     if (playingRecording) timeline.recording?.onLive();
-    else video.currentTime = hls?.liveSyncPosition ?? seekableEnd(video);
+    else video.currentTime = liveEdge(video, hls);
   };
   /** 音量を next にして覚える（0 ならミュート、それ以外ならミュートを解く） */
   const setVolume = (next: number) => {
@@ -797,7 +796,7 @@ const atLiveEdge = (
     wall: liveWallTime(video, fragments, timeline),
     now: Date.now(),
     currentTime: video.currentTime,
-    edge: hls?.liveSyncPosition ?? seekableEnd(video),
+    edge: liveEdge(video, hls),
   });
 };
 
