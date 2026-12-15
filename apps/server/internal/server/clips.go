@@ -162,15 +162,12 @@ var errClipLength = fmt.Errorf("クリップの長さは %d〜%d 秒にしてく
 
 // clipRecorded はクリップを作るときに EPGStation から読む録画の情報
 type clipRecorded struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	ChannelID  int64  `json:"channelId"`
-	StartAt    int64  `json:"startAt"`
-	EndAt      int64  `json:"endAt"`
-	VideoFiles []struct {
-		ID   int64  `json:"id"`
-		Type string `json:"type"`
-	} `json:"videoFiles"`
+	ID         int64              `json:"id"`
+	Name       string             `json:"name"`
+	ChannelID  int64              `json:"channelId"`
+	StartAt    int64              `json:"startAt"`
+	EndAt      int64              `json:"endAt"`
+	VideoFiles []archiveVideoFile `json:"videoFiles"`
 }
 
 func (srv *Server) createClip(w http.ResponseWriter, r *http.Request) {
@@ -231,12 +228,7 @@ func (srv *Server) createClip(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
 			return
 		}
-		i := slices.IndexFunc(rec.VideoFiles, func(f struct {
-			ID   int64  `json:"id"`
-			Type string `json:"type"`
-		}) bool {
-			return f.ID == body.VideoFileID
-		})
+		i := slices.IndexFunc(rec.VideoFiles, func(f archiveVideoFile) bool { return f.ID == body.VideoFileID })
 		if i < 0 {
 			writeError(w, http.StatusBadRequest, "録画のファイルの指定が正しくありません")
 			return
