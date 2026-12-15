@@ -1,5 +1,5 @@
 import { Palette, Plus, Power } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
@@ -18,8 +18,12 @@ import { Input } from '../../components/ui/input.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   channelControl,
+  dropPending,
+  type PendingSettings,
+  pendingSettings,
   powerUnavailableReason,
   remoteUnavailableReason,
+  settlePending,
   tvRemoteState,
 } from '../../lib/tvRemote.ts';
 import { useStoredFlag } from '../../lib/useStoredFlag.ts';
@@ -132,8 +136,20 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   const control = useControlTv();
   const status = useTvStatusLabel(tv);
   const unavailable = remoteUnavailableReason(tv);
-  const disabled = unavailable !== undefined || control.isPending;
-  const send = (c: TvControl) => control.mutate({ id: tv.id, control: c });
+  // 送っているあいだも押せるままにする（押せなくすると、そのたびに操作部が薄くなってちらつく）
+  const disabled = unavailable !== undefined;
+  // 音量・字幕・実況コメントは押した時点で表示を変え、TV の状態が届いたら合わせる。失敗したら戻す
+  const [pending, setPending] = useState<PendingSettings>({});
+  useEffect(() => setPending((p) => settlePending(p, tv.settings)), [tv.settings]);
+  const send = (c: TvControl) => {
+    const patch = pendingSettings(c);
+    if (Object.keys(patch).length > 0) setPending((p) => ({ ...p, ...patch }));
+    control.mutate(
+      { id: tv.id, control: c },
+      { onError: () => setPending((p) => dropPending(p, patch)) },
+    );
+  };
+  const shown: Tv = { ...tv, settings: { ...tv.settings, ...pending } };
   const broadcasting = useBroadcasting();
   const program = broadcasting.data?.find((s) => s.channel.id === tv.channelId)?.programs[0];
   // 手元に TV と同じ場面の映像を出すか（このブラウザに覚える）
@@ -216,7 +232,7 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
 
       {/* プレイヤーと同じ操作部。ライブのタイムシフトも録画も、同じ操作で動かす */}
       <TvControlBar
-        tv={tv}
+        tv={shown}
         receivedAt={receivedAt}
         disabled={disabled}
         programStart={tv.recorded ? undefined : program?.startAt}

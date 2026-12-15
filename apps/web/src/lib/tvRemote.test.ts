@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   channelControl,
+  dropPending,
   nextDatacastKey,
+  pendingSettings,
   playOnTvUnavailableReason,
   powerUnavailableReason,
   reachedRecordedEnd,
   recordedControl,
   remoteUnavailableReason,
   retryDelay,
+  settlePending,
   tvDatacastReport,
   tvRemoteState,
   tvStartPosition,
@@ -150,5 +153,25 @@ describe('reachedRecordedEnd', () => {
   it('長さが分からなければ終わっていない', () => {
     expect(reachedRecordedEnd(1800, undefined)).toBe(false);
     expect(reachedRecordedEnd(1800, Number.NaN)).toBe(false);
+  });
+});
+
+describe('pendingSettings / settlePending / dropPending', () => {
+  it('音量・消音・字幕・実況コメントだけを、押した時点で効かせる', () => {
+    expect(pendingSettings({ captions: true, channelId: 5 })).toEqual({ captions: true });
+    expect(pendingSettings({ volume: 30, muted: false })).toEqual({ volume: 30, muted: false });
+  });
+
+  it('TV の状態が同じ値になった項目を外し、外すものがなければ同じものを返す', () => {
+    const pending = { captions: true, volume: 30 };
+    expect(settlePending(pending, { volume: 30, captions: false })).toEqual({ captions: true });
+    expect(settlePending(pending, { volume: 50 })).toBe(pending);
+    // 届いていない（undefined の）on / off はオフとみなす
+    expect(settlePending({ comments: false }, { volume: 50 })).toEqual({});
+  });
+
+  it('失敗した操作の値だけを外す', () => {
+    expect(dropPending({ captions: true, volume: 30 }, { captions: true })).toEqual({ volume: 30 });
+    expect(dropPending({ captions: false }, { captions: true })).toEqual({ captions: false });
   });
 });

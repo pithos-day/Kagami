@@ -1,4 +1,4 @@
-import type { TvDatacast, TvKey } from '../api/kagami/tvs.ts';
+import type { TvControl, TvDatacast, TvKey, TvSettings } from '../api/kagami/tvs.ts';
 import type { KeyGroup, RemoteState } from '../features/datacast/remote.ts';
 import { resumePosition } from '../features/recorded/watchProgress.ts';
 import { t } from '../i18n/index.ts';
@@ -92,3 +92,42 @@ export const tvRemoteState = (datacast: TvDatacast | undefined): RemoteState | u
  */
 export const nextDatacastKey = (seen: number, key: TvKey | undefined) =>
   key && key.seq > seen ? key.key : undefined;
+
+/** 押した時点で手元の表示に効かせる TV の設定（音量・消音・字幕・実況コメント） */
+export type PendingSettings = Partial<
+  Pick<TvSettings, 'volume' | 'muted' | 'captions' | 'comments'>
+>;
+
+const PENDING_KEYS = ['volume', 'muted', 'captions', 'comments'] as const;
+
+/** 送る操作のうち、押した時点で手元の表示に効かせる設定 */
+export const pendingSettings = (control: TvControl): PendingSettings => {
+  const out: PendingSettings = {};
+  for (const key of PENDING_KEYS) {
+    if (control[key] !== undefined) Object.assign(out, { [key]: control[key] });
+  }
+  return out;
+};
+
+/**
+ * TV の状態が届いたあと、まだ手元で効かせておく設定。届いた値が同じになった項目は外す。
+ * 外すものがなければ同じものを返す（state に入れても描き直さない）
+ */
+export const settlePending = (pending: PendingSettings, settings: TvSettings): PendingSettings => {
+  const settled = PENDING_KEYS.filter(
+    (key) => pending[key] !== undefined && (settings[key] ?? false) === pending[key],
+  );
+  if (settled.length === 0) return pending;
+  const next = { ...pending };
+  for (const key of settled) delete next[key];
+  return next;
+};
+
+/** 送るのに失敗した操作の設定を外す（届いている TV の状態に戻す）。ほかの操作で変えたものは残す */
+export const dropPending = (pending: PendingSettings, failed: PendingSettings): PendingSettings => {
+  const next = { ...pending };
+  for (const key of PENDING_KEYS) {
+    if (failed[key] !== undefined && next[key] === failed[key]) delete next[key];
+  }
+  return next;
+};
