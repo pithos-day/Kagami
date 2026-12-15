@@ -132,6 +132,8 @@ export const TvControlBar = ({
   const togglePlay = () => send({ transport: { action: paused ? 'play' : 'pause' } });
   const level = volume ?? (settings.muted ? 0 : settings.volume / 100);
   const commitVolume = (v: number) => {
+    // 動かしていなければ送らない（離したときとフォーカスが外れたときの両方で呼ばれる）
+    if (volume === undefined) return;
     setVolume(undefined);
     const next = Math.round(v * 100);
     send({ volume: next, muted: next === 0 });

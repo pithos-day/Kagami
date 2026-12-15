@@ -261,11 +261,12 @@ const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
         }
       : undefined,
   );
-  // CM の区間（CM の自動スキップと、CM の間の音量・明るさに使う）。NHK では出さない
+  // CM の区間（CM の自動スキップと、CM の間の音量・明るさに使う）。NHK と、どちらも使わない設定では頼まない
   const quality = qualities.defaultName;
+  const cmUsed = useCmUsed();
   const cm = useLiveCm(
     quality !== undefined ? { channelId, quality, audio: 'main' } : undefined,
-    hasNoCm(channel),
+    hasNoCm(channel) || !cmUsed,
   );
   // 再生位置を放送時刻で読む・動かす（リモコンの再生バーと CM の処理で使う）
   const handle = useRef<PlaybackHandle>(undefined);
@@ -523,6 +524,7 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
   const fileStart =
     item && fileStartAt(item, recorded.videoFileId, recorded.archive, duration.data);
   // CM の区間（ファイルの先頭からの秒）。mp4 にエンコードして検出したものを、その mp4 を流しているときだけ使う
+  const cmUsed = useCmUsed();
   const recordedCm = useRecordedCm({
     recordedId: recorded.id,
     targetFileId: cmTargetFile(item?.videoFiles ?? undefined, recorded.archive?.encodedVideoFileId)
@@ -531,7 +533,7 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     duration: duration.data,
     lateStart:
       item !== undefined && fileStart !== undefined && startedLate(item.startAt, fileStart),
-    noCm: hasNoCm(channel),
+    noCm: hasNoCm(channel) || !cmUsed,
     awaitingFile: false,
   });
   // 再生位置と同じ放送時刻にする
@@ -1041,6 +1043,12 @@ const TvLiveTransport = ({
       />
     </>
   );
+};
+
+/** TV の外観設定で、CM の区間を使うか（CM の自動スキップがオンか、CM の間の音量・明るさを変えている） */
+const useCmUsed = () => {
+  const effect = cmEffectSetting.use();
+  return autoSkipCmSetting.use() || effect.volume !== 100 || effect.brightness !== 100;
 };
 
 /** CM の区間（放送時刻）と、再生位置の読み方・動かし方 */

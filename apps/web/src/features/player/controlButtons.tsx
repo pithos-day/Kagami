@@ -61,7 +61,7 @@ export const VolumeControl = ({
   onMute: () => void;
   /** つまみを動かしているあいだ */
   onChange: (level: number) => void;
-  /** つまみを離したとき。なければ onChange だけを呼ぶ */
+  /** つまみを離したとき（同じ値で何度か呼ぶことがある）。なければ onChange だけを呼ぶ */
   onCommit?: (level: number) => void;
 }) => (
   <div className="group/volume flex items-center">
@@ -93,8 +93,12 @@ export const VolumeControl = ({
           : 'w-0 opacity-0 group-hover/volume:w-20 group-hover/volume:opacity-100 focus-visible:w-20 focus-visible:opacity-100',
       )}
       onChange={(e) => onChange(Number(e.target.value))}
+      // タッチで動かすと pointerup の代わりに pointercancel が来ることがあるので、どちらでも送る。
+      // フォーカスが外れたときも、送っていない値を残さない
       onPointerUp={(e) => onCommit?.(Number(e.currentTarget.value))}
+      onPointerCancel={(e) => onCommit?.(Number(e.currentTarget.value))}
       onKeyUp={(e) => onCommit?.(Number(e.currentTarget.value))}
+      onBlur={(e) => onCommit?.(Number(e.currentTarget.value))}
     />
   </div>
 );
