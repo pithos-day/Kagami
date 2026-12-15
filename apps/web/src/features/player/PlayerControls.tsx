@@ -32,7 +32,7 @@ import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
 import { useCmAutoSkip, useCmEffect } from './cmPlayback.ts';
 import { CenterControls, IconButton, VolumeControl } from './controlButtons.tsx';
-import { isFullscreen, toggleFullscreen } from './fullscreen.ts';
+import { toggleFullscreen, useIsFullscreen, useResumeAfterIosFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
 import {
@@ -40,7 +40,6 @@ import {
   beforeProgramSetting,
   clockSetting,
   cmEffectSetting,
-  screenshotOverlaySetting,
   unrecordedSetting,
 } from './playerPrefs.ts';
 import type { LivePreview } from './preview.ts';
@@ -52,15 +51,6 @@ import {
   type SpeedSetting,
 } from './SettingsMenu.tsx';
 import {
-  captureFrame,
-  clipboardImageUnavailable,
-  copyImage,
-  downloadImage,
-  type ScreenshotOutcome,
-  screenshotFileName,
-  screenshotMessage,
-} from './screenshot.ts';
-import {
   applyLiveSeek,
   liveWallTime,
   seekableEnd,
@@ -69,6 +59,7 @@ import {
   seekRecorded,
 } from './seek.ts';
 import { TimeLabel } from './TimeLabel.tsx';
+import { takeScreenshot } from './takeScreenshot.ts';
 import {
   isAtLiveEdge,
   isPlayingRecording,
@@ -80,7 +71,6 @@ import {
 } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
 import { type MediaInfo, useMediaSession } from './useMediaSession.ts';
-import { screenshotClipboardEnabled } from './useScreenshotSetting.ts';
 import { useTick } from './useTick.ts';
 import { useWakeLock } from './useWakeLock.ts';
 
@@ -176,8 +166,6 @@ type Props = {
 const HIDE_MS = 2500;
 /** キーで音量を上げ下げする幅 */
 const VOLUME_STEP = 0.05;
-/** iPhone の全画面を閉じたとき、これ以内に止まっていたら閉じたことによる一時停止とみなす */
-const RESUME_WINDOW_MS = 1000;
 
 /** YouTube のように映像に重ねる操作部。再生バーに字幕・音声・画質・全画面をまとめる */
 export const PlayerControls = ({
@@ -264,7 +252,7 @@ export const PlayerControls = ({
   const [visible, setVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const controlsShown = visible || menuOpen;
-  const [fullscreen, setFullscreen] = useState(false);
+  const fullscreen = useIsFullscreen();
   // 押せないボタンを押したときの理由（タッチでは title が見えないので、しばらく映像の上に出す）
   const [notice, setNotice] = useState<string>();
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -305,38 +293,7 @@ export const PlayerControls = ({
     else show();
   }, [playback.paused, show]);
 
-  useEffect(() => {
-    const update = () => setFullscreen(isFullscreen());
-    document.addEventListener('fullscreenchange', update);
-    document.addEventListener('webkitfullscreenchange', update);
-    return () => {
-      document.removeEventListener('fullscreenchange', update);
-      document.removeEventListener('webkitfullscreenchange', update);
-    };
-  }, []);
-
-  // iPhone の video の全画面は、閉じると勝手に一時停止する。
-  // 閉じたのと前後して止まったら、それは閉じたことによる一時停止なので再生し直す
-  // （pause と webkitendfullscreen のどちらが先に来ても効くようにする）
-  useEffect(() => {
-    let pausedAt = Number.NEGATIVE_INFINITY;
-    let endedAt = Number.NEGATIVE_INFINITY;
-    const resume = () => void video.play().catch(() => {});
-    const onPause = () => {
-      pausedAt = performance.now();
-      if (pausedAt - endedAt < RESUME_WINDOW_MS) resume();
-    };
-    const onEnd = () => {
-      endedAt = performance.now();
-      if (video.paused && endedAt - pausedAt < RESUME_WINDOW_MS) resume();
-    };
-    video.addEventListener('pause', onPause);
-    video.addEventListener('webkitendfullscreen', onEnd);
-    return () => {
-      video.removeEventListener('pause', onPause);
-      video.removeEventListener('webkitendfullscreen', onEnd);
-    };
-  }, [video]);
+  useResumeAfterIosFullscreen(video);
 
   // 録画から再生していて録画が終わったら（番組が終わった）、ライブに戻る
   const onRecordingEnd = timeline.kind === 'live' ? timeline.recording?.onLive : undefined;
@@ -357,36 +314,17 @@ export const PlayerControls = ({
     if (!sound.muted && scaled.userVolume === 0) scaled.setUserVolume(0.5);
     savePlayerVolume({ volume: scaled.userVolume, muted: sound.muted });
   };
-  // いまのフレームを PNG で保存する。設定でオンにしていれば、クリップボードにもコピーする
-  const takeScreenshot = () => {
-    const copy = screenshotClipboardEnabled();
-    const unavailable = copy ? clipboardImageUnavailable() : undefined;
-    // 表示しているものだけを、設定で重ねるとしたものだけ重ねる
-    const overlay = screenshotOverlaySetting.get();
-    const image = captureFrame(video, {
-      captions: overlay.captions && captions?.value === true,
-      comments: overlay.comments && commentsOn,
-      clock: overlay.clock && clockOn && wallClock ? wallClock() : undefined,
-    });
-    // クリップボードへの書き込みは押した操作の中で始める。保存はコピーを待たない
-    const copying =
-      copy && !unavailable
-        ? copyImage(image).then(
-            () => 'copied' as const,
-            () => 'failed' as const,
-          )
-        : undefined;
-    void image
-      .then(
-        async (blob): Promise<ScreenshotOutcome> => {
-          downloadImage(blob, screenshotFileName(new Date()));
-          if (unavailable) return { saved: true, copy: 'unavailable', reason: unavailable };
-          return { saved: true, copy: copying ? await copying : 'off' };
-        },
-        (error: unknown): ScreenshotOutcome => ({ saved: false, error }),
-      )
-      .then((outcome) => flash(screenshotMessage(outcome)));
-  };
+  // いまのフレームを PNG で保存する（表示しているものを重ねられる）
+  const screenshot = () =>
+    takeScreenshot(
+      video,
+      {
+        captions: captions?.value === true,
+        comments: commentsOn,
+        clock: clockOn && wallClock ? wallClock() : undefined,
+      },
+      flash,
+    );
   const goFullscreen = () => {
     if (fullscreenTarget.current) toggleFullscreen(fullscreenTarget.current);
   };
@@ -492,7 +430,7 @@ export const PlayerControls = ({
     comments: comments && !comments.disabledReason ? toggleComments : undefined,
     fullscreen: goFullscreen,
     pip: pip ? togglePip : undefined,
-    screenshot: takeScreenshot,
+    screenshot,
     clip: clip ? startClip : undefined,
   };
 
@@ -629,7 +567,7 @@ export const PlayerControls = ({
           <IconButton
             label={t('player.screenshot')}
             title={hint(t('player.screenshot'), 'screenshot')}
-            onClick={takeScreenshot}
+            onClick={screenshot}
           >
             <Camera className="size-5" />
           </IconButton>

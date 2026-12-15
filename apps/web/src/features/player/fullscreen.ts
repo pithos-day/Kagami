@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 type WebkitElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element | null;
@@ -23,4 +25,49 @@ export const toggleFullscreen = (target: HTMLElement) => {
   if (element.requestFullscreen) return void element.requestFullscreen().catch(() => {});
   if (element.webkitRequestFullscreen) return element.webkitRequestFullscreen();
   target.querySelector<WebkitVideo>('video')?.webkitEnterFullscreen?.();
+};
+
+/** 全画面になっているか（全画面の出入りで描き直す） */
+export const useIsFullscreen = () => {
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    const update = () => setFullscreen(isFullscreen());
+    document.addEventListener('fullscreenchange', update);
+    document.addEventListener('webkitfullscreenchange', update);
+    return () => {
+      document.removeEventListener('fullscreenchange', update);
+      document.removeEventListener('webkitfullscreenchange', update);
+    };
+  }, []);
+  return fullscreen;
+};
+
+/** iPhone の全画面を閉じたとき、これ以内に止まっていたら閉じたことによる一時停止とみなす */
+const RESUME_WINDOW_MS = 1000;
+
+/**
+ * iPhone の video の全画面は、閉じると勝手に一時停止する。
+ * 閉じたのと前後して止まったら、それは閉じたことによる一時停止なので再生し直す
+ * （pause と webkitendfullscreen のどちらが先に来ても効くようにする）
+ */
+export const useResumeAfterIosFullscreen = (video: HTMLVideoElement) => {
+  useEffect(() => {
+    let pausedAt = Number.NEGATIVE_INFINITY;
+    let endedAt = Number.NEGATIVE_INFINITY;
+    const resume = () => void video.play().catch(() => {});
+    const onPause = () => {
+      pausedAt = performance.now();
+      if (pausedAt - endedAt < RESUME_WINDOW_MS) resume();
+    };
+    const onEnd = () => {
+      endedAt = performance.now();
+      if (video.paused && endedAt - pausedAt < RESUME_WINDOW_MS) resume();
+    };
+    video.addEventListener('pause', onPause);
+    video.addEventListener('webkitendfullscreen', onEnd);
+    return () => {
+      video.removeEventListener('pause', onPause);
+      video.removeEventListener('webkitendfullscreen', onEnd);
+    };
+  }, [video]);
 };
