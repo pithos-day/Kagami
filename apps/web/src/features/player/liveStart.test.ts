@@ -12,19 +12,19 @@ const fresh = (count: number) =>
 
 describe('liveStartPosition', () => {
   it('いまの区間が短く、hls.js の開始位置が切れ目より前に入るなら、いまの区間の先頭から始める', () => {
-    expect(liveStartPosition([...previous, ...fresh(2)], 2, 3)).toBe(6);
+    expect(liveStartPosition([...previous, ...fresh(2)], 6)).toBe(6);
   });
 
   it('いまの区間が十分に長ければ hls.js に任せる', () => {
-    expect(liveStartPosition([...previous, ...fresh(20)], 2, 3)).toBe(-1);
+    expect(liveStartPosition([...previous, ...fresh(20)], 6)).toBe(-1);
   });
 
   it('切れ目がなければ hls.js に任せる', () => {
-    expect(liveStartPosition(previous, 2, 3)).toBe(-1);
-    expect(liveStartPosition(fresh(2), 2, 3)).toBe(-1);
+    expect(liveStartPosition(previous, 6)).toBe(-1);
+    expect(liveStartPosition(fresh(2), 6)).toBe(-1);
   });
 
   it('セグメントがなければ hls.js に任せる', () => {
-    expect(liveStartPosition([], 2, 3)).toBe(-1);
+    expect(liveStartPosition([], 6)).toBe(-1);
   });
 });

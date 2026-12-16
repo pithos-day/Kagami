@@ -30,10 +30,11 @@ export type Media = {
 };
 
 /**
- * ライブで最新から何本分（TARGETDURATION、セグメントは 2 秒で 3 秒になる）遅れて再生するか（hls.js の既定は 3 本で約 9 秒）。
- * CM は変換から受け取ったコマで見つけるので、セグメントを待たずに見つかる。遅れはセグメントを読み込む余裕の分だけでよい
+ * ライブで最新から何秒遅れて再生するか（hls.js の既定は TARGETDURATION の 3 本分で約 9 秒）。
+ * CM は変換から受け取ったコマと音で見つけるので、セグメントを待たずに見つかる。遅れはセグメントを読み込む余裕の分だけでよい。
+ * 6 秒と比べて、遅れて見つかる CM が流れるのは 1 時間で数秒ほどしか増えない（TVh で計測）
  */
-const LIVE_SYNC_DURATION_COUNT = 2;
+const LIVE_SYNC_SECONDS = 3;
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
 export const HlsVideo = ({
@@ -88,7 +89,7 @@ export const HlsVideo = ({
           : {
               backBufferLength: 120,
               autoStartLoad: false,
-              liveSyncDurationCount: LIVE_SYNC_DURATION_COUNT,
+              liveSyncDuration: LIVE_SYNC_SECONDS,
             },
       );
       if (!fromStart) {
@@ -96,13 +97,7 @@ export const HlsVideo = ({
         hls.once(Hls.Events.MANIFEST_LOADED, (_, data) => {
           const details = data.levels[0]?.details;
           hls.startLoad(
-            details?.live
-              ? liveStartPosition(
-                  details.fragments,
-                  details.targetduration,
-                  hls.config.liveSyncDurationCount,
-                )
-              : -1,
+            details?.live ? liveStartPosition(details.fragments, LIVE_SYNC_SECONDS) : -1,
           );
         });
       }
