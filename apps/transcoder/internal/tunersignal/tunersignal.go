@@ -1,4 +1,4 @@
-// Package tunersignal は tuner-signal（apps/tuner-signal）から、チューナーの C/N を読む
+// Package tunersignal は tuner-signal（別のリポジトリ pithos-day/tuner-signal）から、チューナーの C/N を読む
 package tunersignal
 
 import (

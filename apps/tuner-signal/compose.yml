@@ -2,7 +2,8 @@
 # いまは MB8AC031-Driver のフォーク（pithos-day/MB8AC031-Driver）で動く GV-M2TV だけに対応する
 services:
   tuner-signal:
-    build: .
+    # 別のリポジトリ（pithos-day/tuner-signal）のタグからビルドする
+    build: https://github.com/pithos-day/tuner-signal.git#v0.1.0
     image: kagami-tuner-signal:local
     container_name: kagami-tuner-signal
     profiles: [tuner-signal]
