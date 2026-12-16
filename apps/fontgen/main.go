@@ -8,7 +8,7 @@
 // それぞれを unicode-range ごとの WOFF2 に分け（使った文字の分だけブラウザが読み込む）、
 // ファイルと範囲の対応表（fonts.json）を出す。web はこれを FontFace に登録する（apps/web/src/features/datacast/bmlFonts.ts）。
 //
-// フォントを読み書きする処理（sfnt）と太らせる処理（embolden）は Kagami に依存しない。
+// フォントを読み書きする処理（sfnt）と太らせる処理（embolden）は、別のリポジトリ（sfntkit）にある。
 // ここには Kagami で使うフォントの選び方と作り方だけを置く。
 //
 // 使い方: go run . -out <出力先> [-cache <元のフォントを置いておく場所>]
@@ -35,8 +35,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/pithos-day/kagami/apps/fontgen/embolden"
-	"github.com/pithos-day/kagami/apps/fontgen/sfnt"
+	"github.com/pithos-day/sfntkit/embolden"
+	"github.com/pithos-day/sfntkit/sfnt"
 )
 
 // source は元のフォント。google/fonts の main の 99c71a05 に固定する（どちらも Apache-2.0）
