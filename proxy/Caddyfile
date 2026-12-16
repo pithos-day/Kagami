@@ -17,6 +17,20 @@
 		reverse_proxy server:8083
 	}
 
+	# ファビコンとホーム画面のアイコンは、差し替えたアイコン（APP_ICON）を server が返す。
+	# 設定がなければ server は 404 を返すので、web の同梱のアイコンに回す。
+	# 設定を変えたらすぐ変わるように、どちらもキャッシュを毎回確かめさせる
+	@icons path /favicon.svg /apple-touch-icon.png
+	handle @icons {
+		header >Cache-Control no-cache
+		reverse_proxy server:8083 {
+			@unset status 404
+			handle_response @unset {
+				reverse_proxy web:8081
+			}
+		}
+	}
+
 	# フロント
 	handle {
 		reverse_proxy web:8081

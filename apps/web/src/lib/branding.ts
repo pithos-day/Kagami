@@ -30,19 +30,13 @@ export const useBranding = (): Branding => {
   };
 };
 
-/** タブの名前とファビコン・ホーム画面のアイコンを設定に合わせる */
+/**
+ * タブの名前を設定に合わせる。
+ * ファビコンとホーム画面のアイコンは、proxy が index.html の URL のまま差し替えたものを返すので、ここでは触らない
+ */
 export const useApplyBranding = () => {
-  const { name, iconUrl } = useBranding();
+  const { name } = useBranding();
   useEffect(() => {
     if (name) document.title = name;
   }, [name]);
-  useEffect(() => {
-    if (!iconUrl) return;
-    for (const link of document.querySelectorAll<HTMLLinkElement>(
-      'link[rel="icon"], link[rel="apple-touch-icon"]',
-    )) {
-      link.removeAttribute('type');
-      link.href = iconUrl;
-    }
-  }, [iconUrl]);
 };

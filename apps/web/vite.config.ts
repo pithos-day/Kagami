@@ -35,6 +35,9 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': api,
         '/socket.io': { ...api, ws: true },
+        // 差し替えたアイコン（APP_ICON）は proxy が返す
+        '/favicon.svg': api,
+        '/apple-touch-icon.png': api,
       },
     },
   };

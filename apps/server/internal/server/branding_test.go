@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -36,5 +37,32 @@ func TestBranding(t *testing.T) {
 	srv.brandingIcon(rec, httptest.NewRequest("GET", "/api/kagami/branding/icon", nil))
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("設定したアイコンを返す: %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
+// HTML が最初に読む URL でも差し替えたアイコンを返す（設定がなければ 404 で、proxy が同梱のアイコンに回す）
+func TestBrandingIconAtFaviconPaths(t *testing.T) {
+	icon := filepath.Join(t.TempDir(), "icon.png")
+	os.WriteFile(icon, []byte("\x89PNG\r\n\x1a\n"), 0o644)
+	unset := newEnv(t)
+	set := newEnvWith(t, func(cfg *Config) { cfg.AppIcon = icon })
+	for _, path := range []string{"/favicon.svg", "/apple-touch-icon.png"} {
+		res, err := http.Get(unset.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 404 {
+			t.Fatalf("%s: アイコンの設定がなければ 404: %d", path, res.StatusCode)
+		}
+
+		res, err = http.Get(set.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" {
+			t.Fatalf("%s: ログインなしで設定したアイコンを返す: %d %s", path, res.StatusCode, res.Header.Get("Content-Type"))
+		}
 	}
 }
