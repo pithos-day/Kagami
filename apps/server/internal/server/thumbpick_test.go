@@ -46,6 +46,16 @@ func TestRecordingStartAt(t *testing.T) {
 	}
 }
 
+// TestStartedLate は、番組の開始から 1 分以上遅れて始まる録画ファイルを、途中から録れたとみなすことを確かめる
+func TestStartedLate(t *testing.T) {
+	const start = 1_000_000
+	for fileStart, want := range map[int64]bool{start + 60_000: true, start + 5_000: false, start - 5_000: false} {
+		if got := startedLate(start, fileStart); got != want {
+			t.Errorf("番組の開始から %d ミリ秒: %v", fileStart-start, got)
+		}
+	}
+}
+
 func TestSpanOf(t *testing.T) {
 	// 番組の 5 秒前から録り始めた 30 分の番組
 	start := int64(1_000_000)

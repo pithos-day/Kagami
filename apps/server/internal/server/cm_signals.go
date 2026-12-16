@@ -58,30 +58,35 @@ func (srv *Server) recordedCM(w http.ResponseWriter, r *http.Request) {
 	// まだ検出していなければ、録画の長さは調べない（検出を待つ間、画面は何度も聞き直す）
 	var res struct {
 		State string `json:"state"`
+		Error string `json:"error,omitempty"`
 	}
-	if err := srv.getJSON(r.Context(), u, &res); err != nil {
+	if err := srv.getJSON(r.Context(), u, &res); err != nil || res.State == "" {
 		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
 		return
 	}
-	if res.State == "ready" {
-		// 区間は、ファイルの長さと、番組の途中から録れた録画かで決まる（サムネイルを選ぶときと同じ求め方）
-		var d struct {
-			Duration float64 `json:"duration"`
-		}
-		if err := srv.getJSON(r.Context(), srv.cfg.EPGStationURL.JoinPath("/api/videos", strconv.FormatInt(videoFileID, 10), "duration"), &d); err != nil || d.Duration <= 0 {
-			writeError(w, http.StatusBadGateway, "録画の長さを取得できません")
-			return
-		}
-		// 録画中なら、いま測った長さで見積もる
-		var recordingAt int64
-		if rec.IsRecording {
-			recordingAt = time.Now().UnixMilli()
-		}
-		fileStart := srv.fileStartAt(id, videoFileID, rec.StartAt, rec.EndAt, d.Duration, recordingAt)
-		query.Set("duration", strconv.FormatFloat(d.Duration, 'f', -1, 64))
-		query.Set("lateStart", strconv.FormatBool(startedLate(rec.StartAt, fileStart)))
-		u.RawQuery = query.Encode()
+	if res.State != "ready" {
+		// 聞き直さずに、いまの返事を返す（聞き直す間に検出が終わると、区間のない ready が返る）
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, res)
+		return
 	}
+	// 区間は、ファイルの長さと、番組の途中から録れた録画かで決まる（サムネイルを選ぶときと同じ求め方）
+	var d struct {
+		Duration float64 `json:"duration"`
+	}
+	if err := srv.getJSON(r.Context(), srv.cfg.EPGStationURL.JoinPath("/api/videos", strconv.FormatInt(videoFileID, 10), "duration"), &d); err != nil || d.Duration <= 0 {
+		writeError(w, http.StatusBadGateway, "録画の長さを取得できません")
+		return
+	}
+	// 録画中なら、いま測った長さで見積もる
+	var recordingAt int64
+	if rec.IsRecording {
+		recordingAt = time.Now().UnixMilli()
+	}
+	fileStart := srv.fileStartAt(id, videoFileID, rec.StartAt, rec.EndAt, d.Duration, recordingAt)
+	query.Set("duration", strconv.FormatFloat(d.Duration, 'f', -1, 64))
+	query.Set("lateStart", strconv.FormatBool(startedLate(rec.StartAt, fileStart)))
+	u.RawQuery = query.Encode()
 	srv.forwardCMSignals(w, r, u)
 }
 

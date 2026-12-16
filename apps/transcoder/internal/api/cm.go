@@ -34,7 +34,7 @@ type CMLive interface {
 // NewCMHandler は /cm/* を返す。
 //
 //	GET /cm/recorded/{videoFileId}?channelId             録画ファイルの手がかり（時刻はファイルの先頭からの秒数）。
-//	                                                     見分け方を確かめるときに読む（server は呼ばない）
+//	                                                     server は呼ばない（区間は下の ranges で返す）
 //	GET /cm/recorded/{videoFileId}/ranges?channelId&duration&lateStart
 //	                                                     録画ファイルの CM の区間（見分け方 E。duration がなければ state だけ）
 //	GET /cm/live/{channelId}/ranges?quality&audio&from&to&useUnjudged&minPrograms

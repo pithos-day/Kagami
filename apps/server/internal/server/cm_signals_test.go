@@ -37,7 +37,7 @@ func TestCMSignals(t *testing.T) {
 	backend.HandleFunc("GET /cm/recorded/{id}/ranges", func(w http.ResponseWriter, r *http.Request) {
 		recordedQueries = append(recordedQueries, r.PathValue("id")+"?"+r.URL.RawQuery)
 		switch {
-		case r.PathValue("id") == "13":
+		case r.PathValue("id") == "13" && len(recordedQueries) == 1:
 			_, _ = w.Write([]byte(`{"state":"pending"}`))
 		case r.URL.Query().Has("duration"):
 			_, _ = w.Write([]byte(`{"state":"ready","ranges":[[1,2]]}`))
@@ -102,10 +102,11 @@ func TestCMSignals(t *testing.T) {
 	if want := []string{"12?channelId=3269104120", "12?channelId=3269104120&duration=600&lateStart=true"}; !slices.Equal(recordedQueries, want) {
 		t.Fatalf("途中から録れた録画で transcoder に渡すクエリ: %v", recordedQueries)
 	}
-	// まだ検出していなければ state だけ返し、録画の長さは調べない
-	durationAsked = nil
-	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/cm?videoFileId=13", ""); code != 200 || !strings.Contains(body, `"state":"pending"`) || len(durationAsked) != 0 {
-		t.Fatalf("まだ検出していない: %d %s（長さを調べた: %v）", code, body, durationAsked)
+	// まだ検出していなければ state だけ返し、録画の長さは調べない。
+	// transcoder に聞き直さない（聞き直す間に検出が終わると、区間のない ready を返してしまう）
+	durationAsked, recordedQueries = nil, nil
+	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/cm?videoFileId=13", ""); code != 200 || !strings.Contains(body, `"state":"pending"`) || len(durationAsked) != 0 || len(recordedQueries) != 1 {
+		t.Fatalf("まだ検出していない: %d %s（長さを調べた: %v、transcoder に聞いた: %v）", code, body, durationAsked, recordedQueries)
 	}
 	if code, _ := e.do(admin, "GET", "/api/kagami/recorded/5/cm?videoFileId=10", ""); code != 400 {
 		t.Fatalf("ほかの録画のファイルは断る: %d", code)
