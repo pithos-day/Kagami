@@ -53,6 +53,7 @@ import {
 import {
   applyLiveSeek,
   liveEdge,
+  liveSeekableEnd,
   liveWallTime,
   seekableEnd,
   seekableStart,
@@ -352,7 +353,7 @@ export const PlayerControls = ({
         seconds,
         now: Date.now(),
         fragments,
-        seekableEnd: seekableEnd(video),
+        seekableEnd: liveSeekableEnd(video, timeline),
         recording: timeline.recording,
       });
       if (target) {
@@ -360,8 +361,8 @@ export const PlayerControls = ({
         return;
       }
     }
-    // 放送時刻で動かないときは、つながった再生位置のまま動く
-    const end = seekableEnd(video);
+    // 放送時刻で動かないときは、つながった再生位置のまま動く（ライブは最新から LIVE_DELAY_SEC 手前まで）
+    const end = timeline.kind === 'live' ? liveSeekableEnd(video, timeline) : seekableEnd(video);
     video.currentTime = Math.max(seekableStart(video), Math.min(end, video.currentTime + seconds));
   };
 

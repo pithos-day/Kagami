@@ -657,6 +657,7 @@ export const ja = {
   'player.clipboard.unsupported':
     'このブラウザはクリップボードへの画像のコピーに対応していません。',
   'player.transcode.preparing': '変換を準備しています…',
+  'player.live.waiting': '読み込んでいます…',
   'player.transcode.timeout': '変換の準備がタイムアウトしました',
   'player.transcode.failed': '変換に失敗しました',
   'player.transcode.stopped': '変換が止まりました',

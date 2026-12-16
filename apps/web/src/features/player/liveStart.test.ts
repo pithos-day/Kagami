@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveStartPosition } from './liveStart.ts';
+import { LIVE_DELAY_SEC, liveDelayReached, liveSeekLimit, liveStartPosition } from './liveStart.ts';
 
 // 前に見た区間（2 秒 × 3 本）のあとに、いま変換し始めた 0.5 秒のセグメントが続く
 const previous = [
@@ -26,5 +26,31 @@ describe('liveStartPosition', () => {
 
   it('セグメントがなければ hls.js に任せる', () => {
     expect(liveStartPosition([], 6)).toBe(-1);
+  });
+});
+
+describe('liveSeekLimit', () => {
+  it('最新から LIVE_DELAY_SEC 手前までしか進めない', () => {
+    expect(liveSeekLimit(0, 60)).toBe(60 - LIVE_DELAY_SEC);
+  });
+
+  it('シークできる範囲が短ければ、その先頭より前にはしない', () => {
+    expect(liveSeekLimit(10, 11)).toBe(10);
+  });
+});
+
+describe('liveDelayReached', () => {
+  it('最新が LIVE_DELAY_SEC 以上先にあれば始める', () => {
+    expect(
+      liveDelayReached({ currentTime: 6, seekableEnd: 6 + LIVE_DELAY_SEC, hasData: true }),
+    ).toBe(true);
+  });
+
+  it('変換し始めたばかりで最新が近ければ待つ', () => {
+    expect(liveDelayReached({ currentTime: 6, seekableEnd: 7, hasData: true })).toBe(false);
+  });
+
+  it('いまの位置のデータがまだなければ待つ（hls.js が開始位置へ動かす前）', () => {
+    expect(liveDelayReached({ currentTime: 0, seekableEnd: 60, hasData: false })).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 /** 操作部のシーク。ライブは放送時刻で、録画は録画の先頭からの秒で動く */
 
 import type { Media } from './HlsVideo.tsx';
+import { liveSeekLimit } from './liveStart.ts';
 import type { Timeline } from './PlayerControls.tsx';
 import {
   chaseWallTime,
@@ -38,7 +39,7 @@ export const seekLive = (
     wall: Math.min(wall, Date.now()),
     now: Date.now(),
     fragments,
-    seekableEnd: seekableEnd(video),
+    seekableEnd: liveSeekableEnd(video, timeline),
     recording: timeline.recording,
   });
   if (target) applyLiveSeek(video, timeline, target);
@@ -59,9 +60,20 @@ export const seekableStart = (video: HTMLVideoElement) =>
 export const seekableEnd = (video: HTMLVideoElement) =>
   video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : video.duration || 0;
 
-/** ライブの最新の位置（video の秒）。hls.js があればその追いかける位置、なければシークできるいちばん先 */
+/** ライブで動いてよいいちばん先（video の秒）。最新から LIVE_DELAY_SEC 手前まで */
+export const liveSeekLimitOf = (video: HTMLVideoElement) =>
+  liveSeekLimit(seekableStart(video), seekableEnd(video));
+
+/** ライブ視聴のシークの行き先の上限。録画から再生しているときは録画の変換済みの範囲、ライブは liveSeekLimitOf */
+export const liveSeekableEnd = (video: HTMLVideoElement, timeline: LiveTimeline) =>
+  isPlayingRecording(timeline.recording) ? seekableEnd(video) : liveSeekLimitOf(video);
+
+/**
+ * ライブの最新の位置（video の秒）。hls.js があればその追いかける位置、なければシークできるいちばん先。
+ * どちらも最新から LIVE_DELAY_SEC より近づけない
+ */
 export const liveEdge = (video: HTMLVideoElement, hls: Media['hls']) =>
-  hls?.liveSyncPosition ?? seekableEnd(video);
+  Math.min(hls?.liveSyncPosition ?? Number.POSITIVE_INFINITY, liveSeekLimitOf(video));
 
 /** 録画のシーク。変換済みの範囲なら video の中で動き、それより先は変換し直す */
 export const seekRecorded = (

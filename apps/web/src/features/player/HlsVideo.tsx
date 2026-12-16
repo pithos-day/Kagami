@@ -1,7 +1,10 @@
 import type Hls from 'hls.js';
-import { useEffect, useRef } from 'react';
+import { LoaderCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n/index.ts';
 import { attachCaptions } from './captions.ts';
-import { liveStartPosition } from './liveStart.ts';
+import { LIVE_DELAY_SEC, liveDelayReached, liveStartPosition } from './liveStart.ts';
+import { seekableEnd } from './seek.ts';
 import { watchStall } from './stall.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 
@@ -30,11 +33,38 @@ export type Media = {
 };
 
 /**
- * ライブで最新から何秒遅れて再生するか（hls.js の既定は TARGETDURATION の 3 本分で約 9 秒）。
- * CM は変換から受け取ったコマと音で見つけるので、セグメントを待たずに見つかる。遅れはセグメントを読み込む余裕の分だけでよい。
- * 6 秒と比べて、遅れて見つかる CM が流れるのは 1 時間で数秒ほどしか増えない（TVh で計測）
+ * ライブなら、最新から LIVE_DELAY_SEC 遅れるまで待ってから再生する（録画などはすぐ再生する）。
+ * 待っているあいだは onWaiting(true) を知らせる。止めるときに呼ぶ関数を返す
  */
-const LIVE_SYNC_SECONDS = 3;
+const playWhenDelayed = (
+  video: HTMLVideoElement,
+  live: boolean,
+  onWaiting: (waiting: boolean) => void,
+): (() => void) => {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const tryPlay = () => {
+    const reached =
+      !live ||
+      liveDelayReached({
+        currentTime: video.currentTime,
+        seekableEnd: seekableEnd(video),
+        hasData: video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
+      });
+    if (!reached) return false;
+    clearInterval(timer);
+    onWaiting(false);
+    void video.play().catch(() => {});
+    return true;
+  };
+  if (!tryPlay()) {
+    onWaiting(true);
+    timer = setInterval(tryPlay, LIVE_WAIT_POLL_MS);
+  }
+  return () => clearInterval(timer);
+};
+
+/** 遅れがたまったかを見る間隔（ミリ秒） */
+const LIVE_WAIT_POLL_MS = 200;
 
 /** hls.js が使えればそれで、使えなければ（iOS Safari など）video 要素のネイティブ再生で HLS を流す */
 export const HlsVideo = ({
@@ -53,6 +83,8 @@ export const HlsVideo = ({
   const onStallChangeRef = useRef(onStallChange);
   onStallChangeRef.current = onStallChange;
   const hasCaptions = captions !== undefined;
+  // ライブで、最新から遅れるまで再生を待っている
+  const [waiting, setWaiting] = useState(false);
 
   useEffect(() => {
     const video = ref.current;
@@ -66,7 +98,7 @@ export const HlsVideo = ({
       if (cancelled) return;
       if (!Hls.isSupported()) {
         video.src = src;
-        void video.play().catch(() => {});
+        const stopPlay = playWhenDelayed(video, !fromStart, setWaiting);
         onMediaRef.current?.({ video, hls: undefined });
         const stopWatch = watchStall({
           video,
@@ -74,6 +106,7 @@ export const HlsVideo = ({
           onStallChange: (stalled) => onStallChangeRef.current?.(stalled),
         });
         destroy = () => {
+          stopPlay();
           stopWatch();
           onMediaRef.current?.(undefined);
           video.removeAttribute('src');
@@ -89,22 +122,21 @@ export const HlsVideo = ({
           : {
               backBufferLength: 120,
               autoStartLoad: false,
-              liveSyncDuration: LIVE_SYNC_SECONDS,
+              liveSyncDuration: LIVE_DELAY_SEC,
             },
       );
       if (!fromStart) {
         // セグメントだけのプレイリストなので、MANIFEST_LOADED にセグメントの一覧が入っている
         hls.once(Hls.Events.MANIFEST_LOADED, (_, data) => {
           const details = data.levels[0]?.details;
-          hls.startLoad(
-            details?.live ? liveStartPosition(details.fragments, LIVE_SYNC_SECONDS) : -1,
-          );
+          hls.startLoad(details?.live ? liveStartPosition(details.fragments, LIVE_DELAY_SEC) : -1);
         });
       }
       hls.loadSource(src);
       hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        void video.play().catch(() => {});
+      let stopPlay: (() => void) | undefined;
+      hls.once(Hls.Events.MANIFEST_PARSED, () => {
+        stopPlay = playWhenDelayed(video, !fromStart, setWaiting);
       });
       onMediaRef.current?.({ video, hls });
       // 音声の抜けたセグメントで止まったら先へ進める（hls.js は読み込み済みとして扱い、自分では進めない）
@@ -114,6 +146,7 @@ export const HlsVideo = ({
         onStallChange: (stalled) => onStallChangeRef.current?.(stalled),
       });
       destroy = () => {
+        stopPlay?.();
         stopWatch();
         onMediaRef.current?.(undefined);
         hls.destroy();
@@ -123,6 +156,7 @@ export const HlsVideo = ({
     return () => {
       cancelled = true;
       destroy?.();
+      setWaiting(false);
     };
   }, [src, fromStart]);
 
@@ -139,19 +173,28 @@ export const HlsVideo = ({
   }, [muted]);
 
   return (
-    <video
-      ref={ref}
-      className="player-video"
-      // 操作部は自前（PlayerControls）。標準の操作部は字幕・全画面が二重になるので出さない
-      controls={false}
-      muted={muted}
-      disableRemotePlayback={disableRemotePlayback}
-      playsInline
-      autoPlay
-      onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}
-    >
-      {/* ARIB 字幕は aribb24.js が canvas に描くので、track は空 */}
-      <track kind="captions" />
-    </video>
+    <>
+      <video
+        ref={ref}
+        className="player-video"
+        // 操作部は自前（PlayerControls）。標準の操作部は字幕・全画面が二重になるので出さない
+        controls={false}
+        muted={muted}
+        disableRemotePlayback={disableRemotePlayback}
+        playsInline
+        // ライブは最新から遅れるまで待ってから再生する（playWhenDelayed）
+        autoPlay={fromStart}
+        onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}
+      >
+        {/* ARIB 字幕は aribb24.js が canvas に描くので、track は空 */}
+        <track kind="captions" />
+      </video>
+      {waiting && (
+        <div className="player-waiting" role="status">
+          <LoaderCircle className="size-8 animate-spin" aria-hidden />
+          <span className="sr-only">{t('player.live.waiting')}</span>
+        </div>
+      )}
+    </>
   );
 };

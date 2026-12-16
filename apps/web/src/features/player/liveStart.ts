@@ -1,3 +1,32 @@
+/**
+ * ライブで最新（シークできるいちばん先）から何秒遅れて再生するか。
+ * CM は変換から受け取ったコマと音で見つけるので、セグメントを待たずに見つかる。遅れはセグメントを読み込む余裕の分だけでよい。
+ * 6 秒と比べて、遅れて見つかる CM が流れるのは 1 時間で数秒ほどしか増えない（TVh で計測）。
+ * 見始め・切り替え・シークのどれでも、これより最新に近づけない
+ */
+export const LIVE_DELAY_SEC = 3;
+
+/** ライブで動いてよいいちばん先（秒）。最新から LIVE_DELAY_SEC 手前で、シークできる範囲の先頭より前にはしない */
+export const liveSeekLimit = (seekableStart: number, seekableEnd: number) =>
+  Math.max(seekableStart, seekableEnd - LIVE_DELAY_SEC);
+
+/** 再生の遅れがこれだけ足りなければ待つ（セグメントの長さの端数で待ち続けないよう、少しだけ甘くする） */
+const LIVE_DELAY_TOLERANCE_SEC = 0.1;
+
+/**
+ * ライブの再生を始めてよいか。いまの位置のデータが読めていて、最新が LIVE_DELAY_SEC 以上先にあれば始める。
+ * 見始めた直後や切り替えた直後は、変換し始めたばかりで最新が近いので、それだけたまるまで待つ
+ */
+export const liveDelayReached = ({
+  currentTime,
+  seekableEnd,
+  hasData,
+}: {
+  currentTime: number;
+  seekableEnd: number;
+  hasData: boolean;
+}) => hasData && seekableEnd - currentTime >= LIVE_DELAY_SEC - LIVE_DELAY_TOLERANCE_SEC;
+
 /** プレイリストのセグメント（hls.js の Fragment のうち、開始位置を決めるのに使うところ） */
 export type StartFragment = {
   start: number;

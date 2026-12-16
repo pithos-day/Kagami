@@ -1,7 +1,7 @@
 import { type RefObject, useEffect } from 'react';
 import type { Media } from './HlsVideo.tsx';
 import type { Timeline } from './PlayerControls.tsx';
-import { liveWallTime, seekableEnd, seekableStart, seekLive } from './seek.ts';
+import { liveSeekLimitOf, liveWallTime, seekableEnd, seekableStart, seekLive } from './seek.ts';
 import { isPlayingRecording, liveAvailableRanges, type Range } from './timeline.ts';
 import { useFragments } from './useFragments.ts';
 
@@ -41,7 +41,10 @@ export const LivePlaybackHandle = ({
       seek: (wall) => {
         if (native) {
           const time = seekableEnd(video) - (Date.now() - wall) / 1000;
-          video.currentTime = Math.max(seekableStart(video), time);
+          video.currentTime = Math.max(
+            seekableStart(video),
+            Math.min(time, liveSeekLimitOf(video)),
+          );
         } else seekLive(video, fragments, timeline, wall);
       },
       ranges: () => {
