@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
+	"github.com/pithos-day/cm-detect/cmprint"
 )
 
 // fakeLiveSegments は録画（videoFileID）を、放送時刻 start から 2 秒ずつのセグメント（番号.ts）にしたもの。

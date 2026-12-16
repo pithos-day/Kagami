@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
+	"github.com/pithos-day/cm-detect/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/media"
 )

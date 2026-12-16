@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 )
 
 // TestLivePrintsAudio は、変換から受け取った音（時刻なし）の時刻をコマに合わせて決め、セグメントを待たずに CM を見つけ、

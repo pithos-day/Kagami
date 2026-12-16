@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 )
 
 // videoFrame は CM（seed）の k 番目のコマ（元の映像のコマごと）。seed が同じなら同じコマ

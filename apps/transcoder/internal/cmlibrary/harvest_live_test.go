@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmsignal"
 )
 
 // liveSegment は巻き戻し用のセグメントの長さ（秒）

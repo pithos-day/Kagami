@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pithos-day/cm-detect/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmlibrary"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 )
 
 type fakeCMRecorded map[int64]cmsignal.Signals

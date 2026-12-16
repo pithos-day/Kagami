@@ -4,7 +4,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
+	"github.com/pithos-day/cm-detect/cmsignal"
 )
 
 const (

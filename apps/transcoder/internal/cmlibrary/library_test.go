@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmsignal"
 )
 
 // sound は seed から決まる、音の高さが 0.1 秒ごとに変わる和音（CM や本編の代わり）

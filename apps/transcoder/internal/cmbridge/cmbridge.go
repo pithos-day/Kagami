@@ -1,6 +1,6 @@
-// Package cmbridge は、CM を見分けるパッケージ（cmprint・cmvprint・cmsignal・cmlibrary）に、transcoder の持ち物をつなぐ。
-// CM を見分けるパッケージは transcoder のほかの部分を知らない（別のリポジトリに分けられるように。imports_test.go が確かめる）ので、
-// 巻き戻し用のセグメントと EPGStation の録画ファイルは、ここで形を合わせて渡す
+// Package cmbridge は、CM を集めて見つけるパッケージ（cmlibrary）に、transcoder の持ち物をつなぐ。
+// cmlibrary は transcoder のほかの部分を知らないので、巻き戻し用のセグメントと EPGStation の録画ファイルは、
+// ここで形を合わせて渡す
 package cmbridge
 
 import (

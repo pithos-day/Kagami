@@ -31,9 +31,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 )
 
 // Verdict は人の判定

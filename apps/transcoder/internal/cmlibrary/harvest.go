@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 )
 
 const (

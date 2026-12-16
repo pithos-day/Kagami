@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 )
 
 // ライブの CM を、集めた CM の映像の指紋でも見つける。音は 1 秒ほど聞かないと一致とみなせないが、

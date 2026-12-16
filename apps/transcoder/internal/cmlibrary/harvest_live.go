@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
+	"github.com/pithos-day/cm-detect/cmsignal"
 )
 
 // ライブを見た区間（巻き戻し用のセグメント）からも、録画と同じく CM を集める。

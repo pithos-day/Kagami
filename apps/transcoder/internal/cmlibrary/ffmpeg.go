@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 )
 

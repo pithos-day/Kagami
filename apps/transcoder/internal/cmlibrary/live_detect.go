@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 )
 
 // ライブの CM を、集めた CM の音の指紋で見つける。映像の指紋でも見つける（live_video.go）。巻き戻し用に残したセグメント（見た区間だけ）の音を

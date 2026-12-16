@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
+	"github.com/pithos-day/cm-detect/cmprint"
 )
 
 // ライブの変換（ffmpeg）がエンコードする前の音（media.Encoder.Args の prints）を、届いた分から指紋にする（cmprint.Stream）。

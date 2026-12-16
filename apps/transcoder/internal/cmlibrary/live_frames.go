@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/xmath"
 )
 

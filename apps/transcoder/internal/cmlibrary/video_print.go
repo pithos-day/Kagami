@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/pithos-day/cm-detect/cmvprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/atomicfile"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
 )
 
 // 集めた CM の映像の指紋。CM の映像（clip.mp4）のコマを、前後の余白を除いて指紋にし、<id>/vprint.bin に置く。

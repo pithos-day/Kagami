@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
+	"github.com/pithos-day/cm-detect/cmvprint"
 )
 
 // writtenSegments は、いま（now）までに書き終えた 2 秒ずつのセグメント
