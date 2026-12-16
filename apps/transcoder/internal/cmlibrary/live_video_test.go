@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // videoFrame は CM（seed）の k 番目のコマ（元の映像のコマごと）。seed が同じなら同じコマ
@@ -105,10 +104,10 @@ type videoSegments struct {
 	seconds float64
 }
 
-func (v videoSegments) Window(_ string, from, to time.Time) []timeshift.Segment {
-	var out []timeshift.Segment
+func (v videoSegments) Window(_ string, from, to time.Time) []Segment {
+	var out []Segment
 	for i := range int(v.seconds / liveSegment) {
-		s := timeshift.Segment{Name: strconv.Itoa(i) + ".ts", Start: v.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
+		s := Segment{Name: strconv.Itoa(i) + ".ts", Start: v.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
 		if s.End().After(from) && s.Start.Before(to) {
 			out = append(out, s)
 		}

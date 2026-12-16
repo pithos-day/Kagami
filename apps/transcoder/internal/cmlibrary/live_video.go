@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // ライブの CM を、集めた CM の映像の指紋でも見つける。音は 1 秒ほど聞かないと一致とみなせないが、
@@ -44,7 +43,7 @@ type videoSeg struct {
 
 type videoJob struct {
 	key string
-	seg timeshift.Segment
+	seg Segment
 }
 
 func videoJobID(key, name string) string { return key + "/" + name }
@@ -63,7 +62,7 @@ func (d *LiveDetector) UseVideo(v LiveVideo) {
 // いま受信しているあたりで指紋にしていないセグメントは、作るのを頼む。
 // 映像の指紋はすぐ作るので、まだ作っていなくても Pending にしない（Pending だと画面が聞き直す間隔を延ばす）
 // 変換から受け取ったコマ（live_frames.go）で照らし合わせた区間のセグメントは、指紋にしない
-func (d *LiveDetector) getVideoLocked(key string, segs []timeshift.Segment, from time.Time, vi cmvprint.Index) (hits []liveHit, covered [][2]int64) {
+func (d *LiveDetector) getVideoLocked(key string, segs []Segment, from time.Time, vi cmvprint.Index) (hits []liveHit, covered [][2]int64) {
 	d.watching[key] = d.now()
 	recent := d.now().Add(-liveVideoRecent)
 	m := d.vsegs[key]
@@ -105,7 +104,7 @@ func (d *LiveDetector) getVideoLocked(key string, segs []timeshift.Segment, from
 }
 
 // queueVideoLocked はセグメントを指紋にするのを頼む。もう頼んであれば false
-func (d *LiveDetector) queueVideoLocked(key string, s timeshift.Segment) bool {
+func (d *LiveDetector) queueVideoLocked(key string, s Segment) bool {
 	id := videoJobID(key, s.Name)
 	if d.vqueued[id] {
 		return false

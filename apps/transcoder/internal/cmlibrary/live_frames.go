@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/xmath"
 )
 
@@ -215,14 +214,14 @@ func (d *LiveDetector) align(s *frameStream) {
 }
 
 // alignSegment は時刻を合わせるのに使うセグメント（この変換が書いた、いちばん新しい 2 秒ほどのもの）
-func (d *LiveDetector) alignSegment(s *frameStream) (timeshift.Segment, bool) {
+func (d *LiveDetector) alignSegment(s *frameStream) (Segment, bool) {
 	segs := d.win.Window(s.key, s.started.Add(frameAlignAfter), d.now().Add(time.Minute))
 	for i := len(segs) - 1; i >= 0; i-- {
 		if segs[i].Start.After(s.started.Add(frameAlignAfter)) && segs[i].Duration >= 1.5 {
 			return segs[i], true
 		}
 	}
-	return timeshift.Segment{}, false
+	return Segment{}, false
 }
 
 // alignFrames は、seg のコマが buf の何番目から並んでいるか。はっきり 1 つに決まらなければ false

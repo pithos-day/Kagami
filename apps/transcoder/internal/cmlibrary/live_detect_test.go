@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // fakeLiveSegments は録画（videoFileID）を、放送時刻 start から 2 秒ずつのセグメント（番号.ts）にしたもの。
@@ -24,10 +23,10 @@ type fakeLiveSegments struct {
 	seconds     float64
 }
 
-func (f fakeLiveSegments) Window(_ string, from, to time.Time) []timeshift.Segment {
-	var out []timeshift.Segment
+func (f fakeLiveSegments) Window(_ string, from, to time.Time) []Segment {
+	var out []Segment
 	for i := range int(f.seconds / liveSegment) {
-		s := timeshift.Segment{Name: strconv.Itoa(i) + ".ts", Start: f.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
+		s := Segment{Name: strconv.Itoa(i) + ".ts", Start: f.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
 		if s.End().After(from) && s.Start.Before(to) {
 			out = append(out, s)
 		}
@@ -191,12 +190,12 @@ func segName(seq int64) string { return strconv.FormatInt(seq, 10) + ".ts" }
 
 func TestLiveChunks(t *testing.T) {
 	base := time.UnixMilli(1_000_000)
-	var segs []timeshift.Segment
+	var segs []Segment
 	// 28〜33 番。30 番で区切り、33 番は 5 秒あいているのでつながらない
 	for i, seq := range []int64{28, 29, 30, 31, 32} {
-		segs = append(segs, timeshift.Segment{Name: segName(seq), Start: base.Add(time.Duration(i*2) * time.Second), Duration: 2})
+		segs = append(segs, Segment{Name: segName(seq), Start: base.Add(time.Duration(i*2) * time.Second), Duration: 2})
 	}
-	segs = append(segs, timeshift.Segment{Name: segName(33), Start: base.Add(15 * time.Second), Duration: 2})
+	segs = append(segs, Segment{Name: segName(33), Start: base.Add(15 * time.Second), Duration: 2})
 	var got [][]string
 	for _, g := range liveChunks(segs) {
 		var names []string
@@ -214,13 +213,13 @@ func TestLiveChunks(t *testing.T) {
 // growingSegments は、テストの途中でセグメントを足したり、古いものを消したりできる LiveSegments
 type growingSegments struct {
 	mu   sync.Mutex
-	segs []timeshift.Segment
+	segs []Segment
 }
 
-func (g *growingSegments) Window(_ string, from, to time.Time) []timeshift.Segment {
+func (g *growingSegments) Window(_ string, from, to time.Time) []Segment {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	var out []timeshift.Segment
+	var out []Segment
 	for _, s := range g.segs {
 		if s.End().After(from) && s.Start.Before(to) {
 			out = append(out, s)
@@ -247,7 +246,7 @@ func TestLiveDetectorEdgeAndWindowShift(t *testing.T) {
 	add := func(seq int64) {
 		win.mu.Lock()
 		defer win.mu.Unlock()
-		win.segs = append(win.segs, timeshift.Segment{Name: segName(seq), Start: base.Add(time.Duration(seq*2) * time.Second), Duration: 2})
+		win.segs = append(win.segs, Segment{Name: segName(seq), Start: base.Add(time.Duration(seq*2) * time.Second), Duration: 2})
 	}
 	for i := range int64(35) {
 		add(i)

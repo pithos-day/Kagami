@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // ライブを見た区間（巻き戻し用のセグメント）からも、録画と同じく CM を集める。
@@ -23,7 +22,7 @@ import (
 const (
 	// つながっている区間がこれより短ければ集めない（局ロゴの型を作るのにも、CM を見分けるのにも足りない）
 	liveMinRun = 5 * time.Minute
-	// 前のセグメントとこれより離れていたら、つながっていないとみなす（timeshift の windowGap と同じ）
+	// 前のセグメントとこれより離れていたら、つながっていないとみなす（セグメントを残す側がつながっていないとみなす隙間と同じ）
 	liveGap = 1500 * time.Millisecond
 	// 番組の始まりからこれより後に区間が始まれば、途中から見た（録画の lateStart と同じ扱い）
 	liveLateStart = time.Minute
@@ -41,11 +40,11 @@ type LiveRequest struct {
 	Threads int `json:"threads"`
 }
 
-// Timeshift は巻き戻し用のセグメント（timeshift.Store）
+// Timeshift は巻き戻し用に残しているセグメント。呼ぶ側が渡す
 type Timeshift interface {
 	Keys() []string
-	Window(key string, from, to time.Time) []timeshift.Segment
-	Hold(key string, from, to time.Time, dir string) ([]timeshift.HeldSegment, error)
+	Window(key string, from, to time.Time) []Segment
+	Hold(key string, from, to time.Time, dir string) ([]HeldSegment, error)
 }
 
 // StreamAnalyzer は TS を流し込んで、録画と同じく手がかりを取り出す（cmsignal.Recorded）
@@ -110,7 +109,7 @@ func (h *Harvester) Coverage() []LiveCoverage {
 	return out
 }
 
-// keyChannel は timeshift の key（live:<チャンネル>:<画質>:<音声>）のチャンネル
+// keyChannel は Timeshift の key（live:<チャンネル>:<画質>:<音声>）のチャンネル
 func keyChannel(key string) (int64, bool) {
 	parts := strings.Split(key, ":")
 	if len(parts) != 4 || parts[0] != "live" {
@@ -141,7 +140,7 @@ func mergeMs(rs [][2]int64) [][2]int64 {
 }
 
 // runBounds は segs をつながっている区間に分ける（[始まり, 終わり) の番号）
-func runBounds(segs []timeshift.Segment) [][2]int {
+func runBounds(segs []Segment) [][2]int {
 	var out [][2]int
 	for i, s := range segs {
 		if i > 0 && !s.Discontinuity && s.Start.Sub(segs[i-1].End()) <= liveGap {
@@ -248,13 +247,13 @@ func (h *Harvester) harvestLive(ctx context.Context, req LiveRequest) (Harvested
 	}
 	defer os.RemoveAll(dir)
 	held, err := h.live.timeshift.Hold(key, time.UnixMilli(req.StartAt), time.UnixMilli(req.EndAt), dir)
-	if errors.Is(err, timeshift.ErrNotCovered) {
+	if errors.Is(err, ErrNotCovered) {
 		return Harvested{Skipped: "巻き戻し用の映像が残っていません"}, nil
 	}
 	if err != nil {
 		return Harvested{}, err
 	}
-	segs := make([]timeshift.Segment, len(held))
+	segs := make([]Segment, len(held))
 	for i, s := range held {
 		segs[i] = s.Segment
 	}
@@ -287,7 +286,7 @@ type liveRun struct {
 	duration float64
 }
 
-func newLiveRun(segs []timeshift.HeldSegment) liveRun {
+func newLiveRun(segs []HeldSegment) liveRun {
 	r := liveRun{start: segs[0].Start}
 	for _, s := range segs {
 		r.paths = append(r.paths, s.Path)

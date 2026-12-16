@@ -12,7 +12,6 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // ライブの CM を、集めた CM の音の指紋で見つける。映像の指紋でも見つける（live_video.go）。巻き戻し用に残したセグメント（見た区間だけ）の音を
@@ -46,9 +45,9 @@ const (
 	liveSilenceAfter = 1000
 )
 
-// LiveSegments は巻き戻し用のセグメント（timeshift.Store）
+// LiveSegments は巻き戻し用に残しているセグメント。呼ぶ側が渡す
 type LiveSegments interface {
-	Window(key string, from, to time.Time) []timeshift.Segment
+	Window(key string, from, to time.Time) []Segment
 	SegmentPath(key, name string) (string, bool)
 }
 
@@ -101,7 +100,7 @@ type liveJob struct {
 	key   string
 	first int64
 	count int
-	segs  []timeshift.Segment
+	segs  []Segment
 }
 
 // LiveDetector はライブのセグメントを、まとまりごとに指紋にして覚えておく
@@ -149,8 +148,8 @@ func segmentSeq(name string) (int64, bool) {
 }
 
 // liveChunks は segs をまとまりに分ける。まとまりは同じ番号の区切りの中で、つながっているセグメント
-func liveChunks(segs []timeshift.Segment) [][]timeshift.Segment {
-	var out [][]timeshift.Segment
+func liveChunks(segs []Segment) [][]Segment {
+	var out [][]Segment
 	var prevSeq int64 = -1
 	var prevEnd time.Time
 	for _, s := range segs {
@@ -163,7 +162,7 @@ func liveChunks(segs []timeshift.Segment) [][]timeshift.Segment {
 		if joined {
 			out[len(out)-1] = append(out[len(out)-1], s)
 		} else {
-			out = append(out, []timeshift.Segment{s})
+			out = append(out, []Segment{s})
 		}
 		prevSeq, prevEnd = seq, s.End()
 	}
@@ -251,7 +250,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 		} else if i > 0 {
 			prev := groups[i-1][len(groups[i-1])-1]
 			if prevSeq, _ := segmentSeq(prev.Name); prevSeq == first-1 && !g[0].Discontinuity && g[0].Start.Sub(prev.End()) <= liveGap {
-				withPrev = append([]timeshift.Segment{prev}, g...)
+				withPrev = append([]Segment{prev}, g...)
 			}
 		}
 		job := liveJob{key: key, first: first, count: len(g), segs: withPrev}

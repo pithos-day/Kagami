@@ -19,6 +19,7 @@ import (
 	"github.com/pithos-day/kagami/apps/transcoder/internal/api"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/archive"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/clip"
+	"github.com/pithos-day/kagami/apps/transcoder/internal/cmbridge"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmlibrary"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/config"
@@ -198,12 +199,13 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	cmFFmpeg := cmlibrary.FFmpeg{Path: cfg.FFmpeg, EPGStationURL: cfg.EPGStationURL}
+	cmFFmpeg := cmbridge.FFmpeg(cfg.FFmpeg, cfg.EPGStationURL)
+	cmSegments := cmbridge.Timeshift{Store: ts}
 	cmHarvester := cmlibrary.NewHarvester(cmLibrary, cmRecorded, cmFFmpeg)
 	// ライブを見た区間（巻き戻し用のセグメント）からも集める。セグメントはハードリンクで確保するので、同じ作業場所に置く
-	cmHarvester.UseLive(ts, cmRecorded, cmFFmpeg, cfg.WorkDir)
+	cmHarvester.UseLive(cmSegments, cmRecorded, cmFFmpeg, cfg.WorkDir)
 	// ライブの CM は、見た区間の音を集めた CM の指紋と照らし合わせて見つける
-	cmLive := cmlibrary.NewLiveDetector(cmLibrary, ts, cmFFmpeg, logger)
+	cmLive := cmlibrary.NewLiveDetector(cmLibrary, cmSegments, cmFFmpeg, logger)
 	// 映像の指紋でも見つける。集めた CM の映像の指紋がなければ、1 本ずつ作る
 	cmLive.UseVideo(cmFFmpeg)
 	// ライブの変換から、エンコードする前のコマも受け取る（セグメントができるのを待たない）

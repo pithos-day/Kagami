@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // writtenSegments は、いま（now）までに書き終えた 2 秒ずつのセグメント
@@ -21,10 +20,10 @@ type writtenSegments struct {
 	now   func() time.Time
 }
 
-func (g writtenSegments) Window(_ string, from, to time.Time) []timeshift.Segment {
-	var out []timeshift.Segment
+func (g writtenSegments) Window(_ string, from, to time.Time) []Segment {
+	var out []Segment
 	for i := 0; ; i++ {
-		s := timeshift.Segment{Name: strconv.Itoa(i) + ".ts", Start: g.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
+		s := Segment{Name: strconv.Itoa(i) + ".ts", Start: g.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
 		if s.End().After(g.now()) {
 			return out
 		}

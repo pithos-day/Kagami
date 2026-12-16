@@ -14,7 +14,6 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmsignal"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/timeshift"
 )
 
 // liveSegment は巻き戻し用のセグメントの長さ（秒）
@@ -36,15 +35,15 @@ func (f fakeTimeshift) Keys() []string {
 	return out
 }
 
-func (f fakeTimeshift) Window(key string, from, to time.Time) []timeshift.Segment {
+func (f fakeTimeshift) Window(key string, from, to time.Time) []Segment {
 	a, ok := f[key]
 	if !ok {
 		return nil
 	}
 	n := int(float64(len(a.rec.pcm)) / cmprint.SampleRate / liveSegment)
-	var out []timeshift.Segment
+	var out []Segment
 	for i := range n {
-		s := timeshift.Segment{Name: strconv.FormatInt(a.videoFileID, 10) + "-" + strconv.Itoa(i) + ".ts",
+		s := Segment{Name: strconv.FormatInt(a.videoFileID, 10) + "-" + strconv.Itoa(i) + ".ts",
 			Start: a.start.Add(time.Duration(float64(i) * liveSegment * float64(time.Second))), Duration: liveSegment}
 		if s.End().After(from) && s.Start.Before(to) {
 			out = append(out, s)
@@ -53,19 +52,19 @@ func (f fakeTimeshift) Window(key string, from, to time.Time) []timeshift.Segmen
 	return out
 }
 
-func (f fakeTimeshift) Hold(key string, from, to time.Time, dir string) ([]timeshift.HeldSegment, error) {
+func (f fakeTimeshift) Hold(key string, from, to time.Time, dir string) ([]HeldSegment, error) {
 	segs := f.Window(key, from, to)
 	if len(segs) == 0 {
-		return nil, timeshift.ErrNotCovered
+		return nil, ErrNotCovered
 	}
-	var out []timeshift.HeldSegment
+	var out []HeldSegment
 	for _, s := range segs {
 		p := filepath.Join(dir, s.Name)
 		// 中身はファイル名（流し込まれたものから、どこからかを分かるように）
 		if err := os.WriteFile(p, []byte(s.Name+"\n"), 0o644); err != nil {
 			return nil, err
 		}
-		out = append(out, timeshift.HeldSegment{Segment: s, Path: p})
+		out = append(out, HeldSegment{Segment: s, Path: p})
 	}
 	return out, nil
 }

@@ -14,23 +14,25 @@ import (
 
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmprint"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/cmvprint"
-	"github.com/pithos-day/kagami/apps/transcoder/internal/epgstation"
 	"github.com/pithos-day/kagami/apps/transcoder/internal/tailbuf"
 )
 
-// FFmpeg は EPGStation の録画ファイル（mp4）を ffmpeg で読む Media。
-// 位置を指定して読むので、TS では使わない（TS は途中から読むと音がずれる・壊れる）
+// FFmpeg は録画ファイル（mp4）と TS のセグメントを ffmpeg で読む Media。
+// 録画ファイルは位置を指定して読むので、TS では使わない（TS は途中から読むと音がずれる・壊れる）。
+// 録画ファイルがどこにあるかは呼ぶ側が渡す（セグメントだけを読むなら要らない）
 type FFmpeg struct {
-	Path          string
-	EPGStationURL string
+	// Path は ffmpeg のパス
+	Path string
+	// VideoURL は録画ファイルを ffmpeg で読むときの入力（URL かパス）
+	VideoURL func(videoFileID int64) string
+	// VideoDuration は録画ファイルの長さ（秒）
+	VideoDuration func(ctx context.Context, videoFileID int64) (float64, error)
 }
 
-func (f FFmpeg) url(videoFileID int64) string {
-	return f.EPGStationURL + "/api/videos/" + strconv.FormatInt(videoFileID, 10)
-}
+func (f FFmpeg) url(videoFileID int64) string { return f.VideoURL(videoFileID) }
 
 func (f FFmpeg) Duration(ctx context.Context, videoFileID int64) (float64, error) {
-	return epgstation.VideoDuration(ctx, f.url(videoFileID))
+	return f.VideoDuration(ctx, videoFileID)
 }
 
 func sec(s float64) string { return strconv.FormatFloat(math.Max(s, 0), 'f', 3, 64) }
