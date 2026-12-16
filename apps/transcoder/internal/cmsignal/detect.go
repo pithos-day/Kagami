@@ -5,10 +5,30 @@ import (
 	"slices"
 )
 
-// CM の区間の見分け方 D（combined）と E（combinedEdges）。画面（apps/web/src/lib/cmDetect.ts）と同じ。
-// 画面は見比べるために見分け方を切り替えるが、ここでは見ている人がいなくても CM を集めるのに使う。
-// 画面と同じ結果になることを、実際の録画の手がかりで確かめている（detect_test.go）。
-// 決め方を変えるときは、両方を変える。時刻はどれも秒
+// CM の区間の見分け方。録画から取り出した手がかり（無音・局ロゴ・局のウォーターマーク）から CM の区間を決める。
+// 見分け方は D（局ロゴが消えたところのうち、15 秒おきの無音と重なるところ）と、
+// E（D に、録画の先頭の前の枠の CM の残りを足したもの）。録画は E を使う。
+// 時刻はどれも秒（録画はファイルの先頭から）。
+//
+// 実際の録画（地デジの TS）で確かめたこと:
+//   - CM の切れ目には 0.6〜1.4 秒の無音（-50dB 以下）があり、15 秒（ときどき 30 秒）おきに並ぶ
+//   - CM の入りには 5 秒おきの長い無音があり、そのあとに 15 秒の倍数に並ばない番宣が 2 分ほど続くことがある
+//   - 0.8 秒以上の無音は番組の本編にはほぼなく、CM の前後にだけある
+//   - 録画は CM の途中から始まることがある
+//   - 実況コメントの勢いでは見分けられない（勢いが落ちる理由が CM に限らない）
+//   - シーンチェンジも条件にしても、TS では無音だけと同じになり、キーフレームの少ない mp4 では
+//     切れ目を取りこぼす（手がかりとして取り出しているが、ここでは使わない）
+//   - CM と番宣の間は局ロゴが消える。ただしニュースや情報番組では、本編の中でもロゴが短く消える
+//     （VTR や中継）ので、ロゴだけでは CM と見分けられないことがある
+//   - 15 秒おきの無音だけだと、CM の入りの番宣（15 秒の倍数に並ばない）や、切れ目の無音が
+//     見つからない CM を取りこぼし、本編の中の無音を CM にすることがある。ロゴと合わせると両方が減る
+//
+// 無音だけの見分け方、無音を前後の長い無音まで広げる見分け方、ロゴだけの見分け方も試したが、
+// どれも上の取りこぼしか誤検出が残るので、D・E に決めた。
+// 実際の録画で人が確かめた CM の範囲と合うことを確かめている（detect_test.go）。
+//
+// はじめは画面（TypeScript）で決めていたものを移したので、数の丸め方と並びの切り出し方は
+// JavaScript と同じにしてある（jsRound・jsSlice）。変えると区間の端が変わる
 
 // Span は from〜to 秒
 type Span struct {
@@ -17,44 +37,69 @@ type Span struct {
 }
 
 const (
-	detBoundaryMin     = 0.3
-	detBoundaryMax     = 3.0
-	detCMUnit          = 15.0
-	detCMTolerance     = 0.6
-	detCMMaxMultiple   = 4
-	detMinBoundaries   = 3
-	detLogoSmooth      = 5
+	// CM の切れ目とみなす無音の長さ（秒）
+	detBoundaryMin = 0.3
+	detBoundaryMax = 3.0
+	// CM 1 本の長さ（秒）と、切れ目の間隔として許すずれ（秒）。間隔は 15 秒の 1〜4 倍
+	detCMUnit        = 15.0
+	detCMTolerance   = 0.6
+	detCMMaxMultiple = 4
+	// 続けてこれだけの切れ目が並んだら CM とみなす（CM 2 本分）
+	detMinBoundaries = 3
+	// ロゴの度合いをならす幅（秒。中央値を取る）
+	detLogoSmooth = 5
+	// ロゴがないとみなす度合い（上位 25% の度合いに対する割合）
 	detLogoAbsentRatio = 0.5
-	detLogoAbsentMin   = 10
-	detLogoJoinGap     = 5.0
-	detLogoCMMin       = 30.0
-	detSnap            = 8.0
-	detLogoEdge        = 10.0
-	detCombinedEdge    = 60.0
-	detLogoCMMax       = 480.0
+	// ロゴがない区間とみなす長さ（秒）と、つなげる隙間（秒）
+	detLogoAbsentMin = 10
+	detLogoJoinGap   = 5.0
+	// CM とみなす、ロゴがない区間の長さ（秒）
+	detLogoCMMin = 30.0
+	// ロゴの消えた・出た時刻から、これ以内の切れ目の無音に合わせる（秒）
+	detSnap = 8.0
+	// ロゴのない区間が対象の区間の端からこれ以内なら、端まで消えているとみなす（秒）
+	detLogoEdge = 10.0
+	// 15 秒おきの無音が対象の区間の端からこれ以内なら端まで広げる（秒）
+	detCombinedEdge = 60.0
+	// ロゴがない区間がこれより長ければ、CM が 1 回で続いているとはみなさない（秒。番組の中のコーナーなど）
+	detLogoCMMax = 480.0
+	// 15 秒おきの無音が並ばなくても、ロゴがないこの長さ（秒）の区間の両端が切れ目の無音で、
+	// 両端の間が 15 秒の倍数（detCMPairTolerance 秒のずれまで）なら CM にする（90 秒と 30 秒の CM など）
 	detPairCMMin       = 45.0
 	detPairCMMax       = 180.0
 	detCMPairTolerance = 1.0
-	detChainReach      = 25.0
-	detLogoClearRatio  = 0.7
+	// ロゴの消えた・出たところから、これ以内（秒）にある 15 秒おきの無音の端に CM の端を合わせる
+	detChainReach = 25.0
+	// ロゴがはっきり出ているとみなす度合い（上位 25% の度合いに対する割合）
+	detLogoClearRatio = 0.7
+	// 見分けた CM の間がこれ以内なら、1 回の CM としてつなげる（秒。CM 1 本より短い）
 	detCombinedJoinGap = 15.0
-	detHeadMax         = 10.0
-	detHeadSilenceMin  = 0.5
-	detWatermarkOff    = 0.1
-	detWatermarkOn     = 0.4
-	detWatermarkReach  = 30.0
+	// 録画は番組の数秒前から始まるので、先頭のこれ以内（秒）にある切れ目の無音までは前の枠の CM とみなす。
+	// 切れ目の無音は detHeadSilenceMin 秒以上のもの
+	detHeadMax        = 10.0
+	detHeadSilenceMin = 0.5
+	// ウォーターマークが CM の中でほぼ出ていないとみなす度合いと、戻ったとみなす度合い
+	detWatermarkOff = 0.1
+	detWatermarkOn  = 0.4
+	// ウォーターマークが戻ったところで CM を詰めるのは、CM の終わりからこれ以内（秒）。
+	// 始まりは詰めない（CM に入ってもしばらくウォーターマークが残る局がある）
+	detWatermarkReach = 30.0
+	// ウォーターマークが戻る直前に、これだけ（秒）出ていなければ、CM から切り替わったとみなす
 	detWatermarkBefore = 10.0
-	detWatermarkAfter  = 3.0
+	// ウォーターマークが戻ったとみなすのに、戻ってから見る長さ（秒）
+	detWatermarkAfter = 3.0
 )
 
 // jsRound は JavaScript の Math.round（.5 は大きい方へ）
 func jsRound(x float64) float64 { return math.Floor(x + 0.5) }
 
+// isCMGap は切れ目の間隔 gap（秒）が 15 秒の 1〜4 倍か
 func isCMGap(gap float64) bool {
 	m := jsRound(gap / detCMUnit)
 	return m >= 1 && m <= detCMMaxMultiple && math.Abs(gap-m*detCMUnit) <= detCMTolerance
 }
 
+// cmBoundaries は CM の切れ目の候補（無音の真ん中の時刻、時刻順）。minDuration 秒以上の無音を使う
 func cmBoundaries(silences [][2]float64, minDuration float64) []float64 {
 	var out []float64
 	for _, s := range silences {
@@ -66,6 +111,8 @@ func cmBoundaries(silences [][2]float64, minDuration float64) []float64 {
 	return out
 }
 
+// chainBoundaries は、切れ目が 15 秒の倍数の間隔で detMinBoundaries 個以上続くところを CM にする。
+// 間隔が合わない切れ目（CM の中の無音など）は飛ばして、次に合うものへつなぐ
 func chainBoundaries(b []float64) []Span {
 	var ranges []Span
 	used := map[int]bool{}
@@ -103,6 +150,7 @@ func chainBoundaries(b []float64) []Span {
 	return mergeSpans(ranges, 1)
 }
 
+// mergeSpans は、重なる・gap 秒以内で接する区間をつなげる
 func mergeSpans(spans []Span, gap float64) []Span {
 	sorted := slices.Clone(spans)
 	slices.SortStableFunc(sorted, func(a, b Span) int {
@@ -125,6 +173,7 @@ func mergeSpans(spans []Span, gap float64) []Span {
 	return out
 }
 
+// percentileOf は、並べ替えた sorted の p パーセンタイル（間を線形に補う）
 func percentileOf(sorted []float64, p float64) float64 {
 	i := p / 100 * float64(len(sorted)-1)
 	lo := int(math.Floor(i))
@@ -154,6 +203,8 @@ func jsSlice(v []float64, start, end int) []float64 {
 	return v[s:e]
 }
 
+// logoAbsentRuns はロゴがない区間（秒。対象の区間の先頭から）。度合いをならしてから、上位 25% の度合いの半分を
+// 下回るところを detLogoAbsentMin 秒以上続くものだけ返す。ロゴが見つからなければ空
 func logoAbsentRuns(logo []float64) []Span {
 	if len(logo) == 0 {
 		return nil
@@ -198,6 +249,7 @@ func snapTo(t float64, boundaries []float64) (float64, bool) {
 	return best, ok
 }
 
+// joinRuns は、隙間が detLogoJoinGap 秒以内の区間をつなげる（CM の切れ目で一瞬ロゴが映るなど）
 func joinRuns(runs []Span) []Span {
 	var out []Span
 	for _, r := range runs {
@@ -218,6 +270,7 @@ func valueAt(v []float64, i int) float64 {
 	return v[i]
 }
 
+// watermarkMedian は wm の from〜to 秒（対象の区間の時刻）の度合いの中央値
 func watermarkMedian(wm []float64, span Span, from, to float64) float64 {
 	var v []float64
 	for t := math.Floor(from); t < to; t++ {
@@ -230,11 +283,15 @@ func watermarkMedian(wm []float64, span Span, from, to float64) float64 {
 	return percentileOf(v, 50)
 }
 
+// watermarkReturnsAt は、局のウォーターマークが from〜to 秒の間は出ておらず、to 秒ではっきり戻ったか（CM が to 秒まで続いた）
 func watermarkReturnsAt(wm []float64, span Span, from, to float64) bool {
 	return len(wm) > 0 && watermarkMedian(wm, span, from, to) <= detWatermarkOff &&
 		watermarkMedian(wm, span, to, to+detWatermarkAfter) >= detWatermarkOn
 }
 
+// tailCM は、録画の終わりまでロゴが消えている区間が、録画の終わりで切れた CM か。録画の終わりは切れ目の無音に
+// ならないので、15 秒おきの無音が detMinBoundaries 個に届かないことがある。始まりの切れ目から 15 秒の倍数の位置に
+// もう 1 つ切れ目があり、局のウォーターマークも（あれば）消えていれば CM とみなす
 func tailCM(start float64, boundaries, wm []float64, span Span) bool {
 	if span.To-start < detPairCMMin {
 		return false
@@ -318,6 +375,7 @@ func combinedCM(logo, wm []float64, chains []Span, boundaries []float64, span Sp
 			end = span.To
 		}
 		if to-from > detLogoCMMax {
+			// 長いロゴなしの区間の端は当てにしないので、15 秒おきの無音のすぐそばの切れ目にだけ合わせる
 			base := len(out)
 			out = append(out, inside...)
 			if first-start <= detSnap {
@@ -328,6 +386,7 @@ func combinedCM(logo, wm []float64, chains []Span, boundaries []float64, span Sp
 			}
 			continue
 		}
+		// ロゴの消えた・出たところの切れ目があればそこを端にする
 		cmFrom := math.Min(start, first)
 		if okS {
 			cmFrom = snappedStart
@@ -336,6 +395,9 @@ func combinedCM(logo, wm []float64, chains []Span, boundaries []float64, span Sp
 		if okE {
 			cmTo = snappedEnd
 		}
+		// 15 秒おきの無音の端が近くにあれば、そちらに合わせる。
+		// ロゴが消えたままでも、15 秒おきの無音より外は提供やオープニングのことが多い。
+		// 15 秒おきの無音がロゴの消える前から始まっていても、その間にロゴがはっきり出ていなければ CM
 		var near []Span
 		for _, c := range chains {
 			if c.From < to+detChainReach && c.To > from-detChainReach {
@@ -344,12 +406,14 @@ func combinedCM(logo, wm []float64, chains []Span, boundaries []float64, span Sp
 		}
 		if len(near) > 0 {
 			chainFrom, chainTo := near[0].From, near[len(near)-1].To
+			// 録画の端までロゴが消えていれば、端の切れ目は録れていないので縮めない
 			if !atStart && math.Abs(chainFrom-cmFrom) <= detChainReach {
 				if chainFrom > cmFrom || !logoClear(chainFrom, cmFrom) {
 					cmFrom = chainFrom
 				}
 			}
 			if !atEnd && math.Abs(chainTo-cmTo) <= detChainReach {
+				// 局のウォーターマークが CM の終わりまで消えていて、そこで戻っていれば、縮めない（CM がそこまで続いた）
 				var shrink bool
 				if chainTo < cmTo {
 					shrink = !watermarkReturnsAt(wm, span, chainTo, cmTo)
@@ -366,6 +430,9 @@ func combinedCM(logo, wm []float64, chains []Span, boundaries []float64, span Sp
 	return mergeSpans(out, detCombinedJoinGap)
 }
 
+// headCM は録画の先頭の、前の枠の CM の残り。先頭から detHeadMax 秒以内に切れ目の無音があり、そこまでロゴが
+// 消えていれば、先頭からその無音までを CM にする。録画の始まりの余白（数秒）が前の枠の CM にかかったもの。
+// 録画の終わりの余白は 1〜2 秒ほどで、切れ目の無音にもかかっていないので見ない
 func headCM(silences [][2]float64, logo []float64, span Span) []Span {
 	var b []float64
 	for _, s := range silences {
@@ -387,6 +454,9 @@ func headCM(silences [][2]float64, logo []float64, span Span) []Span {
 	return []Span{{span.From, silence}}
 }
 
+// trimByWatermark は、CM の終わりの近くで局のウォーターマークが戻っていれば、そこまで CM を詰める
+// （提供やオープニングでは番組ロゴが消えたままでも、局のウォーターマークは出ている）。戻る直前にほぼ 0 のときだけ使う
+// （テロップで隠れる番組では、0 と 1 の間で揺れて当てにならない）
 func trimByWatermark(ranges []Span, wm []float64, span Span) []Span {
 	out := slices.Clone(ranges)
 	if len(wm) == 0 {
@@ -394,10 +464,12 @@ func trimByWatermark(ranges []Span, wm []float64, span Span) []Span {
 	}
 	at := func(t float64) float64 { return valueAt(wm, int(math.Floor(t-span.From))) }
 	for i, r := range out {
+		// 終わりの端から内側へ、ウォーターマークが出ている間をたどる
 		cut := r.To
 		for t := math.Ceil(r.To) - 1; t > r.To-detWatermarkReach && at(t) >= detWatermarkOn; t-- {
 			cut = t
 		}
+		// 戻る直前は出ていない（CM からはっきり切り替わった）ときだけ詰める
 		if cut >= r.To || cut-r.From < detWatermarkReach ||
 			watermarkMedian(wm, span, cut-detWatermarkBefore, cut) > detWatermarkOff {
 			continue

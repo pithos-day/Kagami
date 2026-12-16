@@ -1,61 +1,44 @@
 import { useMemo } from 'react';
-import { useLiveCmRanges, useRecordedCmSignals } from '../../api/kagami/cmSignals.ts';
-import { type CmLogic, detectCm, type Span } from '../../lib/cmDetect.ts';
+import { useLiveCmRanges, useRecordedCmRanges } from '../../api/kagami/cmSignals.ts';
 import { type RecordedCmState, recordedCmState } from '../../lib/recordedCm.ts';
+import type { Span } from '../../lib/span.ts';
 import { TIMESHIFT_SPAN_MS } from './timeline.ts';
-
-/** 録画の CM の見分け方。見比べた結果、E（combinedEdges）に決めた */
-const RECORDED_CM_LOGIC: CmLogic = 'combinedEdges';
 
 /** 録画の CM の検出の状態と、再生バーに出す区間（ファイルの先頭からの秒数） */
 export type RecordedCm = { state: RecordedCmState; ranges: Span[] };
 
 /**
- * 録画の CM の区間（見分け方 E）。CM は録画を mp4 にエンコードしてから、CM を集めるときに 1 回だけ検出する
+ * 録画の CM の区間（transcoder が決める）。CM は録画を mp4 にエンコードしてから、CM を集めるときに 1 回だけ検出する
  * （録画を開いただけでは検出しない）。区間は検出した mp4 を再生しているときだけ出す。
- * duration・lateStart は再生しているファイルの長さ（秒）と、番組の途中から録れた録画か。
  * awaitingFile は mp4 がまだなく、できる見込みがあるとき
  */
 export const useRecordedCm = ({
   recordedId,
   targetFileId,
   playingFileId,
-  duration,
-  lateStart,
   noCm,
   awaitingFile,
 }: {
   recordedId: number;
   targetFileId: number | undefined;
   playingFileId: number | undefined;
-  duration: number | undefined;
-  lateStart: boolean;
   noCm: boolean;
   awaitingFile: boolean;
 }): RecordedCm => {
-  const signals = useRecordedCmSignals(recordedId, targetFileId, !noCm);
-  const data = signals.data;
+  const detection = useRecordedCmRanges(recordedId, targetFileId, !noCm);
+  const data = detection.data;
   return useMemo(() => {
     const state = recordedCmState({
       noCm,
       hasTarget: targetFileId !== undefined,
       awaitingFile,
-      signals: data?.state,
-      isError: signals.isError,
+      detection: data?.state,
+      isError: detection.isError,
     });
-    if (
-      state !== 'ready' ||
-      data?.state !== 'ready' ||
-      playingFileId !== targetFileId ||
-      duration === undefined ||
-      !data.logo?.length
-    )
+    if (state !== 'ready' || data?.state !== 'ready' || playingFileId !== targetFileId)
       return { state, ranges: [] };
-    return {
-      state,
-      ranges: detectCm(RECORDED_CM_LOGIC, data, { from: 0, to: duration }, { lateStart }),
-    };
-  }, [noCm, targetFileId, awaitingFile, data, signals.isError, playingFileId, duration, lateStart]);
+    return { state, ranges: data.ranges.map(([from, to]) => ({ from, to })) };
+  }, [noCm, targetFileId, awaitingFile, data, detection.isError, playingFileId]);
 };
 
 /**

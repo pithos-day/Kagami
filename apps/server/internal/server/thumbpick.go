@@ -45,7 +45,7 @@ func (srv *Server) fileStartAt(recordedID, videoFileID, startAt, endAt int64, du
 	return recordingStartAt(startAt, endAt, durationSec, recordingAt)
 }
 
-// startedLate は番組の途中から録れた録画ファイルか（web の startedLate と同じ）
+// startedLate は番組の途中から録れた録画ファイルか（録画の先頭の、前の枠の CM の残りを CM にしない）
 func startedLate(startAt, fileStart int64) bool { return fileStart-startAt >= lateStartMs }
 
 // programSpan は録画ファイルの中の番組の区間（ファイルの先頭からの秒数）

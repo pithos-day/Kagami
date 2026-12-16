@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileStartAt, recordingStartAt, startedLate } from './recordingStart.ts';
+import { fileStartAt, recordingStartAt } from './recordingStart.ts';
 
 const start = Date.parse('2026-12-04T15:10:00+09:00');
 const end = Date.parse('2026-12-04T16:00:00+09:00');
@@ -45,13 +45,5 @@ describe('fileStartAt', () => {
     expect(fileStartAt(recorded, 3, archive, 1200)).toBe(end - 1_200_000);
     expect(fileStartAt(recorded, 1, { tsVideoFileId: 1 }, 1200)).toBe(end - 1_200_000);
     expect(fileStartAt(recorded, 1, undefined, 3006.9)).toBe(start);
-  });
-});
-
-describe('startedLate', () => {
-  it('番組の開始から 1 分以上遅れたら、途中から録った', () => {
-    expect(startedLate(start, start + 60_000)).toBe(true);
-    expect(startedLate(start, start + 5_000)).toBe(false);
-    expect(startedLate(start, start - 5_000)).toBe(false);
   });
 });

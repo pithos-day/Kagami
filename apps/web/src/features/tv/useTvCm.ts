@@ -2,11 +2,11 @@ import { useMemo } from 'react';
 import { useChannels, useRecorded, useVideoDuration } from '../../api/epgstation/queries.ts';
 import type { Tv, TvRecorded } from '../../api/kagami/tvs.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
-import type { Span } from '../../lib/cmDetect.ts';
 import { cmTargetFile } from '../../lib/recordedCm.ts';
+import type { Span } from '../../lib/span.ts';
 import { useQualities } from '../player/backend.ts';
 import { useLiveCm, useRecordedCm } from '../player/cmMarks.ts';
-import { fileStartAt, startedLate } from '../recorded/recordingStart.ts';
+import { fileStartAt } from '../recorded/recordingStart.ts';
 
 /**
  * TV が流しているものの CM の区間（放送時刻のミリ秒）。リモコンの再生バーと「CM をスキップ」に使う。
@@ -76,9 +76,6 @@ export const useRecordedCmWall = ({
       ? cmTargetFile(item?.videoFiles ?? undefined, recorded.archive?.encodedVideoFileId)?.id
       : undefined,
     playingFileId: recorded?.videoFileId,
-    duration,
-    lateStart:
-      item !== undefined && fileStart !== undefined && startedLate(item.startAt, fileStart),
     noCm,
     awaitingFile: false,
   });

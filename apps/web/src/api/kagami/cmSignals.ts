@@ -3,19 +3,11 @@ import { useEffect, useState } from 'react';
 import { subscribeEvents } from './events.ts';
 import { request } from './request.ts';
 
-/** 録画ファイルの CM の手がかり。時刻はファイルの先頭からの秒数 */
-export type RecordedCmSignals =
+/** 録画ファイルの CM の区間（transcoder が決める）。時刻はファイルの先頭からの秒数 */
+type RecordedCmRanges =
   | { state: 'pending' | 'recording' }
   | { state: 'failed'; error: string }
-  | {
-      state: 'ready';
-      silences: [number, number][];
-      cuts: number[];
-      /** 1 秒ごとの、局ロゴと合う度合い（i 番目が i 秒）。ロゴが見つからなければ空。前の transcoder は返さない */
-      logo?: number[];
-      /** 1 秒ごとの、局のウォーターマークと合う度合い。局の型がなければ空。前の transcoder は返さない */
-      watermark?: number[];
-    };
+  | { state: 'ready'; ranges: [number, number][] };
 
 /**
  * ライブで見た区間の CM の区間。集めた CM の音と映像の指紋で見つける。時刻は放送時刻（Unix ミリ秒）。
@@ -39,20 +31,18 @@ const RECORDING_INTERVAL = 60 * 1000;
 const LIVE_INTERVAL = 1000;
 
 /**
- * 録画の videoFileId のファイルの手がかり。enabled でなければ聞かない（CM の流れないチャンネル）。
+ * 録画の videoFileId のファイルの CM の区間。enabled でなければ聞かない（CM の流れないチャンネル）。
  * まだ検出していなければ pending（CM を集めるときに検出するので、しばらくかかる）
  */
-export const useRecordedCmSignals = (
+export const useRecordedCmRanges = (
   recordedId: number,
   videoFileId: number | undefined,
   enabled: boolean,
 ) =>
   useQuery({
-    queryKey: ['cmSignals', 'recorded', recordedId, videoFileId],
+    queryKey: ['recordedCm', recordedId, videoFileId],
     queryFn: () =>
-      request<RecordedCmSignals>(
-        `/api/kagami/recorded/${recordedId}/cm-signals?videoFileId=${videoFileId}`,
-      ),
+      request<RecordedCmRanges>(`/api/kagami/recorded/${recordedId}/cm?videoFileId=${videoFileId}`),
     enabled: enabled && videoFileId !== undefined,
     staleTime: 10 * 60 * 1000,
     refetchInterval: (query) => {

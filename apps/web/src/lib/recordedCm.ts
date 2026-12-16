@@ -16,23 +16,23 @@ export const cmTargetFile = <F extends { id: number; type: string }>(
  * 録画の CM の検出の状態を決める。
  * - noCm: CM の流れないチャンネル（NHK）
  * - hasTarget: 検出する mp4 がある。ないときは awaitingFile（mp4 ができる見込みがある）なら検出を待つ
- * - signals: mp4 の手がかりの状態（まだ聞いていなければ undefined）
+ * - detection: mp4 の CM の検出の状態（まだ聞いていなければ undefined）
  */
 export const recordedCmState = ({
   noCm,
   hasTarget,
   awaitingFile,
-  signals,
+  detection,
   isError,
 }: {
   noCm: boolean;
   hasTarget: boolean;
   awaitingFile: boolean;
-  signals: 'pending' | 'recording' | 'failed' | 'ready' | undefined;
+  detection: 'pending' | 'recording' | 'failed' | 'ready' | undefined;
   isError: boolean;
 }): RecordedCmState => {
   if (noCm) return 'none';
   if (!hasTarget) return awaitingFile ? 'detecting' : 'none';
-  if (isError || signals === 'failed') return 'failed';
-  return signals === 'ready' ? 'ready' : 'detecting';
+  if (isError || detection === 'failed') return 'failed';
+  return detection === 'ready' ? 'ready' : 'detecting';
 };

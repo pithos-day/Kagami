@@ -6,7 +6,7 @@ import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { t } from '../../i18n/index.ts';
 import { clipWindow, windowTooShort } from '../../lib/clipRange.ts';
-import type { Span } from '../../lib/cmDetect.ts';
+import type { Span } from '../../lib/span.ts';
 import { ClipCreatedNotice, leaveFullscreen, MuteWhile, useClipParam } from '../clips/clipHost.tsx';
 import { RecordedClipEditor } from '../clips/clipSources.tsx';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';

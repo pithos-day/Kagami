@@ -11,7 +11,6 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
-import type { Span } from '../../lib/cmDetect.ts';
 import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
 import {
   bindingFromEvent,
@@ -20,6 +19,7 @@ import {
   type ShortcutCommand,
   withShortcut,
 } from '../../lib/shortcuts.ts';
+import type { Span } from '../../lib/span.ts';
 import {
   currentTransport,
   estimateWall,

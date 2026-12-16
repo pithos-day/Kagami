@@ -24,8 +24,8 @@ import {
 import { t } from '../../i18n/index.ts';
 import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
-import type { Span } from '../../lib/cmDetect.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
+import type { Span } from '../../lib/span.ts';
 import { formatRange, formatTime } from '../../lib/time.ts';
 import {
   nextDatacastKey,

@@ -1,5 +1,4 @@
 import { type RefObject, useEffect, useMemo, useRef } from 'react';
-import type { Span } from '../../lib/cmDetect.ts';
 import {
   type CmEffect,
   cmFactors,
@@ -7,6 +6,7 @@ import {
   isInCm,
   type ScaledVolume,
 } from '../../lib/cmEffect.ts';
+import type { Span } from '../../lib/span.ts';
 
 /**
  * CM の区間を再生しているあいだの処理（自動スキップと、音量・明るさ）。手元のプレイヤーと TV の視聴用ページで使う

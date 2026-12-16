@@ -48,7 +48,3 @@ export const fileStartAt = (
   }
   return recordingStartAt(recorded.startAt, recorded.endAt, durationSec, recordingAt);
 };
-
-/** 番組の途中から録れた録画ファイルか（server の startedLate と同じ） */
-export const startedLate = (startAt: number, fileStart: number) =>
-  fileStart - startAt >= LATE_START_MS;

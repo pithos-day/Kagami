@@ -43,7 +43,6 @@ import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { archiveGaveUp, type PendingArchive, pendingArchive } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
-import { fileStartAt, startedLate } from './recordingStart.ts';
 import type { TrashedState } from './TrashedNotice.tsx';
 
 export const RecordedDetailPage = () => {
@@ -91,28 +90,13 @@ export const RecordedDetailPage = () => {
     files?.find((file) => file.type === 'encoded') ??
     files?.find((file) => file.type === 'ts');
   // CM の区間。mp4 にエンコードしてから 1 回だけ検出し、その mp4 を再生しているときに出す。NHK では出さない
-  const playingDurationQuery = useVideoDuration(playingFile?.id);
-  const playingDuration = playingDurationQuery.data;
-  const playingDurationAt = playingDurationQuery.dataUpdatedAt;
+  const playingDuration = useVideoDuration(playingFile?.id).data;
   const cm = useRecordedCm({
     recordedId,
     targetFileId: cmTargetFile(files, archive?.encodedVideoFileId)?.id,
     playingFileId: playingFile?.id,
     // mp4 へのエンコードをあきらめた録画は、検出を待たない
     awaitingFile: !(archive && archiveGaveUp(archive)),
-    duration: playingDuration,
-    lateStart:
-      recorded.data !== undefined &&
-      startedLate(
-        recorded.data.startAt,
-        fileStartAt(
-          recorded.data,
-          playingFile?.id,
-          archive,
-          playingDuration,
-          recorded.data.isRecording ? playingDurationAt : undefined,
-        ),
-      ),
     noCm: hasNoCm(channel),
   });
 

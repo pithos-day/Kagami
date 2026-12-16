@@ -6,17 +6,19 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 )
 
-// CM を見分けるための手がかり。録画は transcoder が無音・シーンチェンジ・局ロゴを取り出し、画面が見分け方 E で CM の区間を決める。
+// CM の区間。録画は transcoder が無音・局ロゴ・局のウォーターマークを取り出して CM の区間を決め、
 // ライブは transcoder が集めた CM の音と映像の指紋で CM の区間を見つける。ここでチャンネルを確かめてから
 // transcoder の /cm/ に転送する
 
-// cmSignalsMaxBytes は transcoder の返事の上限（3 時間分の無音とシーンチェンジでも数百 KB）
+// cmSignalsMaxBytes は transcoder の返事の上限（3 時間分の区間でも数十 KB）
 const cmSignalsMaxBytes = 8 << 20
 
-// recordedCMSignals は録画の videoFileId のファイルの手がかり
-func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
+// recordedCM は録画の videoFileId のファイルの CM の区間（ファイルの先頭からの秒数）。
+// まだ検出していなければ state だけ返す（CM を集めるときに検出する。録画を開いただけでは検出しない）
+func (srv *Server) recordedCM(w http.ResponseWriter, r *http.Request) {
 	id, ok := recordedID(w, r)
 	if !ok {
 		return
@@ -30,14 +32,8 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
 		return
 	}
-	// 録画のファイルでなければ断る（ほかの録画のファイルを解析させない）
-	var rec struct {
-		ChannelID  int64  `json:"channelId"`
-		Name       string `json:"name"`
-		VideoFiles []struct {
-			ID int64 `json:"id"`
-		} `json:"videoFiles"`
-	}
+	// 録画のファイルでなければ断る（ほかの録画のファイルの区間を読ませない）
+	var rec sceneRecorded
 	// EPGStation は isHalfWidth がないと 400 を返す
 	u := srv.cfg.EPGStationURL.JoinPath(recordedAPIPath(id))
 	u.RawQuery = "isHalfWidth=true"
@@ -48,21 +44,44 @@ func (srv *Server) recordedCMSignals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "EPGStation に接続できません")
 		return
 	}
-	if !slices.ContainsFunc(rec.VideoFiles, func(f struct {
-		ID int64 `json:"id"`
-	}) bool {
-		return f.ID == videoFileID
-	}) {
+	if !slices.ContainsFunc(rec.VideoFiles, func(f cmVideoFile) bool { return f.ID == videoFileID }) {
 		writeError(w, http.StatusBadRequest, "録画のファイルの指定が正しくありません")
 		return
 	}
 	if !srv.allowCMChannel(w, r, rec.ChannelID) {
 		return
 	}
-	// 局のウォーターマークの型を選ぶため、録画のチャンネルも渡す。
-	// 番組名は、型のない局で型を覚えるのに使う（同じ番組の録画を 1 本と数える）
-	u = srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10))
-	u.RawQuery = url.Values{"channelId": {strconv.FormatInt(rec.ChannelID, 10)}, "title": {rec.Name}}.Encode()
+	// 局のウォーターマークの型を選ぶため、録画のチャンネルも渡す
+	u = srv.cfg.TranscoderURL.JoinPath("/cm/recorded", strconv.FormatInt(videoFileID, 10), "ranges")
+	query := url.Values{"channelId": {strconv.FormatInt(rec.ChannelID, 10)}}
+	u.RawQuery = query.Encode()
+	// まだ検出していなければ、録画の長さは調べない（検出を待つ間、画面は何度も聞き直す）
+	var res struct {
+		State string `json:"state"`
+	}
+	if err := srv.getJSON(r.Context(), u, &res); err != nil {
+		writeError(w, http.StatusBadGateway, "transcoder に接続できません")
+		return
+	}
+	if res.State == "ready" {
+		// 区間は、ファイルの長さと、番組の途中から録れた録画かで決まる（サムネイルを選ぶときと同じ求め方）
+		var d struct {
+			Duration float64 `json:"duration"`
+		}
+		if err := srv.getJSON(r.Context(), srv.cfg.EPGStationURL.JoinPath("/api/videos", strconv.FormatInt(videoFileID, 10), "duration"), &d); err != nil || d.Duration <= 0 {
+			writeError(w, http.StatusBadGateway, "録画の長さを取得できません")
+			return
+		}
+		// 録画中なら、いま測った長さで見積もる
+		var recordingAt int64
+		if rec.IsRecording {
+			recordingAt = time.Now().UnixMilli()
+		}
+		fileStart := srv.fileStartAt(id, videoFileID, rec.StartAt, rec.EndAt, d.Duration, recordingAt)
+		query.Set("duration", strconv.FormatFloat(d.Duration, 'f', -1, 64))
+		query.Set("lateStart", strconv.FormatBool(startedLate(rec.StartAt, fileStart)))
+		u.RawQuery = query.Encode()
+	}
 	srv.forwardCMSignals(w, r, u)
 }
 

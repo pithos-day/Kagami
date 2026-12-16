@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import { t } from '../../i18n/index.ts';
-import type { Span } from '../../lib/cmDetect.ts';
+import type { Span } from '../../lib/span.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
 import type { ProgramSpan, Timeline } from './PlayerControls.tsx';

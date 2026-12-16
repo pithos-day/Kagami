@@ -1,5 +1,5 @@
-import type { Span } from './cmDetect.ts';
 import { settingDefaults } from './settingDefaults.ts';
+import type { Span } from './span.ts';
 
 /**
  * CM の区間を再生している間の音量と映像の明るさ（0〜100 %）。

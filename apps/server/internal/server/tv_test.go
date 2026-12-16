@@ -256,7 +256,7 @@ func TestTVAccess(t *testing.T) {
 	if code, body := e.do(e.tv, "GET", "/api/kagami/live/5/cm", ""); code == 401 {
 		t.Fatalf("流しているチャンネルの CM の区間は読める: %d %s", code, body)
 	}
-	if code, _ := e.do(e.tv, "GET", "/api/kagami/recorded/1/cm-signals", ""); code != 401 {
+	if code, _ := e.do(e.tv, "GET", "/api/kagami/recorded/1/cm", ""); code != 401 {
 		t.Fatalf("流していない録画の CM は読めない: %d", code)
 	}
 	// 再生はつけた人として数える

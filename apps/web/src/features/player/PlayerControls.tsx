@@ -17,7 +17,6 @@ import {
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
-import type { Span } from '../../lib/cmDetect.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
@@ -27,6 +26,7 @@ import {
   type ShortcutCommand,
   withShortcut,
 } from '../../lib/shortcuts.ts';
+import type { Span } from '../../lib/span.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';

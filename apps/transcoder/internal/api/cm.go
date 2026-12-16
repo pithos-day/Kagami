@@ -33,8 +33,10 @@ type CMLive interface {
 
 // NewCMHandler は /cm/* を返す。
 //
-//	GET /cm/recorded/{videoFileId}?channelId             録画ファイルの手がかり（時刻はファイルの先頭からの秒数）
-//	GET /cm/recorded/{videoFileId}/ranges?duration&lateStart  録画ファイルの CM の区間（見分け方 E。duration がなければ state だけ）
+//	GET /cm/recorded/{videoFileId}?channelId             録画ファイルの手がかり（時刻はファイルの先頭からの秒数）。
+//	                                                     見分け方を確かめるときに読む（server は呼ばない）
+//	GET /cm/recorded/{videoFileId}/ranges?channelId&duration&lateStart
+//	                                                     録画ファイルの CM の区間（見分け方 E。duration がなければ state だけ）
 //	GET /cm/live/{channelId}/ranges?quality&audio&from&to&useUnjudged&minPrograms
 //	                                                     ライブで見た区間の CM の区間（集めた CM の指紋で見つける。時刻は Unix ミリ秒）
 //	GET /cm/live/{channelId}/events?quality&audio&span&useUnjudged&minPrograms
@@ -61,7 +63,7 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]any{"state": state})
 		}
 	})
-	// サムネイルを選ぶときに、CM の場面を外すのに使う。まだ解析していなければ state だけ返す
+	// 再生バーに CM の区間を出すのと、サムネイルを選ぶときに CM の場面を外すのに使う。まだ解析していなければ state だけ返す
 	mux.HandleFunc("GET /cm/recorded/{videoFileId}/ranges", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		id, err := strconv.ParseInt(r.PathValue("videoFileId"), 10, 64)
@@ -70,8 +72,14 @@ func NewCMHandler(rec CMRecorded, live CMLive) http.Handler {
 			writeError(w, http.StatusBadRequest, "videoFileId と duration が正しくありません")
 			return
 		}
-		state, signals, _ := rec.Peek(id, 0)
+		// channelId は局のウォーターマークの型を選ぶのに使う（なければ解析したときのチャンネル）
+		channelID, _ := strconv.ParseInt(q.Get("channelId"), 10, 64)
+		state, signals, msg := rec.Peek(id, max(channelID, 0))
 		w.Header().Set("Cache-Control", "no-store")
+		if state == cmsignal.Failed {
+			writeJSON(w, http.StatusOK, map[string]any{"state": state, "error": msg})
+			return
+		}
 		if state != cmsignal.Ready || !q.Has("duration") {
 			writeJSON(w, http.StatusOK, map[string]any{"state": state})
 			return

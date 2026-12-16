@@ -23,21 +23,21 @@ describe('recordedCmState', () => {
   const base = { noCm: false, hasTarget: true, awaitingFile: true, isError: false };
 
   it('NHK は出さない', () => {
-    expect(recordedCmState({ ...base, noCm: true, signals: 'pending' })).toBe('none');
+    expect(recordedCmState({ ...base, noCm: true, detection: 'pending' })).toBe('none');
   });
 
   it('mp4 ができるまでは検出を待つ。できる見込みがなければ出さない', () => {
-    expect(recordedCmState({ ...base, hasTarget: false, signals: undefined })).toBe('detecting');
+    expect(recordedCmState({ ...base, hasTarget: false, detection: undefined })).toBe('detecting');
     expect(
-      recordedCmState({ ...base, hasTarget: false, awaitingFile: false, signals: undefined }),
+      recordedCmState({ ...base, hasTarget: false, awaitingFile: false, detection: undefined }),
     ).toBe('none');
   });
 
   it('mp4 を検出し終えるまで待つ', () => {
-    expect(recordedCmState({ ...base, signals: undefined })).toBe('detecting');
-    expect(recordedCmState({ ...base, signals: 'pending' })).toBe('detecting');
-    expect(recordedCmState({ ...base, signals: 'ready' })).toBe('ready');
-    expect(recordedCmState({ ...base, signals: 'failed' })).toBe('failed');
-    expect(recordedCmState({ ...base, signals: 'pending', isError: true })).toBe('failed');
+    expect(recordedCmState({ ...base, detection: undefined })).toBe('detecting');
+    expect(recordedCmState({ ...base, detection: 'pending' })).toBe('detecting');
+    expect(recordedCmState({ ...base, detection: 'ready' })).toBe('ready');
+    expect(recordedCmState({ ...base, detection: 'failed' })).toBe('failed');
+    expect(recordedCmState({ ...base, detection: 'pending', isError: true })).toBe('failed');
   });
 });

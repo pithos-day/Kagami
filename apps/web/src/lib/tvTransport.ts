@@ -1,7 +1,7 @@
 import type { Tv, TvCommand, TvTransport } from '../api/kagami/tvs.ts';
 import { formatClock, formatProgramTime, liveTimeLabel } from '../features/player/timeline.ts';
-import type { Span } from './cmDetect.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget } from './cmEffect.ts';
+import type { Span } from './span.ts';
 
 /**
  * リモコンの再生バー。TV が報告した再生位置（放送時刻）から、いまの位置を見積もり、動かす先を決める。
