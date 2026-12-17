@@ -77,11 +77,17 @@ func (c *cec) configure(ctx context.Context, appName string) {
 	if name == c.osd {
 		return
 	}
+	ok := false
 	for _, dev := range c.devices {
 		if out, err := c.run(ctx, dev, "--playback", "--osd-name", name); err != nil {
 			c.log("CEC を設定できません", "device", dev, "err", err, "out", strings.TrimSpace(out))
 			continue
 		}
+		ok = true
+	}
+	// どの口でも名乗れなかったら覚えず、次の確認でやり直す
+	if !ok {
+		return
 	}
 	c.osd = name
 	c.log("CEC で名乗りました", "name", name)
