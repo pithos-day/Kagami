@@ -57,6 +57,9 @@ const (
 
 var errTVOffline = errors.New("TV がつながっていません。TV の電源と、視聴用ページが開いているかを確かめてください")
 
+// errTVPowerOff は、オフの TV に、つけていないとできない操作をしたとき
+var errTVPowerOff = errors.New("TV がオフです。先に TV をつけてください")
+
 // tvPlayback は視聴用ページが報告した再生の状態
 type tvPlayback struct {
 	Status    string `json:"status"`
@@ -993,7 +996,7 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Transport != nil && !tv.Power {
-		writeError(w, http.StatusConflict, "TV がオフです。先に TV をつけてください")
+		writeError(w, http.StatusConflict, errTVPowerOff.Error())
 		return
 	}
 	if c.Transport != nil && c.Transport.Action == tvLive && tv.Recorded != nil {
@@ -1009,7 +1012,7 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	opensDatacast := c.Datacast != nil && *c.Datacast
 	if (c.ChannelID != nil || c.Recorded != nil || c.DatacastKey != nil || opensDatacast) && !power {
-		writeError(w, http.StatusConflict, "TV がオフです。先に TV をつけてください")
+		writeError(w, http.StatusConflict, errTVPowerOff.Error())
 		return
 	}
 	// データ放送はライブだけ（録画を流しているあいだと、録画に切り替えるときは使えない）
