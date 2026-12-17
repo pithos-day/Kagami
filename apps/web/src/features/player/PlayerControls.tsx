@@ -14,7 +14,7 @@ import {
   Settings,
   SkipForward,
 } from 'lucide-react';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
 import { clamp } from '../../lib/clamp.ts';
@@ -33,6 +33,7 @@ import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
 import { useCmAutoSkip, useCmEffect } from './cmPlayback.ts';
 import { CenterControls, IconButton, VolumeControl } from './controlButtons.tsx';
+import { useControlsVisibility, useFlashNotice } from './controlsVisibility.ts';
 import { toggleFullscreen, useIsFullscreen, useResumeAfterIosFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
@@ -170,8 +171,6 @@ type Props = {
   clip?: { onStart: () => string | undefined; disabledReason?: string };
 };
 
-/** 操作がなければこの時間で操作部を隠す（再生中だけ） */
-const HIDE_MS = 2500;
 /** キーで音量を上げ下げする幅 */
 const VOLUME_STEP = 0.05;
 
@@ -243,18 +242,12 @@ export const PlayerControls = ({
   /** いま映っている場面の放送時刻（録画で、放送時刻が分かるときだけ） */
   const wallClock =
     broadcastStart === undefined ? undefined : () => broadcastStart + position() * 1000;
-  const [visible, setVisible] = useState(true);
+  const { visible, show, hide } = useControlsVisibility(video, playback.paused);
   const [menuOpen, setMenuOpen] = useState(false);
   const controlsShown = visible || menuOpen;
   const fullscreen = useIsFullscreen();
   // 押せないボタンを押したときの理由（タッチでは title が見えないので、しばらく映像の上に出す）
-  const [notice, setNotice] = useState<string>();
-  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const flash = (message: string) => {
-    setNotice(message);
-    clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(undefined), 3000);
-  };
+  const [notice, flash] = useFlashNotice();
   useCmAutoSkip(
     video,
     autoSkipCmSetting.use() ? cm : undefined,
@@ -264,28 +257,9 @@ export const PlayerControls = ({
     },
     () => flash(t('player.cmAutoSkipped')),
   );
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
-  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const tapAreaRef = useRef<HTMLButtonElement>(null);
   const lastPointer = useRef('mouse');
-
-  const show = useCallback(() => {
-    setVisible(true);
-    clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => {
-      if (!video.paused) setVisible(false);
-    }, HIDE_MS);
-  }, [video]);
-  const hide = () => {
-    clearTimeout(hideTimer.current);
-    setVisible(false);
-  };
-  useEffect(() => () => clearTimeout(hideTimer.current), []);
-  useEffect(() => {
-    if (playback.paused) setVisible(true);
-    else show();
-  }, [playback.paused, show]);
 
   useResumeAfterIosFullscreen(video);
 
