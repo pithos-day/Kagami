@@ -83,18 +83,27 @@ const (
 	AudioFD  = 4
 )
 
+// ArgsOutputs は、Args が HLS のほかに書かせるもの
+type ArgsOutputs struct {
+	// Timeshift は巻き戻し用に残す変換か。Encoder の Thumbnails のときに縮小画像も書く
+	Timeshift bool
+	// Prints は CM の指紋にするコマと音を FramesFD と AudioFD に書くか
+	Prints bool
+}
+
 // Args は ffmpeg の引数を組み立てる。入力は tsreadex を通した TS を標準入力で受ける。
-// timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く。
-// prints なら、CM の指紋にするコマ（1 秒に cmvprint.LiveFPS コマの cmvprint.Size 四方のグレー）を FramesFD に、
+// out.Timeshift なら（巻き戻し用に残す変換）、Thumbnails のときに縮小画像も書く。
+// out.Prints なら、CM の指紋にするコマ（1 秒に cmvprint.LiveFPS コマの cmvprint.Size 四方のグレー）を FramesFD に、
 // 音（cmprint.SampleRate のモノラルの 16bit）を AudioFD に書く。セグメントができるのを待たずに CM を見つけるため、エンコードする前の映像と音から分けて取り出す。
 // コマと音には時刻が付かないので、どちらも変換の始まり（時刻 0）から並べる（コマは start_time、音は first_pts で 0 から埋める）。
 // こうすると、コマの時刻をセグメントに合わせれば、音の時刻も決まる
-func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, prints bool) []string {
-	thumbnails := e.Thumbnails && toTimeshift
+func (e Encoder) Args(src Source, q Quality, probe Probe, out ArgsOutputs) []string {
+	s := e.settings()
+	thumbnails := e.Thumbnails && out.Timeshift
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
 	args = append(args, "-fflags", "+discardcorrupt", "-analyzeduration", probe.Duration, "-probesize", probe.Size)
-	if e.settings().Encoder == encoding.VAAPI {
+	if s.Encoder == encoding.VAAPI {
 		args = append(args,
 			"-hwaccel", "vaapi",
 			"-hwaccel_device", e.VAAPIDevice,
@@ -117,7 +126,6 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, prints bo
 	bufsize := strconv.Itoa(q.VideoBitrate*2) + "k"
 	size := strconv.Itoa(q.Width) + ":" + strconv.Itoa(q.Height)
 
-	s := e.settings()
 	// インターレース解除と、再生の大きさへの縮小・縮小画像への縮小
 	var deinterlace, scale, thumbnail, frame string
 	// 指紋のコマは、集めた CM の指紋（CPU で元の大きさから縮める）とそろえて、最後は CPU で面積の平均で縮める
@@ -141,7 +149,7 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, prints bo
 	if thumbnails {
 		labels, chains = append(labels, "[thumb]"), append(chains, "[thumb]fps=1,"+thumbnail+"[t]")
 	}
-	if prints {
+	if out.Prints {
 		labels = append(labels, "[frame]")
 		chains = append(chains, "[frame]fps="+strconv.Itoa(cmvprint.LiveFPS)+":start_time=0,"+frame+"[f]")
 	}
@@ -201,7 +209,7 @@ func (e Encoder) Args(src Source, q Quality, probe Probe, toTimeshift, prints bo
 		args = append(args, "-map", "[t]", "-c:v", "mjpeg", "-q:v", "5",
 			"-f", "image2", "-frame_pts", "1", "-atomic_writing", "1", timeshift.ThumbnailPattern)
 	}
-	if prints {
+	if out.Prints {
 		// 1 コマごとに書き出す（溜めると、コマが届くのが数秒遅れる）
 		args = append(args, "-map", "[f]", "-f", "rawvideo", "-fps_mode", "passthrough", "-flush_packets", "1",
 			"pipe:"+strconv.Itoa(FramesFD))

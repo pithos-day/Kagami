@@ -212,7 +212,7 @@ func (rt Runtime) run(parent context.Context, p *Pipeline, src Source, q Quality
 	// 指紋のコマと音はライブだけ。録画中のファイルからの変換（feed）は実際の時間より速く進むことがある
 	prints := rt.printPipes(src, p, timeshift)
 	defer prints.closeRead()
-	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt], timeshift, prints != nil)...)
+	cmd := exec.CommandContext(ctx, rt.FFmpeg, rt.Encoder.Args(src, q, Probes[attempt], ArgsOutputs{Timeshift: timeshift, Prints: prints != nil})...)
 	cmd.Dir = p.dir
 	cmd.Stdin = stdin
 	cmd.Stderr = stderr
