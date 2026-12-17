@@ -10,6 +10,7 @@ import { SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
+import { WarningNotice } from '../../components/WarningNotice.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   AUDIO_BITRATE,
@@ -104,18 +105,15 @@ export const EncodingSettings = () => {
           {t('appSettings.encoding.restart')}
         </p>
         {pending && (
-          <p className="m-0 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+          <WarningNotice className="m-0">
             {t('appSettings.encoding.pending')}
             <code className="ml-1 rounded bg-muted px-1">docker compose restart transcoder</code>
-          </p>
+          </WarningNotice>
         )}
         {active?.notes?.map((note) => (
-          <p
-            key={note}
-            className="m-0 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
-          >
+          <WarningNotice key={note} className="m-0">
             {note}
-          </p>
+          </WarningNotice>
         ))}
         {active?.error && <p className="error m-0">{active.error}</p>}
         {status.data?.activeError && <p className="error m-0">{status.data.activeError}</p>}

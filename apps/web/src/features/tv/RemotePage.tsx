@@ -15,6 +15,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { EditableTitle } from '../../components/EditableTitle.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
+import { WarningNotice } from '../../components/WarningNotice.tsx';
 import { t } from '../../i18n/index.ts';
 import {
   channelControl,
@@ -192,14 +193,7 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         </Button>
       </div>
 
-      {unavailable && (
-        <p
-          role="status"
-          className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
-        >
-          {unavailable}
-        </p>
-      )}
+      {unavailable && <WarningNotice role="status">{unavailable}</WarningNotice>}
       {tv.notice && (
         <p role="status" className="rounded-md border px-3 py-2 text-sm">
           {tv.notice}
@@ -211,12 +205,9 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         </p>
       )}
       {tv.power && tv.playback?.status === 'stalled' && (
-        <p
-          role="status"
-          className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
-        >
+        <WarningNotice role="status">
           {tv.recorded ? t('tv.remote.recordedStalled') : t('tv.remote.stalled')}
-        </p>
+        </WarningNotice>
       )}
       {/* 録画を流しているあいだは、ライブへの戻り方を出す（チャンネルを選ぶとライブに戻る） */}
       {tv.power && tv.recorded && (
