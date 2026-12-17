@@ -289,11 +289,22 @@ func (s *Store) Authenticate(name, password string) (User, error) {
 		found = *u
 	}
 	s.mu.Unlock()
-	if u == nil || !verifyPassword(found.PasswordHash, password) {
+	if u == nil {
+		// ユーザーがいないときも同じだけ計算して、返事の速さで名前があるかを分からせない
+		verifyPassword(dummyPasswordHash(), password)
+		return User{}, ErrWrongPassword
+	}
+	if !verifyPassword(found.PasswordHash, password) {
 		return User{}, ErrWrongPassword
 	}
 	return found, nil
 }
+
+// dummyPasswordHash は、いないユーザーのログインで照らし合わせる、だれのものでもないハッシュ
+var dummyPasswordHash = sync.OnceValue(func() string {
+	hash, _ := hashPassword(newID(16))
+	return hash
+})
 
 func (s *Store) SetPassword(id, password string) error {
 	if len(password) < minPasswordLen {

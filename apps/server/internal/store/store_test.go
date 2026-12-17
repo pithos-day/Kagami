@@ -157,3 +157,24 @@ func TestProfile(t *testing.T) {
 		t.Fatal("ログインはログイン名のまま")
 	}
 }
+
+// いないユーザーのログインでも、いるユーザーと同じくハッシュを計算する（返事の速さで名前の有無が分からない）
+func TestAuthenticateUnknownUserTakesAsLong(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "store.json"))
+	if _, err := s.CreateUser("pithos", "password1", Admin); err != nil {
+		t.Fatal(err)
+	}
+	// 最初の 1 回はだれのものでもないハッシュを作るので、計る前に済ませる
+	_, _ = s.Authenticate("nobody", "password1")
+	measure := func(name string) time.Duration {
+		start := time.Now()
+		if _, err := s.Authenticate(name, "wrong-password"); !errors.Is(err, ErrWrongPassword) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return time.Since(start)
+	}
+	known, unknown := measure("pithos"), measure("nobody")
+	if unknown < known/4 {
+		t.Fatalf("いないユーザーの返事が速すぎます: いる %v、いない %v", known, unknown)
+	}
+}
