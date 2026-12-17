@@ -1,6 +1,6 @@
-import { clamp } from '../../lib/clamp.ts';
 /** 操作部のシーク。ライブは放送時刻で、録画は録画の先頭からの秒で動く */
 
+import { clamp } from '../../lib/clamp.ts';
 import type { Media } from './HlsVideo.tsx';
 import { liveSeekLimit } from './liveStart.ts';
 import type { Timeline } from './PlayerControls.tsx';
@@ -15,6 +15,47 @@ import {
 } from './timeline.ts';
 
 type LiveTimeline = Extract<Timeline, { kind: 'live' }>;
+/** 長さの決まっているもの（録画と、mp4 などのファイル） */
+type FixedTimeline = Exclude<Timeline, { kind: 'live' }>;
+
+/** 録画の先頭からの再生位置（秒）。ファイルとライブは video の秒 */
+export const positionOf = (video: HTMLVideoElement, timeline: Timeline) =>
+  (timeline.kind === 'recorded' ? timeline.offset : 0) + video.currentTime;
+
+/** 録画やファイルの長さ（秒） */
+export const durationOf = (video: HTMLVideoElement, timeline: FixedTimeline) =>
+  timeline.kind === 'recorded' ? timeline.duration : video.duration;
+
+/** 録画やファイルの、先頭から position 秒へ動く */
+export const seekFixed = (video: HTMLVideoElement, timeline: FixedTimeline, position: number) => {
+  if (timeline.kind === 'recorded') seekRecorded(video, timeline, position);
+  else video.currentTime = position;
+};
+
+/**
+ * CM の区間と同じ単位での再生位置。ライブは放送時刻（ミリ秒）、録画とファイルは先頭からの秒。
+ * 1 秒がこの単位でいくつかは cmUnitsPerSecond
+ */
+export const cmPositionOf = (
+  video: HTMLVideoElement,
+  fragments: readonly Timed[],
+  timeline: Timeline,
+) =>
+  timeline.kind === 'live' ? liveWallTime(video, fragments, timeline) : positionOf(video, timeline);
+
+/** CM の区間の単位での 1 秒（ライブは放送時刻のミリ秒、録画とファイルは秒） */
+export const cmUnitsPerSecond = (timeline: Timeline) => (timeline.kind === 'live' ? 1000 : 1);
+
+/** CM の区間と同じ単位の位置 to へ動く */
+export const seekToCmPosition = (
+  video: HTMLVideoElement,
+  fragments: readonly Timed[],
+  timeline: Timeline,
+  to: number,
+) => {
+  if (timeline.kind === 'live') seekLive(video, fragments, timeline, to);
+  else seekFixed(video, timeline, to);
+};
 
 /** ライブ視聴の再生位置の放送時刻。録画から再生しているときは録画の位置から求める */
 export const liveWallTime = (

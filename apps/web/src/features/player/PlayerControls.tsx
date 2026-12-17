@@ -53,13 +53,18 @@ import {
 } from './SettingsMenu.tsx';
 import {
   applyLiveSeek,
+  cmPositionOf,
+  cmUnitsPerSecond,
+  durationOf,
   liveEdge,
   liveSeekableEnd,
   liveWallTime,
+  positionOf,
   seekableEnd,
   seekableStart,
-  seekLive,
+  seekFixed,
   seekRecorded,
+  seekToCmPosition,
 } from './seek.ts';
 import { TimeLabel } from './TimeLabel.tsx';
 import { takeScreenshot } from './takeScreenshot.ts';
@@ -200,23 +205,15 @@ export const PlayerControls = ({
   const cmEffect = cmEffectSetting.use();
   /** 再生している位置（再生バーの CM の区間と同じ単位。ライブは放送時刻のミリ秒、録画はファイルの先頭からの秒） */
   const cmPosition = useRef<() => number | undefined>(() => undefined);
-  cmPosition.current = () =>
-    timeline.kind === 'live'
-      ? liveWallTime(video, fragments, timeline)
-      : timeline.kind === 'recorded'
-        ? timeline.offset + video.currentTime
-        : video.currentTime;
+  cmPosition.current = () => cmPositionOf(video, fragments, timeline);
   useCmEffect(video, scaled, cm, cmEffect, cmPosition);
-  /** CM の区間の 1 秒（ライブは放送時刻のミリ秒、録画は秒） */
-  const cmSecond = timeline.kind === 'live' ? 1000 : 1;
   /**
    * 再生できるいちばん先（CM の区間と同じ単位）。
    * ライブは最新の位置（録画から再生しているときはいま）までで、最新を見ているときは飛べる先がない
    * （server は CM の区間をいまで切らず、CM の長さの分まで返すので、終わりがまだ来ていないことがある）
    */
   const cmReachableEnd = () => {
-    if (timeline.kind === 'recorded') return timeline.duration;
-    if (timeline.kind === 'file') return video.duration;
+    if (timeline.kind !== 'live') return durationOf(video, timeline);
     if (atLiveEdge(video, hls, fragments, timeline)) return Number.NEGATIVE_INFINITY;
     if (isPlayingRecording(timeline.recording)) return Date.now();
     return wallTimeAt(fragments, liveEdge(video, hls)) ?? Number.NEGATIVE_INFINITY;
@@ -224,15 +221,11 @@ export const PlayerControls = ({
   /** いまの位置の CM の終わり（CM の区間と同じ単位）。飛べなければ undefined */
   const currentCmSkipTarget = () =>
     cmSkipTarget(cm, cmPosition.current(), {
-      minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmSecond,
+      minRemaining: CM_SKIP_MIN_REMAINING_SEC * cmUnitsPerSecond(timeline),
       reachableEnd: cmReachableEnd(),
     });
   /** CM の区間の終わり to（CM の区間と同じ単位）へ飛ぶ */
-  const skipCm = (to: number) => {
-    if (timeline.kind === 'live') seekLive(video, fragments, timeline, to);
-    else if (timeline.kind === 'recorded') seekRecorded(video, timeline, to);
-    else video.currentTime = to;
-  };
+  const skipCm = (to: number) => seekToCmPosition(video, fragments, timeline, to);
   // CM のスキップのボタンと知らせは、操作部が出ていればその上に、隠れていれば右下に出す
   const [controlsRef, controlsHeight] = useElementHeight();
   const pip = usePip();
@@ -246,7 +239,7 @@ export const PlayerControls = ({
     video.playbackRate = rate;
   }, [video, rate]);
   /** 録画の先頭からの再生位置（秒） */
-  const position = () => (timeline.kind === 'recorded' ? timeline.offset : 0) + video.currentTime;
+  const position = () => positionOf(video, timeline);
   /** いま映っている場面の放送時刻（録画で、放送時刻が分かるときだけ） */
   const wallClock =
     broadcastStart === undefined ? undefined : () => broadcastStart + position() * 1000;
@@ -345,7 +338,7 @@ export const PlayerControls = ({
 
   const seekBy = (seconds: number) => {
     if (timeline.kind === 'recorded') {
-      seekRecorded(video, timeline, timeline.offset + video.currentTime + seconds);
+      seekRecorded(video, timeline, position() + seconds);
       return;
     }
     if (timeline.kind === 'live') {
@@ -367,23 +360,13 @@ export const PlayerControls = ({
     video.currentTime = clamp(video.currentTime + seconds, seekableStart(video), end);
   };
 
+  // 位置を指定したシークと長さは、長さの決まっている録画とファイルだけ
+  const fixed = timeline.kind === 'live' ? undefined : timeline;
   useMediaSession(video, {
     info,
     seekBy,
-    seekTo:
-      timeline.kind === 'recorded'
-        ? (to) => seekRecorded(video, timeline, to)
-        : timeline.kind === 'file'
-          ? (to) => {
-              video.currentTime = to;
-            }
-          : undefined,
-    position:
-      timeline.kind === 'recorded'
-        ? () => ({ position: position(), duration: timeline.duration })
-        : timeline.kind === 'file'
-          ? () => ({ position: video.currentTime, duration: video.duration })
-          : undefined,
+    seekTo: fixed && ((to) => seekFixed(video, fixed, to)),
+    position: fixed && (() => ({ position: position(), duration: durationOf(video, fixed) })),
   });
   useWakeLock(video);
   useWatchHistory(video, history);
