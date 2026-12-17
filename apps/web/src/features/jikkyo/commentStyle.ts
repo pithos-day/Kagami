@@ -22,7 +22,8 @@ const DEFAULT_COMMENT_APPEARANCE = settingDefaults[STORAGE_KEY];
 
 const flag = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
 
-const clamp = (n: unknown, min: number, max: number, fallback: number) =>
+/** n が数ならば min〜max に収め、数でなければ fallback にする（保存された値を読むとき） */
+const numberInRangeOr = (n: unknown, min: number, max: number, fallback: number) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 
 /** 保存された値を読む。壊れていたり範囲外なら既定にする */
@@ -34,8 +35,8 @@ export const parseCommentAppearance = (stored: string | null): CommentAppearance
     // 既定を使う
   }
   return {
-    opacity: clamp(value.opacity, 0.1, 1, DEFAULT_COMMENT_APPEARANCE.opacity),
-    scale: clamp(value.scale, 0.5, 2, DEFAULT_COMMENT_APPEARANCE.scale),
+    opacity: numberInRangeOr(value.opacity, 0.1, 1, DEFAULT_COMMENT_APPEARANCE.opacity),
+    scale: numberInRangeOr(value.scale, 0.5, 2, DEFAULT_COMMENT_APPEARANCE.scale),
     heatmap: flag(value.heatmap, DEFAULT_COMMENT_APPEARANCE.heatmap),
     colors: flag(value.colors, DEFAULT_COMMENT_APPEARANCE.colors),
     sizes: flag(value.sizes, DEFAULT_COMMENT_APPEARANCE.sizes),

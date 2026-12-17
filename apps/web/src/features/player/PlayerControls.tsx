@@ -17,7 +17,7 @@ import {
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryTarget } from '../../api/kagami/history.ts';
 import { t } from '../../i18n/index.ts';
-import { clamp } from '../../lib/clamp.ts';
+import { clamp, clamp01 } from '../../lib/clamp.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
 import { applyPlayerVolume, savePlayerVolume } from '../../lib/playerVolume.ts';
 import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
@@ -367,7 +367,7 @@ export const PlayerControls = ({
   };
   /** 音量を step だけ上げ下げする（ミュートしていれば解く） */
   const changeVolume = (step: number) =>
-    setVolume(Math.round(clamp(scaled.userVolume + step, 0, 1) * 100) / 100);
+    setVolume(Math.round(clamp01(scaled.userVolume + step) * 100) / 100);
   /** いまの位置の CM の終わりへ飛ぶ。飛べなければ何もしない */
   const skipCurrentCm = () => {
     const to = currentCmSkipTarget();

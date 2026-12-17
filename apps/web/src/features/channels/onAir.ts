@@ -1,4 +1,4 @@
-import { clamp } from '../../lib/clamp.ts';
+import { clamp01 } from '../../lib/clamp.ts';
 
 type Program = { startAt: number; endAt: number };
 
@@ -19,7 +19,7 @@ export const onAirProgram = <P extends Program>(
 
 /** 番組の進み具合（0〜1）。終わった番組は 1 で止める */
 export const programProgress = (program: Program, now: number): number =>
-  clamp((now - program.startAt) / (program.endAt - program.startAt), 0, 1);
+  clamp01((now - program.startAt) / (program.endAt - program.startAt));
 
 /**
  * 次に番組が終わる時刻。データを取ったあとに終わる番組のうち一番早いもの。

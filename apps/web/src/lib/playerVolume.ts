@@ -1,4 +1,4 @@
-import { clamp } from './clamp.ts';
+import { clamp01 } from './clamp.ts';
 
 /** プレイヤーの音量とミュート。ページを移っても、次に開いたプレイヤーで同じ音量にする */
 export type PlayerVolume = { volume: number; muted: boolean };
@@ -13,7 +13,7 @@ export const parsePlayerVolume = (raw: string | null): PlayerVolume | undefined 
     if (typeof value !== 'object' || value === null) return undefined;
     const { volume, muted } = value as Record<string, unknown>;
     if (typeof volume !== 'number' || !Number.isFinite(volume)) return undefined;
-    return { volume: clamp(volume, 0, 1), muted: muted === true };
+    return { volume: clamp01(volume), muted: muted === true };
   } catch {
     return undefined;
   }

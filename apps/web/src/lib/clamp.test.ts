@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clamp } from './clamp.ts';
+import { clamp, clamp01 } from './clamp.ts';
 
 describe('clamp', () => {
   it('範囲の中ならそのまま返す', () => {
@@ -13,5 +13,13 @@ describe('clamp', () => {
 
   it('min が max より大きければ min を返す', () => {
     expect(clamp(5, 10, 3)).toBe(10);
+  });
+});
+
+describe('clamp01', () => {
+  it('0〜1 に収める', () => {
+    expect(clamp01(-0.2)).toBe(0);
+    expect(clamp01(0.3)).toBe(0.3);
+    expect(clamp01(1.7)).toBe(1);
   });
 });

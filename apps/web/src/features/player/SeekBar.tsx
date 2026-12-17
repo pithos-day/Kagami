@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import { t } from '../../i18n/index.ts';
-import { clamp } from '../../lib/clamp.ts';
+import { clamp01 } from '../../lib/clamp.ts';
 import type { Span } from '../../lib/span.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
@@ -87,7 +87,7 @@ const useBar = (
     });
     const start = range.from;
     const span = range.to - range.from;
-    const ratio = (wall: number) => clamp((wall - start) / span, 0, 1);
+    const ratio = (wall: number) => clamp01((wall - start) / span);
     const ranges = available.map((r) => ({ from: ratio(r.from), to: ratio(r.to) }));
     const position = now !== undefined ? ratio(now) : 1;
     return {
@@ -185,7 +185,7 @@ const fileBar = ({
 }): Bar => {
   const span = recordedBarSpan(duration, program, unrecorded);
   const length = span.to - span.from;
-  const ratio = (sec: number) => clamp((sec - span.from) / length, 0, 1);
+  const ratio = (sec: number) => clamp01((sec - span.from) / length);
   const secAt = (r: number) => span.from + r * length;
   return {
     position: ratio(current),
@@ -257,7 +257,7 @@ export const SeekBarView = ({
   const ratioOf = (e: ReactPointerEvent) => {
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return 0;
-    return Math.min(bar.maxSeekable, clamp((e.clientX - rect.left) / rect.width, 0, 1));
+    return Math.min(bar.maxSeekable, clamp01((e.clientX - rect.left) / rect.width));
   };
   const position = drag ?? bar.position;
   const shown = drag ?? hover;

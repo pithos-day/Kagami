@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { serverClockOffset } from '../../api/kagami/clock.ts';
 import type { TvCommand, TvPlayback, TvTransport } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
-import { clamp } from '../../lib/clamp.ts';
+import { clamp01 } from '../../lib/clamp.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
 import type { Span } from '../../lib/span.ts';
 import { formatRange } from '../../lib/time.ts';
@@ -116,7 +116,7 @@ export const TvMedia = ({
   const sound = media.sound ?? video;
   const scaled = useMemo(() => new ScaledVolume(sound), [sound]);
   useEffect(() => {
-    scaled.setUserVolume(clamp(volume / 100, 0, 1));
+    scaled.setUserVolume(clamp01(volume / 100));
   }, [scaled, volume]);
 
   useEffect(() => {
