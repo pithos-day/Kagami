@@ -6,8 +6,10 @@ export type ThemeSetting = 'system' | 'light' | 'dark';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /** 設定と OS の設定から、実際に使うテーマを決める */
-export const resolveTheme = (setting: ThemeSetting, systemDark: boolean) =>
-  setting === 'system' ? (systemDark ? 'dark' : 'light') : setting;
+export const resolveTheme = (setting: ThemeSetting, systemDark: boolean) => {
+  if (setting !== 'system') return setting;
+  return systemDark ? 'dark' : 'light';
+};
 
 /**
  * テーマの設定。アカウントにも保存し、このブラウザにも残す。

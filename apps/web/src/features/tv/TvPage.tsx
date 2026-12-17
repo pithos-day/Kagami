@@ -159,24 +159,28 @@ export const TvPage = () => {
       {self.status === 'unregistered' && (
         <TvPairingScreen onApproved={() => setGeneration((g) => g + 1)} />
       )}
-      {self.status === 'ready' &&
-        (self.tv.power && self.tv.recorded ? (
-          // 同じ録画を選び直したとき（requestedAt）も開き直す
-          <TvRecordedScreen
-            key={`${self.tv.recorded.id}:${self.tv.recorded.videoFileId}:${self.tv.recorded.requestedAt}`}
-            tv={self.tv}
-            recorded={self.tv.recorded}
-          />
-        ) : self.tv.power && self.tv.channelId ? (
-          <TvScreen tv={self.tv} channelId={self.tv.channelId} />
-        ) : (
-          <TvStandby tv={self.tv} />
-        ))}
+      {self.status === 'ready' && <TvContent tv={self.tv} />}
       {self.status === 'ready' && !self.online && (
         <p className="tv-offline">{t('tv.screen.reconnecting')}</p>
       )}
     </div>
   );
+};
+
+/** オンなら流すもの（録画かチャンネル）、そうでなければ待機の画面 */
+const TvContent = ({ tv }: { tv: Tv }) => {
+  if (tv.power && tv.recorded) {
+    return (
+      // 同じ録画を選び直したとき（requestedAt）も開き直す
+      <TvRecordedScreen
+        key={`${tv.recorded.id}:${tv.recorded.videoFileId}:${tv.recorded.requestedAt}`}
+        tv={tv}
+        recorded={tv.recorded}
+      />
+    );
+  }
+  if (tv.power && tv.channelId) return <TvScreen tv={tv} channelId={tv.channelId} />;
+  return <TvStandby tv={tv} />;
 };
 
 const remoteUrl = () => `${window.location.origin}/remote`;
@@ -520,11 +524,8 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     report({ status: 'starting' });
   }, [attempt]);
   // 録画かファイルが消されていたら、開き直しても流せないので知らせるだけにする
-  const missing = info.error
-    ? info.error.message
-    : item && !file
-      ? t('tv.playOn.noFile')
-      : undefined;
+  let missing = info.error?.message;
+  if (!info.error && item && !file) missing = t('tv.playOn.noFile');
   // biome-ignore lint/correctness/useExhaustiveDependencies: 理由が変わったときだけ知らせる
   useEffect(() => {
     if (missing !== undefined) report({ status: 'error', error: missing });

@@ -26,6 +26,13 @@ export const ExperimentalPage = () => {
   );
 };
 
+/** 「試験的な機能を表示する」の説明。選べないときは、その理由 */
+const showDescription = (blocked: ReturnType<typeof experimentalShowBlocked>) => {
+  if (blocked === 'admin') return t('experimental.show.disabledAdmin');
+  if (blocked === 'user') return t('experimental.show.disabled');
+  return t('experimental.show.description');
+};
+
 /**
  * 試験的な機能を表示するか。管理者がアプリ全体で有効にしていなければ選べないようにして、理由を出す。
  * アプリの設定がまだ読めていないときは止めない
@@ -34,12 +41,7 @@ const ShowSetting = ({ isAdmin }: { isAdmin: boolean }) => {
   const settings = useExperimentalSettings();
   const show = showExperimentalSetting.use();
   const blocked = experimentalShowBlocked(settings.data?.enabled, isAdmin);
-  const description =
-    blocked === 'admin'
-      ? t('experimental.show.disabledAdmin')
-      : blocked === 'user'
-        ? t('experimental.show.disabled')
-        : t('experimental.show.description');
+  const description = showDescription(blocked);
   return (
     <SettingsPanel title={t('experimental.display')}>
       <CheckboxField

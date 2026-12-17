@@ -149,7 +149,7 @@ export const EncodingSettings = () => {
               <p className="m-0 text-xs text-muted-foreground">
                 {t(`appSettings.encoding.${tab}.description`)}
               </p>
-              {tab === 'preview' ? (
+              {tab === 'preview' && (
                 <div className="flex flex-col gap-5">
                   <div className="flex flex-col gap-2">
                     <Choice
@@ -176,7 +176,8 @@ export const EncodingSettings = () => {
                     </p>
                   </div>
                 </div>
-              ) : tab === 'live' ? (
+              )}
+              {tab === 'live' && (
                 <>
                   <EncoderChoice
                     value={draft.live.encoder}
@@ -224,7 +225,8 @@ export const EncodingSettings = () => {
                     </div>
                   ))}
                 </>
-              ) : (
+              )}
+              {tab === 'archive' && (
                 <>
                   <EncoderChoice
                     value={draft.archive.encoder}

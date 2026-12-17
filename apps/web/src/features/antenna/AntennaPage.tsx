@@ -174,16 +174,7 @@ export const AntennaPage = () => {
                       </span>
                     </span>
                     <span className="shrink-0 text-sm tabular-nums">
-                      {result?.status === 'receiving' ? (
-                        <RowValue state={result} />
-                      ) : active ? (
-                        <span className="inline-flex items-center gap-2 text-muted-foreground">
-                          <LevelBars level={LOADING} />
-                          {t('antenna.measuring')}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">{t('antenna.notMeasured')}</span>
-                      )}
+                      <RowStatus result={result} active={active} />
                     </span>
                   </button>
                 </li>
@@ -210,17 +201,16 @@ const cnText = (state: AntennaState) => (
 const hasCN = (state: AntennaState) => state.cnStatus !== 'off';
 
 /** C/N から決めたアンテナ。まだ読んでいなければプレイヤーの接続中と同じく灰色で点滅させ、読めなければ場所だけ取る */
-const cnBars = (state: AntennaState) =>
-  state.cn !== undefined ? (
-    <LevelBars level={cnLevel(state.cn)} />
-  ) : state.cnStatus === 'pending' ? (
-    <LevelBars level={LOADING} />
-  ) : (
+const cnBars = (state: AntennaState) => {
+  if (state.cn !== undefined) return <LevelBars level={cnLevel(state.cn)} />;
+  if (state.cnStatus === 'pending') return <LevelBars level={LOADING} />;
+  return (
     // 読めなくても、行の中で値の位置がずれないように場所だけ取る
     <span className="invisible">
       <LevelBars level={LOADING} />
     </span>
   );
+};
 
 /**
  * エラーのようすを表すアイコン。0 なら緑のチェック、出ていれば警告（少なければ黄、多ければ赤）。
@@ -233,6 +223,20 @@ const ErrorIcon = ({ signal }: { signal: Signal }) => {
   return (
     <TriangleAlert className={cn('size-4', bad ? 'text-red-500' : 'text-amber-400')} aria-hidden />
   );
+};
+
+/** 一覧の 1 行の右側。測った値、測っている最中、まだ測っていない、のどれか */
+const RowStatus = ({ result, active }: { result: AntennaState | undefined; active: boolean }) => {
+  if (result?.status === 'receiving') return <RowValue state={result} />;
+  if (active) {
+    return (
+      <span className="inline-flex items-center gap-2 text-muted-foreground">
+        <LevelBars level={LOADING} />
+        {t('antenna.measuring')}
+      </span>
+    );
+  }
+  return <span className="text-muted-foreground">{t('antenna.notMeasured')}</span>;
 };
 
 /** 一覧の行に出す値。C/N（とそれから決めたアンテナ）とエラーの割合を並べる */
@@ -326,58 +330,77 @@ const Detail = ({
           {t('antenna.offAir', { until: formatTime(offAirUntil) })}
         </p>
       )}
-      {error ? (
-        <div className="flex items-center gap-1">
-          <p className="error m-0">{error}</p>
-          {onRetry && (
-            <button
-              type="button"
-              className="inline-flex shrink-0 rounded-full border-0 bg-transparent p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label={t('antenna.retry')}
-              title={t('antenna.retry')}
-              onClick={onRetry}
-            >
-              <RotateCw className="size-4" aria-hidden />
-            </button>
-          )}
-        </div>
-      ) : !receiving ? (
-        <p className="muted m-0 inline-flex items-center gap-2">
-          <LevelBars level={LOADING} />
-          {t('antenna.tuning')}
-        </p>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-4">
-            {hasCN(receiving) && <CNBlock state={receiving} />}
-            <Big
-              label={t('antenna.errors')}
-              // C/N がなければ、アンテナはエラーから決める
-              bars={
-                hasCN(receiving) ? (
-                  <ErrorIcon signal={receiving.signal} />
-                ) : (
-                  <SignalBars signal={receiving.signal} />
-                )
-              }
-            >
-              <span className={receiving.signal.errors > 0 ? 'text-destructive' : undefined}>
-                {percent(receiving.signal.errors, receiving.signal.packets)}
-              </span>
-            </Big>
-          </div>
-          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-            <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
-          </dl>
-          {!hasCN(receiving) && (
-            <p className="m-0 text-xs text-muted-foreground">{t('antenna.cn.off')}</p>
-          )}
-          <p className="m-0 text-xs text-muted-foreground">
-            {t('antenna.elapsed', { seconds: Math.floor(receiving.seconds) })}
-          </p>
-        </>
-      )}
+      <DetailBody receiving={receiving} error={error} onRetry={onRetry} />
     </div>
+  );
+};
+
+/** 選んだチャンネルの受信状況の中身。測れなかった理由、選局中、受信している値のどれか */
+const DetailBody = ({
+  receiving,
+  error,
+  onRetry,
+}: {
+  receiving: AntennaState | undefined;
+  error: string | undefined;
+  onRetry: (() => void) | undefined;
+}) => {
+  if (error) {
+    return (
+      <div className="flex items-center gap-1">
+        <p className="error m-0">{error}</p>
+        {onRetry && (
+          <button
+            type="button"
+            className="inline-flex shrink-0 rounded-full border-0 bg-transparent p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label={t('antenna.retry')}
+            title={t('antenna.retry')}
+            onClick={onRetry}
+          >
+            <RotateCw className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (!receiving) {
+    return (
+      <p className="muted m-0 inline-flex items-center gap-2">
+        <LevelBars level={LOADING} />
+        {t('antenna.tuning')}
+      </p>
+    );
+  }
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-4">
+        {hasCN(receiving) && <CNBlock state={receiving} />}
+        <Big
+          label={t('antenna.errors')}
+          // C/N がなければ、アンテナはエラーから決める
+          bars={
+            hasCN(receiving) ? (
+              <ErrorIcon signal={receiving.signal} />
+            ) : (
+              <SignalBars signal={receiving.signal} />
+            )
+          }
+        >
+          <span className={receiving.signal.errors > 0 ? 'text-destructive' : undefined}>
+            {percent(receiving.signal.errors, receiving.signal.packets)}
+          </span>
+        </Big>
+      </div>
+      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+        <Stat label={t('antenna.stat.tei')}>{receiving.signal.tei.toLocaleString()}</Stat>
+      </dl>
+      {!hasCN(receiving) && (
+        <p className="m-0 text-xs text-muted-foreground">{t('antenna.cn.off')}</p>
+      )}
+      <p className="m-0 text-xs text-muted-foreground">
+        {t('antenna.elapsed', { seconds: Math.floor(receiving.seconds) })}
+      </p>
+    </>
   );
 };
 

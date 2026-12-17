@@ -35,6 +35,12 @@ const TONE = {
   loading: 'bg-muted-foreground/40',
 } as const;
 
+/** n 本目の棒の色。立っていない棒は薄い灰色にする */
+const barColor = (level: Level, n: number) => {
+  if (level.tone === 'loading') return TONE.loading;
+  return n <= level.bars ? TONE[level.tone] : 'bg-muted-foreground/25';
+};
+
 /** チューナーの受信状況をアンテナの本数で表す */
 export const SignalBars = ({ signal }: { signal: Signal | undefined }) => (
   <LevelBars level={signalLevel(signal)} />
@@ -58,11 +64,7 @@ export const LevelBars = ({ level }: { level: Level }) => {
           key={n}
           className={cn(
             'w-1 rounded-sm',
-            level.tone === 'loading'
-              ? TONE.loading
-              : n <= level.bars
-                ? TONE[level.tone]
-                : 'bg-muted-foreground/25',
+            barColor(level, n),
             // 0 本のときも、色で悪いことが分かるように 1 本目だけ色を付ける
             level.bars === 0 && n === 1 && level.tone === 'bad' && TONE.bad,
           )}

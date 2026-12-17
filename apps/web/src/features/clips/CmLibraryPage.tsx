@@ -127,12 +127,13 @@ export const CmLibraryPage = () => {
 
 const formatAiredAt = (ms: number) => `${formatDate(ms)} ${formatTime(ms)}`;
 
-const VerdictBadge = ({ verdict }: { verdict: CmVerdict }) =>
-  verdict === 'cm' ? (
-    <span className="badge">{t('cmLibrary.verdict.cm')}</span>
-  ) : verdict === 'notCm' ? (
-    <span className="badge badge-danger">{t('cmLibrary.verdict.notCm')}</span>
-  ) : null;
+const VerdictBadge = ({ verdict }: { verdict: CmVerdict }) => {
+  if (verdict === 'cm') return <span className="badge">{t('cmLibrary.verdict.cm')}</span>;
+  if (verdict === 'notCm') {
+    return <span className="badge badge-danger">{t('cmLibrary.verdict.notCm')}</span>;
+  }
+  return null;
+};
 
 /** 一覧の 1 件。サムネイル・長さ・判定・流れた番組と回数 */
 const CmCard = ({

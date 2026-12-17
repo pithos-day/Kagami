@@ -25,6 +25,16 @@ export type PendingArchive =
  * 保存用のエンコードがまだできていなければ、その状態を返す。できていれば（記録がなければ）undefined。
  * やり直せるかは、録画中でないか、元の TS が残っているかで先に判定する（server でも同じことを確かめる）
  */
+/** エンコードをやり直しても失敗する理由（録画中、元の TS がない）。やり直せるなら undefined */
+const retryBlock = (recorded: {
+  isRecording: boolean;
+  videoFiles?: { type: string }[];
+}): ArchiveRetryBlock | undefined => {
+  if (recorded.isRecording) return 'recording';
+  if (!recorded.videoFiles?.some((file) => file.type === 'ts')) return 'noTs';
+  return undefined;
+};
+
 export const pendingArchive = (
   archive: RecordedArchive | undefined,
   recorded: { isRecording: boolean; videoFiles?: { type: string }[] },
@@ -32,10 +42,5 @@ export const pendingArchive = (
   if (!archive || archive.state === 'done') return undefined;
   if (archive.state === 'encoding') return { state: 'encoding' };
   if (!archiveGaveUp(archive)) return { state: 'waiting' };
-  const blocked: ArchiveRetryBlock | undefined = recorded.isRecording
-    ? 'recording'
-    : recorded.videoFiles?.some((file) => file.type === 'ts')
-      ? undefined
-      : 'noTs';
-  return { state: 'failed', error: archive.error, blocked };
+  return { state: 'failed', error: archive.error, blocked: retryBlock(recorded) };
 };

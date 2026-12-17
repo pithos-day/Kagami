@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   useChannels,
@@ -348,16 +348,25 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
           {preview.isFetching && <span className="muted"> 検索中…</span>}
         </h2>
         {preview.error && <p className="error">{preview.error.message}</p>}
-        {searchOption === undefined ? (
-          <p className="muted">条件を入力すると、一致する番組がここに表示されます。</p>
-        ) : preview.data?.length === 0 ? (
-          <p className="muted">一致する番組はありません。</p>
-        ) : (
-          preview.data && <ProgramList programs={preview.data} />
-        )}
+        <MatchedPrograms hasCondition={searchOption !== undefined} programs={preview.data} />
       </section>
     </div>
   );
+};
+
+/** 条件に一致した番組の一覧。条件がまだないとき、一致する番組がないときは、その説明 */
+const MatchedPrograms = ({
+  hasCondition,
+  programs,
+}: {
+  hasCondition: boolean;
+  programs: ComponentProps<typeof ProgramList>['programs'] | undefined;
+}) => {
+  if (!hasCondition) {
+    return <p className="muted">条件を入力すると、一致する番組がここに表示されます。</p>;
+  }
+  if (programs?.length === 0) return <p className="muted">一致する番組はありません。</p>;
+  return programs ? <ProgramList programs={programs} /> : null;
 };
 
 const Field = ({

@@ -27,6 +27,21 @@ const COLORS = [
 
 const DIGITS = Array.from({ length: 12 }, (_, i) => i + 1);
 
+/** 見出しの行の d ボタンの説明（データ放送を出す、しまう、隠れている文書に d を押す） */
+const dataActionLabel = (action: ReturnType<typeof dataButtonAction>) => {
+  if (action === 'open') return t('datacast.show');
+  if (action === 'close') return t('datacast.hide');
+  return t('datacast.remote.hidden');
+};
+
+/** データ放送の文書の状態の説明（読み込み中、隠れている）。出していないときと、見えているときは undefined */
+const remoteStatus = (remote: Remote | undefined) => {
+  if (!remote) return undefined;
+  if (!remote.loaded) return t('datacast.remote.loading');
+  if (!remote.visible) return t('datacast.remote.hidden');
+  return undefined;
+};
+
 /**
  * データ放送のリモコン。ライブを見ているあいだ、コメントリストの上（スマホでは番組情報の下）に置く。
  * データ放送の出し入れも、見出しの行の d ボタンで行う（dataButtonAction）。
@@ -60,7 +75,9 @@ export const DataRemote = ({
     const reason = remoteKeyDisabledReason(code, remote);
     const info = REMOTE_LABELS[code];
     const label = info ? t(info.label) : String(code - digitKey(0));
-    const keyboard = info ? info.keyboard : code <= digitKey(9) ? String(code - digitKey(0)) : '';
+    // 数字のキーは、キーボードでも同じ数字で押せる
+    const digitKeyboard = code <= digitKey(9) ? String(code - digitKey(0)) : '';
+    const keyboard = info ? info.keyboard : digitKeyboard;
     return (
       <button
         type="button"
@@ -99,24 +116,8 @@ export const DataRemote = ({
         break;
     }
   };
-  const dataLabel =
-    disabledReason ??
-    (dataAction === 'open'
-      ? t('datacast.show')
-      : dataAction === 'close'
-        ? t('datacast.hide')
-        : t('datacast.remote.hidden'));
-
-  const status =
-    notice ??
-    disabledReason ??
-    (!remote
-      ? undefined
-      : !remote.loaded
-        ? t('datacast.remote.loading')
-        : !remote.visible
-          ? t('datacast.remote.hidden')
-          : undefined);
+  const dataLabel = disabledReason ?? dataActionLabel(dataAction);
+  const status = notice ?? disabledReason ?? remoteStatus(remote);
 
   return (
     <section className="overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10">

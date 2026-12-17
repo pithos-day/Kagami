@@ -40,6 +40,13 @@ export const IconButton = ({
   </button>
 );
 
+/** 音量（0〜1）に合わせたスピーカーのアイコン */
+const VolumeIcon = ({ level }: { level: number }) => {
+  if (level === 0) return <VolumeX className="size-5" />;
+  if (level < 0.5) return <Volume1 className="size-5" />;
+  return <Volume2 className="size-5" />;
+};
+
 /**
  * 音量のボタンとスライダー（0〜1）。スライダーはマウスを合わせたときだけ出す。
  * expanded ならいつも出す（タッチで操作するリモコン）
@@ -70,13 +77,7 @@ export const VolumeControl = ({
       disabled={disabled}
       onClick={() => !disabled && onMute()}
     >
-      {level === 0 ? (
-        <VolumeX className="size-5" />
-      ) : level < 0.5 ? (
-        <Volume1 className="size-5" />
-      ) : (
-        <Volume2 className="size-5" />
-      )}
+      <VolumeIcon level={level} />
     </IconButton>
     <input
       type="range"

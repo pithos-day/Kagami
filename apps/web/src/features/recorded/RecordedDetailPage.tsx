@@ -487,6 +487,20 @@ const FavoriteButton = ({ recordedId }: { recordedId: number }) => {
   );
 };
 
+/** 保存用のエンコードの状態の説明 */
+const archiveStatusLabel = (state: PendingArchive['state']) => {
+  if (state === 'encoding') return t('recorded.archive.encoding');
+  if (state === 'waiting') return t('recorded.archive.waiting');
+  return t('recorded.archive.failed');
+};
+
+/** エンコードをやり直すボタンの文言。エンコード中と待っているあいだ（やり直しを頼んだ直後も）は、その状態を出す */
+const archiveButtonLabel = (state: PendingArchive['state'], retrying: boolean) => {
+  if (state === 'encoding') return t('recorded.archive.encodingButton');
+  if (state === 'waiting' || retrying) return t('recorded.archive.waitingButton');
+  return t('recorded.archive.retry');
+};
+
 /**
  * まだできていない「MP4 (H.264)」の項目。エンコードの状態を出し、あきらめた録画は管理者が再試行できる。
  * やり直しても失敗する録画（録画中、元の TS がない）は、押せなくして理由を出す
@@ -500,20 +514,10 @@ const PendingArchiveRow = ({
 }) => {
   const isAdmin = useIsAdmin();
   const retry = useRetryArchive();
-  const status =
-    pending.state === 'encoding'
-      ? t('recorded.archive.encoding')
-      : pending.state === 'waiting'
-        ? t('recorded.archive.waiting')
-        : t('recorded.archive.failed');
+  const status = archiveStatusLabel(pending.state);
   const error = pending.state === 'failed' ? pending.error : undefined;
   const blocked = pending.state === 'failed' ? pending.blocked : undefined;
-  const label =
-    pending.state === 'encoding'
-      ? t('recorded.archive.encodingButton')
-      : pending.state === 'waiting' || retry.isPending
-        ? t('recorded.archive.waitingButton')
-        : t('recorded.archive.retry');
+  const label = archiveButtonLabel(pending.state, retry.isPending);
   return (
     <li className="list-row">
       <div className="min-w-0">

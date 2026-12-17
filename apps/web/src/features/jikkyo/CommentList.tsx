@@ -191,7 +191,8 @@ export const CommentList = ({
       : last.current.ranges;
   // ライブでプレイヤーの準備ができる前は、どこまで見たか分からないので読み込み中にする
   const waiting = live && ranges === undefined;
-  const shown = !live ? feed.comments : ranges ? commentsInRanges(feed.comments, ranges) : [];
+  let shown = feed.comments;
+  if (live) shown = ranges ? commentsInRanges(feed.comments, ranges) : [];
   const loading = feed.loading || waiting;
   const force = commentForce(shown, wall ?? Date.now());
 

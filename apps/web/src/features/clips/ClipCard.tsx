@@ -15,14 +15,17 @@ export const formatClipCreatedAt = (clip: Clip) =>
   `${formatDate(clip.createdAt)} ${formatTime(clip.createdAt)}`;
 
 /** クリップの状態のバッジ（できあがったものには出さない） */
-export const ClipStateBadge = ({ clip }: { clip: Clip }) =>
-  clip.state === 'encoding' ? (
-    <span className="badge">{t('clip.state.encoding')}</span>
-  ) : clip.state === 'failed' ? (
-    <span className="badge badge-danger" title={clip.error}>
-      {t('clip.state.failed')}
-    </span>
-  ) : null;
+export const ClipStateBadge = ({ clip }: { clip: Clip }) => {
+  if (clip.state === 'encoding') return <span className="badge">{t('clip.state.encoding')}</span>;
+  if (clip.state === 'failed') {
+    return (
+      <span className="badge badge-danger" title={clip.error}>
+        {t('clip.state.failed')}
+      </span>
+    );
+  }
+  return null;
+};
 
 /** クリップの一覧の 1 件。サムネイル・長さ・タイトル・チャンネルと番組・作った人と日時 */
 export const ClipCard = ({ clip }: { clip: Clip }) => (

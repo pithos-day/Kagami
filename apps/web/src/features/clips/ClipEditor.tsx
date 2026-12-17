@@ -437,7 +437,9 @@ const Timeline = ({
   };
   const onKey = (edge: 'from' | 'to') => (e: React.KeyboardEvent) => {
     const step = e.shiftKey ? 1000 : 100;
-    const delta = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    let delta = 0;
+    if (e.key === 'ArrowLeft') delta = -step;
+    if (e.key === 'ArrowRight') delta = step;
     if (!delta) return;
     e.preventDefault();
     e.stopPropagation();

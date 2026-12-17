@@ -349,6 +349,13 @@ const TvName = ({ tv }: { tv: Tv }) => {
   );
 };
 
+/** 端末のエージェントの状態の説明（つながっていない、古い、使える） */
+const agentStatusLabel = (agent: Tv['agent']) => {
+  if (!agent) return t('tv.admin.agentOffline');
+  if (agent.outdated) return t('tv.admin.agentOutdated');
+  return t('tv.admin.agentReady');
+};
+
 /** TV の登録の削除と、端末のエージェントの状態（管理者だけ） */
 const TvAdmin = ({ tv }: { tv: Tv }) => {
   const remove = useDeleteTv();
@@ -357,13 +364,7 @@ const TvAdmin = ({ tv }: { tv: Tv }) => {
   return (
     <div className="flex flex-col gap-2">
       <h2 className="text-base font-bold">{t('tv.admin.title', { name: tv.name })}</h2>
-      <p className="text-muted-foreground text-sm">
-        {!tv.agent
-          ? t('tv.admin.agentOffline')
-          : tv.agent.outdated
-            ? t('tv.admin.agentOutdated')
-            : t('tv.admin.agentReady')}
-      </p>
+      <p className="text-muted-foreground text-sm">{agentStatusLabel(tv.agent)}</p>
       <div>
         <Button type="button" variant="destructive" onClick={() => setConfirming(true)}>
           {t('common.delete')}
