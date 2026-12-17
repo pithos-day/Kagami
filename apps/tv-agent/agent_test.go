@@ -6,12 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestOSDName(t *testing.T) {
@@ -214,5 +217,29 @@ func TestHiddenCursor(t *testing.T) {
 	// ヘッダー 16 + 目次 12 + 画像のヘッダー 36 + 1 画素 4
 	if len(b) != 68 || string(b[:4]) != "Xcur" {
 		t.Fatalf("Xcursor のファイル: %d %q", len(b), b[:4])
+	}
+}
+
+// Chromium が自分で終了したら、session は後片付けで止まらずに戻る（戻らないと Chromium を起動し直せない）
+func TestSessionReturnsWhenBrowserExits(t *testing.T) {
+	if _, err := os.Stat("/bin/true"); err != nil {
+		t.Skip("/bin/true がありません")
+	}
+	a := &agent{
+		st: state{dir: t.TempDir()},
+		// だれも待ち受けていないポートにして、DevTools にはつながらないようにする
+		cfg:          config{Browser: []string{"/bin/true"}, DebugPort: 1},
+		log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+		tokenChanged: make(chan struct{}, 1),
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.session(context.Background()) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errBrowserExited) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Chromium が終了しても session が戻りません")
 	}
 }

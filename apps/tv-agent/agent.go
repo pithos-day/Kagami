@@ -91,6 +91,8 @@ func runAgent(ctx context.Context, st state, log *slog.Logger) error {
 	}
 }
 
+var errBrowserExited = errors.New("Chromium が終了しました")
+
 // session は Chromium を 1 回起動し、終わるか止まるまで見張る
 func (a *agent) session(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
@@ -100,8 +102,13 @@ func (a *agent) session(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	// 終了は何か所でも待てるよう、値を送らずに閉じて知らせる（exitErr は閉じたあとに読む）
+	exited := make(chan struct{})
+	var exitErr error
+	go func() {
+		exitErr = cmd.Wait()
+		close(exited)
+	}()
 	defer func() {
 		// cage ごと止める（cage の子の Chromium も同じプロセスグループ）
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
@@ -114,6 +121,9 @@ func (a *agent) session(parent context.Context) error {
 	}()
 
 	page, err := a.waitPage(ctx, exited)
+	if errors.Is(err, errBrowserExited) {
+		return fmt.Errorf("%w: %v", err, exitErr)
+	}
 	if err != nil {
 		return err
 	}
@@ -128,8 +138,8 @@ func (a *agent) session(parent context.Context) error {
 	select {
 	case err := <-errc:
 		return err
-	case err := <-exited:
-		return fmt.Errorf("Chromium が終了しました: %v", err)
+	case <-exited:
+		return fmt.Errorf("%w: %v", errBrowserExited, exitErr)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -183,7 +193,7 @@ func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
 }
 
 // waitPage は Chromium の DevTools が開くのを待って、ページにつなぐ
-func (a *agent) waitPage(ctx context.Context, exited <-chan error) (*cdp, error) {
+func (a *agent) waitPage(ctx context.Context, exited <-chan struct{}) (*cdp, error) {
 	deadline := time.Now().Add(browserStartTimeout)
 	for {
 		dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -196,8 +206,8 @@ func (a *agent) waitPage(ctx context.Context, exited <-chan error) (*cdp, error)
 			return nil, fmt.Errorf("Chromium の DevTools につながりません: %w", err)
 		}
 		select {
-		case err := <-exited:
-			return nil, fmt.Errorf("Chromium が終了しました: %v", err)
+		case <-exited:
+			return nil, errBrowserExited
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(500 * time.Millisecond):
