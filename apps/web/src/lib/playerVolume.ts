@@ -1,4 +1,5 @@
 import { clamp } from './clamp.ts';
+
 /** プレイヤーの音量とミュート。ページを移っても、次に開いたプレイヤーで同じ音量にする */
 export type PlayerVolume = { volume: number; muted: boolean };
 
