@@ -375,3 +375,26 @@ func TestIngestAttachesThumbnails(t *testing.T) {
 		t.Fatal("消したセグメントの画像が残っている")
 	}
 }
+
+// 変換を始めた直後（まだ 1 本も取り込んでいない）に Prune が走っても、書いているアーカイブは消さない
+func TestPruneKeepsArchiveOfStartingWriter(t *testing.T) {
+	st := newStore(t)
+	a, err := st.openWriter("live:1:720p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Prune()
+	if st.find("live:1:720p") != a {
+		t.Fatal("書いている変換のあるアーカイブが消されました")
+	}
+	if _, err := os.Stat(a.dir); err != nil {
+		t.Fatalf("アーカイブのディレクトリがありません: %v", err)
+	}
+	a.mu.Lock()
+	a.writers--
+	a.mu.Unlock()
+	st.Prune()
+	if st.find("live:1:720p") != nil {
+		t.Fatal("書いている変換のない空のアーカイブが残っています")
+	}
+}

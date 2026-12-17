@@ -106,17 +106,22 @@ func New(root string, maxBytes int64, keep time.Duration, logger *slog.Logger) (
 	return &Store{root: root, maxBytes: maxBytes, keep: keep, logger: logger, now: time.Now, archives: map[string]*archive{}}, nil
 }
 
-func (st *Store) archive(key string) (*archive, error) {
+// openWriter は key のアーカイブ（なければ作る）を、書いている変換として数えて返す。
+// 数えるのを Prune と同じ st.mu の中でするので、取ってから数えるまでの間に空のアーカイブとして消されない
+func (st *Store) openWriter(key string) (*archive, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if a, ok := st.archives[key]; ok {
+		a.mu.Lock()
+		a.writers++
+		a.mu.Unlock()
 		return a, nil
 	}
 	dir := filepath.Join(st.root, strings.NewReplacer(":", "_", "/", "_").Replace(key))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	a := &archive{key: key, dir: dir}
+	a := &archive{key: key, dir: dir, writers: 1}
 	st.archives[key] = a
 	return a, nil
 }
@@ -133,13 +138,12 @@ func (st *Store) find(key string) *archive {
 // base があれば、ffmpeg の時刻（書いた時刻）の代わりに base からの長さで放送時刻を付ける
 // （録画ファイルから変換するときは、実際の時間より速く書くことがあるため）
 func (st *Store) Ingest(ctx context.Context, key string, dir string, base time.Time) {
-	a, err := st.archive(key)
+	a, err := st.openWriter(key)
 	if err != nil {
 		st.logger.Warn("タイムシフトの保存先を作れません", "err", err)
 		return
 	}
 	a.mu.Lock()
-	a.writers++
 	a.pendingGap = len(a.segs) > 0
 	a.mu.Unlock()
 	defer func() {
