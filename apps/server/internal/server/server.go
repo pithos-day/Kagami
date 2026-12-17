@@ -254,7 +254,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("POST /api/play/sessions", srv.requireViewer(nil, http.HandlerFunc(srv.createPlaySession)))
 	// アンテナの調整（チャンネルを選んで受信状況を測る）はチューナーを使うので、管理者だけにする
 	mux.Handle("/api/play/antenna/", srv.requireAdmin(srv.transcoder))
-	mux.Handle("/api/play/", srv.requireViewer(tvPlayAllowed, srv.transcoder))
+	mux.Handle("/api/play/", srv.requireViewer(tvPlayAllowed, srv.withoutTrashedPreview(srv.transcoder)))
 
 	// テレビにつないだ視聴用ページ。/api/tv/* は TV が自分のトークン（Cookie）で使い、/api/kagami/tvs/* はスマホから使う
 	mux.HandleFunc("POST /api/tv/pairing", srv.startTVPairing)
@@ -334,6 +334,11 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 				srv.listRecordedWithoutTrash(w, r, trash)
 				return
 			}
+		}
+		// ファイルの ID で読みに来ても、ゴミ箱の録画は消えたものとして扱う
+		if id, ok := videoPathID(p); ok && r.Method == http.MethodGet && srv.store.IsTrashedVideoFile(id) {
+			writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
+			return
 		}
 		if id, ok := recordedPathID(p); ok {
 			switch {
@@ -911,12 +916,18 @@ func (srv *Server) createPlaySession(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Source struct {
-			Kind      string `json:"kind"`
-			ChannelID int64  `json:"channelId"`
-			Ambient   bool   `json:"ambient"`
+			Kind        string `json:"kind"`
+			ChannelID   int64  `json:"channelId"`
+			VideoFileID int64  `json:"videoFileId"`
+			Ambient     bool   `json:"ambient"`
 		} `json:"source"`
 	}
-	if json.Unmarshal(body, &req) == nil && req.Source.Kind == "live" && !req.Source.Ambient && req.Source.ChannelID > 0 {
+	parsed := json.Unmarshal(body, &req) == nil
+	if parsed && req.Source.VideoFileID > 0 && srv.store.IsTrashedVideoFile(req.Source.VideoFileID) {
+		writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
+		return
+	}
+	if parsed && req.Source.Kind == "live" && !req.Source.Ambient && req.Source.ChannelID > 0 {
 		if err := srv.store.SetLastLiveChannel(req.Source.ChannelID); err != nil {
 			srv.cfg.Logger.Warn("最後に見たチャンネルを保存できません", "err", err)
 		}

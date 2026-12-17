@@ -33,8 +33,51 @@ type trashRecordedInfo struct {
 	IsProtected bool    `json:"isProtected"`
 	Thumbnails  []int64 `json:"thumbnails"`
 	VideoFiles  []struct {
+		ID   int64 `json:"id"`
 		Size int64 `json:"size"`
 	} `json:"videoFiles"`
+}
+
+// videoFileIDs は録画のファイルの ID
+func (rec trashRecordedInfo) videoFileIDs() []int64 {
+	ids := make([]int64, 0, len(rec.VideoFiles))
+	for _, f := range rec.VideoFiles {
+		ids = append(ids, f.ID)
+	}
+	return ids
+}
+
+// videoPathID は EPGStation の /api/videos/{id} と /api/videos/{id}/duration からファイルの ID を取り出す
+func videoPathID(p string) (int64, bool) {
+	rest, ok := strings.CutPrefix(p, "/api/videos/")
+	if !ok {
+		return 0, false
+	}
+	rest = strings.TrimSuffix(rest, "/duration")
+	id, err := strconv.ParseInt(rest, 10, 64)
+	return id, err == nil && id > 0
+}
+
+// previewPathID は transcoder の /api/play/preview/recorded/{videoFileId}（と、その下）からファイルの ID を取り出す
+func previewPathID(p string) (int64, bool) {
+	rest, ok := strings.CutPrefix(p, "/api/play/preview/recorded/")
+	if !ok {
+		return 0, false
+	}
+	rest, _, _ = strings.Cut(rest, "/")
+	id, err := strconv.ParseInt(rest, 10, 64)
+	return id, err == nil && id > 0
+}
+
+// withoutTrashedPreview は、ゴミ箱の録画のプレビューを消えたものとして断ってから next に渡す
+func (srv *Server) withoutTrashedPreview(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := previewPathID(r.URL.Path); ok && srv.store.IsTrashedVideoFile(id) {
+			writeError(w, http.StatusNotFound, "録画はゴミ箱にあります")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (srv *Server) fetchTrashRecorded(ctx context.Context, id int64) (trashRecordedInfo, error) {
@@ -100,6 +143,7 @@ func (srv *Server) trashRecorded(w http.ResponseWriter, r *http.Request, id int6
 	for _, f := range rec.VideoFiles {
 		t.Size += f.Size
 	}
+	t.VideoFiles = rec.videoFileIDs()
 	if len(rec.Thumbnails) > 0 {
 		t.Thumbnail = rec.Thumbnails[0]
 	}
@@ -235,6 +279,7 @@ func KeepTrash(ctx context.Context, cfg Config, s *store.Store) {
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
 	runEvery(ctx, cfg.Logger, trashInterval, func(warn func(string, error)) {
 		warn("ゴミ箱の録画を消せません", srv.purgeExpiredTrash(ctx, time.Now()))
+		warn("ゴミ箱の録画のファイルを確かめられません", srv.refreshTrashedVideoFiles(ctx))
 		warn("ゴミ箱のクリップを消せません", srv.purgeExpiredClips(time.Now()))
 	})
 }
@@ -248,6 +293,30 @@ func (srv *Server) purgeExpiredTrash(ctx context.Context, now time.Time) error {
 		}
 		if _, err := srv.purgeTrashed(ctx, id, t); err != nil {
 			errs = append(errs, fmt.Errorf("録画 %d: %w", id, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// refreshTrashedVideoFiles はゴミ箱の録画のファイルの ID を入れ直す。
+// ファイルの ID を覚える前に入れた録画と、入れたあとにファイルが増えた録画（終わりかけのエンコード）のため
+func (srv *Server) refreshTrashedVideoFiles(ctx context.Context) error {
+	var errs []error
+	for id, t := range srv.store.Trash() {
+		rec, err := srv.fetchTrashRecorded(ctx, id)
+		if errors.Is(err, errRecordedNotFound) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("録画 %d: %w", id, err))
+			continue
+		}
+		// 別の録画になっていたら、その録画のファイルを読めなくしない（消すときにゴミ箱から出す）
+		if rec.StartAt != t.StartAt {
+			continue
+		}
+		if err := srv.store.SetTrashedVideoFiles(id, rec.videoFileIDs()); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)

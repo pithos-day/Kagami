@@ -33,7 +33,7 @@ type fakeRecordedEPG struct {
 
 func newFakeRecordedEPG() *fakeRecordedEPG {
 	return &fakeRecordedEPG{records: map[int64]map[string]any{
-		1: {"id": 1, "name": "ニュース", "channelId": 7, "startAt": 100, "endAt": 200, "thumbnails": []int{9}, "videoFiles": []map[string]any{{"size": 300}}},
+		1: {"id": 1, "name": "ニュース", "channelId": 7, "startAt": 100, "endAt": 200, "thumbnails": []int{9}, "videoFiles": []map[string]any{{"id": 30, "size": 300}}},
 		2: {"id": 2, "name": "ドラマ", "channelId": 7, "startAt": 300, "endAt": 400, "videoFiles": []map[string]any{{"size": 100}}},
 		3: {"id": 3, "name": "録画中", "channelId": 7, "startAt": 500, "endAt": 600, "isRecording": true},
 	}}
@@ -321,5 +321,53 @@ func TestStorageLimitSkipsReplacedTrash(t *testing.T) {
 	events := e.store.StorageEvents()
 	if n := strings.Count(ops, "DELETE "); len(events) != n {
 		t.Fatalf("消した数（%d）だけ記録する: %+v", n, events)
+	}
+}
+
+// ゴミ箱の録画は、ファイルの ID で読みに来ても消えたものとして扱う（動画、プレビュー、再生）
+func TestTrashedVideoFilesAreHidden(t *testing.T) {
+	e, fake, admin := newTrashEnv(t)
+	requests := []struct{ method, path, body string }{
+		{"GET", "/api/epg/videos/30", ""},
+		{"GET", "/api/epg/videos/30/duration", ""},
+		{"GET", "/api/play/preview/recorded/30?position=1", ""},
+		{"GET", "/api/play/preview/recorded/30/storyboard", ""},
+		{"POST", "/api/play/sessions", `{"source":{"kind":"recorded","videoFileId":30},"quality":"720p"}`},
+	}
+	hidden := func() []string {
+		var out []string
+		for _, r := range requests {
+			if code, body := e.do(admin, r.method, r.path, r.body); code == 404 && strings.Contains(body, "ゴミ箱") {
+				out = append(out, r.path)
+			}
+		}
+		return out
+	}
+	if got := hidden(); len(got) != 0 {
+		t.Fatalf("ゴミ箱に入れる前は断らない: %v", got)
+	}
+	if code, body := e.do(admin, "DELETE", "/api/epg/recorded/1", ""); code != 204 {
+		t.Fatalf("ゴミ箱に入れる: %d %s", code, body)
+	}
+	if got := hidden(); len(got) != len(requests) {
+		t.Fatalf("ゴミ箱の録画のファイルは読めない: %v", got)
+	}
+
+	// ファイルの ID を覚える前に入れた録画も、定期的な確認で読めなくなる
+	tr, _ := e.store.TrashedRecorded(1)
+	tr.VideoFiles = nil
+	_ = e.store.TrashRecorded(1, tr)
+	if err := backgroundServer(e, fake).refreshTrashedVideoFiles(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := hidden(); len(got) != len(requests) {
+		t.Fatalf("入れ直したあとも読めない: %v", got)
+	}
+
+	if err := e.store.RestoreRecorded(1); err != nil {
+		t.Fatal(err)
+	}
+	if got := hidden(); len(got) != 0 {
+		t.Fatalf("元に戻したら断らない: %v", got)
 	}
 }

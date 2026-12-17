@@ -1,6 +1,9 @@
 package store
 
-import "strconv"
+import (
+	"slices"
+	"strconv"
+)
 
 // Trashed はゴミ箱に入れた録画。EPGStation では保護して残し、期限が過ぎたら消す
 type Trashed struct {
@@ -14,6 +17,8 @@ type Trashed struct {
 	EndAt     int64  `json:"endAt"`
 	Size      int64  `json:"size"`
 	Thumbnail int64  `json:"thumbnail,omitempty"`
+	// VideoFiles は録画のファイルの ID。ファイルの ID だけで読みに来たときに、ゴミ箱の録画かを確かめる
+	VideoFiles []int64 `json:"videoFiles,omitempty"`
 }
 
 // TrashRecorded は録画をゴミ箱に入れる
@@ -34,6 +39,32 @@ func (s *Store) RestoreRecorded(recordedID int64) error {
 	}
 	delete(s.d.Trash, key)
 	return s.saveLocked()
+}
+
+// SetTrashedVideoFiles はゴミ箱の録画のファイルの ID を入れ直す。もうゴミ箱になければ何もしない
+func (s *Store) SetTrashedVideoFiles(recordedID int64, files []int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := recKey(recordedID)
+	t, ok := s.d.Trash[key]
+	if !ok || slices.Equal(t.VideoFiles, files) {
+		return nil
+	}
+	t.VideoFiles = slices.Clone(files)
+	s.d.Trash[key] = t
+	return s.saveLocked()
+}
+
+// IsTrashedVideoFile は、ファイルがゴミ箱の録画のものなら true
+func (s *Store) IsTrashedVideoFile(videoFileID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.d.Trash {
+		if slices.Contains(t.VideoFiles, videoFileID) {
+			return true
+		}
+	}
+	return false
 }
 
 // TrashedRecorded はゴミ箱にある録画を返す
