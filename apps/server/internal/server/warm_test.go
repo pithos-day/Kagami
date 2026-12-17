@@ -22,12 +22,16 @@ type fakeTranscoder struct {
 	created  []string
 	deleted  []string
 	failed   bool
+	// busyType のチャンネル（busyChannel）を受信できるチューナーには空きがない
+	busyChannel string
 }
 
 func (f *fakeTranscoder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case r.URL.Path == "/api/play/tuners" && f.busyChannel != "" && r.URL.Query().Get("channelId") == f.busyChannel:
+		io.WriteString(w, `{"total":2,"free":0,"type":"BS"}`)
 	case r.URL.Path == "/api/play/tuners":
 		io.WriteString(w, `{"total":`+itoa(f.total)+`,"free":`+itoa(f.free)+`}`)
 	case r.Method == "GET" && r.URL.Path == "/api/play/sessions":
@@ -123,5 +127,21 @@ func TestHomeKeeperNeedsTwoTunersInAuto(t *testing.T) {
 	k.step(context.Background())
 	if len(f.created) != 1 {
 		t.Fatalf("on なら 1 本でも流す: %v", f.created)
+	}
+}
+
+// 地上波のチューナーが空いていても、BS のチューナーが埋まっていれば BS のチャンネルは流さない
+func TestHomeKeeperCountsTunersOfTheChannelType(t *testing.T) {
+	f := &fakeTranscoder{total: 4, free: 2, watching: "5", busyChannel: "5"}
+	k := newKeeper(t, f, WarmAuto)
+	ctx := context.Background()
+	k.step(ctx)
+	if len(f.created) != 0 {
+		t.Fatalf("受信できるチューナーに空きがないチャンネルは流さない: %v", f.created)
+	}
+	f.watching = "6"
+	k.step(ctx)
+	if len(f.created) != 1 || !strings.Contains(f.created[0], `"channelId":6`) {
+		t.Fatalf("空きのある放送波のチャンネルは流す: %v", f.created)
 	}
 }

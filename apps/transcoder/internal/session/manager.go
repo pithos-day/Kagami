@@ -121,8 +121,8 @@ type Manager struct {
 	now     func() time.Time
 	logger  *slog.Logger
 
-	// tunerBusy は空いているチューナーがないとき true を返す。nil なら常に空きがあるとみなす
-	tunerBusy func() bool
+	// tunerBusy は channelID を受信できるチューナーに空きがないとき true を返す。nil なら常に空きがあるとみなす
+	tunerBusy func(channelID int64) bool
 
 	// startFeed と feedQuality は録画中のチャンネルの巻き戻し用。startFeed が nil なら作らない
 	startFeed   FeedStarter
@@ -236,14 +236,14 @@ func (m *Manager) releaseLocked(e *pipelineEntry) {
 }
 
 // SetTunerBusy は、空いているチューナーがあるかを調べる関数を設定する
-func (m *Manager) SetTunerBusy(f func() bool) { m.tunerBusy = f }
+func (m *Manager) SetTunerBusy(f func(channelID int64) bool) { m.tunerBusy = f }
 
 // Create はセッションを作る。共有できる変換がすでにあれば相乗りする
 func (m *Manager) Create(src media.Source, q media.Quality, viewer string) string {
 	// トップページで流しているだけの再生は、見る人が選んだライブに必ず譲る。
 	// Mirakurun の優先度は 0 未満にできず、同じ優先度では奪い合えないので、ここで止める
 	// 見る人がいなくなって受信を続けているだけの変換は、トップページの再生にも譲る
-	busy := src.Kind == media.Live && m.tunerBusy != nil && m.tunerBusy()
+	busy := src.Kind == media.Live && m.tunerBusy != nil && m.tunerBusy(src.ChannelID)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -183,7 +183,7 @@ func TestExpireRemovesIdleSessions(t *testing.T) {
 func TestAmbientYieldsToViewerWhenTunersAreBusy(t *testing.T) {
 	h := newHarness()
 	busy := false
-	h.m.SetTunerBusy(func() bool { return busy })
+	h.m.SetTunerBusy(func(int64) bool { return busy })
 	q, _ := media.FindQuality("720p")
 
 	ambient := h.m.Create(media.Source{Kind: media.Live, ChannelID: 1, Ambient: true}, q, "")
@@ -220,7 +220,7 @@ func TestCloseStopsEverything(t *testing.T) {
 func TestAmbientSharesPipelineWithViewer(t *testing.T) {
 	h := newHarness()
 	busy := true
-	h.m.SetTunerBusy(func() bool { return busy })
+	h.m.SetTunerBusy(func(int64) bool { return busy })
 	q, _ := media.FindQuality("720p")
 
 	// トップページで流している変換に、選んで見る人が相乗りする（準備を待たずに映る）
@@ -277,7 +277,7 @@ func TestLingeringYieldsTunerToAnotherChannel(t *testing.T) {
 	h := newHarness()
 	h.m.SetLinger(3 * time.Minute)
 	busy := false
-	h.m.SetTunerBusy(func() bool { return busy })
+	h.m.SetTunerBusy(func(int64) bool { return busy })
 	id := h.m.Create(liveHBC, q720, "viewer")
 	_ = h.m.Delete(id)
 
@@ -314,7 +314,7 @@ func TestNoLingerWhenAnotherChannelIsStarting(t *testing.T) {
 	h := newHarness()
 	h.m.SetLinger(3 * time.Minute)
 	busy := false
-	h.m.SetTunerBusy(func() bool { return busy })
+	h.m.SetTunerBusy(func(int64) bool { return busy })
 	old := h.m.Create(liveHBC, q720, "viewer")
 	close(h.started[0].ready)
 	// チャンネルを切り替えると、新しいチャンネルを開いてから前のチャンネルを閉じることがある

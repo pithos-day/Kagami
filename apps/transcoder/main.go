@@ -101,7 +101,7 @@ func run(logger *slog.Logger) error {
 		return rt.Start(src, q, dir)
 	}, cfg.WorkDir, cfg.SessionTimeout, logger)
 	defer sessions.Close()
-	sessions.SetTunerBusy(func() bool { return rt.TunersBusy(logger) })
+	sessions.SetTunerBusy(func(channelID int64) bool { return rt.TunersBusy(logger, channelID) })
 	sessions.SetLinger(cfg.LiveLinger)
 	// 録画中のチャンネルは、既定の画質で巻き戻し用のセグメントを作り続ける
 	feedQuality, _ := qualities.Find(media.DefaultQuality)
@@ -180,7 +180,7 @@ func run(logger *slog.Logger) error {
 			Notes   []string `json:"notes,omitempty"`
 		}{enc, cfg.HWAccel, encodingNotes})
 	})
-	mux.Handle("/", api.NewHandler(sessions, qualities, rt.Tuners, ts, probe, logger))
+	mux.Handle("/", api.NewHandler(sessions, qualities, rt.TunersFor, ts, probe, logger))
 
 	return serve(ctx, cfg, mux, logger, effective, enc.Error)
 }

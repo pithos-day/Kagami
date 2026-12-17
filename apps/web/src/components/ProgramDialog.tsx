@@ -183,11 +183,11 @@ const useConflicts = (program: Program, enabled: boolean) => {
   const channels = useChannels();
   const tuners = useTuners();
   if (!enabled || !reserves.data || !channels.data || !tuners.data) return [];
-  const physical = new Map(channels.data.map((c) => [c.id, `${c.channelType}:${c.channel}`]));
-  return conflictingReserves(
-    program,
-    reserves.data.reserves,
-    (id) => physical.get(id),
-    tuners.data.total,
+  const tuning = new Map(
+    channels.data.map((c) => [
+      c.id,
+      { physical: `${c.channelType}:${c.channel}`, type: c.channelType },
+    ]),
   );
+  return conflictingReserves(program, reserves.data.reserves, (id) => tuning.get(id), tuners.data);
 };

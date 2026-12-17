@@ -63,8 +63,8 @@ const ViewerHeader = "X-Kagami-Viewer"
 // 配信してよいファイル名。パスの外を読ませないよう、ffmpeg が書く名前だけを通す
 var hlsFile = regexp.MustCompile(`^(index\.m3u8|seg\d+\.ts|\d+\.ts)$`)
 
-// TunersFunc は Mirakurun のチューナーの状態を返す
-type TunersFunc func(ctx context.Context) (media.Tuners, error)
+// TunersFunc は Mirakurun のチューナーの状態を返す。channelID があれば、そのチャンネルを受信できるチューナーだけを数える
+type TunersFunc func(ctx context.Context, channelID int64) (media.Tuners, error)
 
 func NewHandler(s Sessions, qualities media.QualityList, tuners TunersFunc, ts Timeshift, probe Antenna, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
@@ -89,16 +89,26 @@ func NewHandler(s Sessions, qualities media.QualityList, tuners TunersFunc, ts T
 
 	// Docker のヘルスチェック用。Mirakurun に届かなければ変換できないので unhealthy にする
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if _, err := tuners(r.Context()); err != nil {
+		if _, err := tuners(r.Context(), 0); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "Mirakurun に接続できません: "+err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// チューナーの数と空き。server がトップページの再生を流し続けてよいか決めるのに使う
+	// チューナーの数と空き。server がトップページの再生を流し続けてよいか決めるのに使う。
+	// ?channelId= を付けると、そのチャンネルを受信できるチューナーだけを数える（地上波の空きで BS は見られない）
 	mux.HandleFunc("GET /api/play/tuners", func(w http.ResponseWriter, r *http.Request) {
-		t, err := tuners(r.Context())
+		var channelID int64
+		if v := r.URL.Query().Get("channelId"); v != "" {
+			id, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || id <= 0 {
+				writeError(w, http.StatusBadRequest, "channelId が正しくありません")
+				return
+			}
+			channelID = id
+		}
+		t, err := tuners(r.Context(), channelID)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "Mirakurun に接続できません")
 			return

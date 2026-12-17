@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
@@ -30,7 +31,9 @@ type env struct {
 	memberID   string
 	// チューナーが受信しているチャンネル（GET /api/play/tuners の channels）
 	tunerChannels string
-	lastBody      string
+	// 最後の GET /api/play/tuners のクエリ（string）
+	tunerQuery atomic.Value
+	lastBody   string
 	// server が出したログ
 	logs lockedBuffer
 }
@@ -84,6 +87,7 @@ func newEnvWith(t *testing.T, configure func(*Config)) *env {
 			return
 		}
 		if r.URL.Path == "/api/play/tuners" {
+			e.tunerQuery.Store(r.URL.RawQuery)
 			io.WriteString(w, `{"total":1,"free":0,"channels":`+e.tunerChannels+`}`)
 			return
 		}

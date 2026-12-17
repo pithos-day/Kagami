@@ -65,4 +65,32 @@ describe('antennaBlockedReason', () => {
       antennaBlockedReason({ tuners: undefined, usage: idle, channelId: 1, channelName }),
     ).toBeUndefined();
   });
+
+  it('地上波のチューナーが空いていても、BS のチューナーが埋まっていれば BS は測れない', () => {
+    const tuners = {
+      total: 2,
+      free: 1,
+      channels: [2, 3],
+      groups: [
+        { types: ['GR'], total: 1, free: 1 },
+        { types: ['BS', 'CS'], total: 1, free: 0 },
+      ],
+    };
+    const usage = {
+      viewers: [],
+      recordings: [
+        { name: '地上波の番組', channelId: 3, endAt: 0 },
+        { name: 'BS の番組', channelId: 2, endAt: 0 },
+      ],
+    };
+    const channelType = (id: number) => (id === 3 ? 'GR' : 'BS');
+    // 理由に挙げるのは、同じチューナーを取り合う BS の録画
+    expect(antennaBlockedReason({ tuners, usage, channelId: 1, channelName, channelType })).toMatch(
+      /BS の番組/,
+    );
+    // 地上波は空いているので測れる
+    expect(
+      antennaBlockedReason({ tuners, usage, channelId: 4, channelName, channelType: () => 'GR' }),
+    ).toBeUndefined();
+  });
 });

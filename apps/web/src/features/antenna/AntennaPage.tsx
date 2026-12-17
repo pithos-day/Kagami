@@ -90,6 +90,7 @@ export const AntennaPage = () => {
           usage: tunerUsage.data,
           channelId: selected,
           channelName,
+          channelType: (id) => channels.data?.find((c) => c.id === id)?.channelType,
         });
 
   const measuring = selected !== undefined && blocked === undefined;

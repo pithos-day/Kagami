@@ -864,8 +864,11 @@ func (srv *Server) tvFallback(tvID string, failed int64) {
 		Free     int     `json:"free"`
 		Channels []int64 `json:"channels"`
 	}
-	// 空きがあるか、見られなかったチャンネルをまだ受信している（一時的な失敗）なら、移らずに開き直させる
-	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil ||
+	// そのチャンネルを受信できるチューナーに空きがあるか、見られなかったチャンネルをまだ受信している（一時的な失敗）なら、
+	// 移らずに開き直させる。地上波のチューナーが空いていても BS は見られないので、放送波ごとに数えてもらう
+	u := srv.cfg.TranscoderURL.JoinPath("/api/play/tuners")
+	u.RawQuery = "channelId=" + strconv.FormatInt(failed, 10)
+	if err := srv.getJSON(ctx, u, &tuners); err != nil ||
 		tuners.Free > 0 || slices.Contains(tuners.Channels, failed) {
 		return
 	}

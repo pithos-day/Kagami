@@ -336,6 +336,10 @@ func TestTVFallbackToRecording(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	// 空きは、見られなかったチャンネルを受信できるチューナーで数えてもらう
+	if q, _ := e.tunerQuery.Load().(string); q != "channelId=5" {
+		t.Fatalf("チューナーの問い合わせ: %q", q)
+	}
 	// 操作したら知らせは消える
 	if code, _ := e.control(e.member, `{"channelId":5}`); code != 200 {
 		t.Fatalf("チャンネルを変える: %d", code)

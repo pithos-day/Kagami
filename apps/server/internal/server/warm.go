@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/pithos-day/kagami/apps/server/internal/store"
@@ -35,7 +36,9 @@ type homeKeeper struct {
 
 	session string
 	channel int64
-	retryAt time.Time
+	// channelType は流しているチャンネルの放送波（GR など。分からなければ空）
+	channelType string
+	retryAt     time.Time
 }
 
 // KeepHomeWarm は ctx が終わるまでトップページの変換を続ける
@@ -70,11 +73,25 @@ func (k *homeKeeper) step(ctx context.Context) {
 	defer cancel()
 	logger := k.srv.cfg.Logger
 
-	var tuners struct {
-		Total int `json:"total"`
-		Free  int `json:"free"`
+	ch, _, err := k.srv.homeChannel(ctx)
+	if err != nil {
+		logger.Warn("トップページのチャンネルを決められません", "err", err)
+		return
 	}
-	if err := k.srv.getJSON(ctx, k.srv.cfg.TranscoderURL.JoinPath("/api/play/tuners"), &tuners); err != nil {
+	if ch == 0 {
+		k.stop(ctx)
+		return
+	}
+
+	// そのチャンネルを受信できるチューナーだけを数える（地上波が空いていても BS は流せない）
+	var tuners struct {
+		Total int    `json:"total"`
+		Free  int    `json:"free"`
+		Type  string `json:"type"`
+	}
+	u := k.srv.cfg.TranscoderURL.JoinPath("/api/play/tuners")
+	u.RawQuery = "channelId=" + strconv.FormatInt(ch, 10)
+	if err := k.srv.getJSON(ctx, u, &tuners); err != nil {
 		logger.Warn("チューナーの状態を取得できません", "err", err)
 		return
 	}
@@ -83,21 +100,12 @@ func (k *homeKeeper) step(ctx context.Context) {
 	if k.mode == WarmAuto {
 		need = 2
 	}
+	// いま流している変換が使っているチューナーは、同じ放送波なら自分の分として数える
 	holding := 0
-	if k.session != "" {
+	if k.session != "" && (k.channelType == "" || tuners.Type == "" || k.channelType == tuners.Type) {
 		holding = 1
 	}
 	if tuners.Total < need || tuners.Free+holding < need {
-		k.stop(ctx)
-		return
-	}
-
-	ch, _, err := k.srv.homeChannel(ctx)
-	if err != nil {
-		logger.Warn("トップページのチャンネルを決められません", "err", err)
-		return
-	}
-	if ch == 0 {
 		k.stop(ctx)
 		return
 	}
@@ -120,7 +128,7 @@ func (k *homeKeeper) step(ctx context.Context) {
 		return
 	}
 	logger.Info("トップページの変換を始めました", "channelId", ch)
-	k.session, k.channel = id, ch
+	k.session, k.channel, k.channelType = id, ch, tuners.Type
 }
 
 func (k *homeKeeper) create(ctx context.Context, ch int64) (string, error) {
@@ -164,7 +172,7 @@ func (k *homeKeeper) stop(ctx context.Context) {
 			res.Body.Close()
 		}
 	}
-	k.session, k.channel = "", 0
+	k.session, k.channel, k.channelType = "", 0, ""
 }
 
 func (k *homeKeeper) post(ctx context.Context, path string, body []byte, want int, v any) error {
