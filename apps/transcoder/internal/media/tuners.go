@@ -31,7 +31,8 @@ type Tuners struct {
 
 // TunerGroup は同じ放送波を受信できるチューナーの集まり
 type TunerGroup struct {
-	// Types は受信できる放送波（Mirakurun の types。BS と CS を両方受信できるチューナーなら ["BS","CS"]）
+	// Types は受信できる放送波（Mirakurun の types。BS と CS を両方受信できるチューナーなら ["BS","CS"]）。
+	// 空なら分からないので、どの放送波も受信できるものとして数える
 	Types []string `json:"types"`
 	Total int      `json:"total"`
 	Free  int      `json:"free"`
@@ -43,7 +44,7 @@ func (t Tuners) For(typ string) (total, free int) {
 		return t.Total, t.Free
 	}
 	for _, g := range t.Groups {
-		if slices.Contains(g.Types, typ) {
+		if len(g.Types) == 0 || slices.Contains(g.Types, typ) {
 			total += g.Total
 			free += g.Free
 		}
@@ -155,7 +156,7 @@ func parseTuners(r io.Reader) (Tuners, error) {
 	seen := map[int64]bool{}
 	groups := map[string]int{}
 	for _, tuner := range tuners {
-		types := slices.Clone(tuner.Types)
+		types := append([]string{}, tuner.Types...)
 		slices.Sort(types)
 		key := strings.Join(types, ",")
 		i, ok := groups[key]

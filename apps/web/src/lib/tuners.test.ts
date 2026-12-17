@@ -51,4 +51,12 @@ describe('tunersFit', () => {
     expect(tunersFit(tuners, [undefined, undefined, undefined])).toBe(true);
     expect(tunersFit(tuners, [undefined, undefined, undefined, undefined])).toBe(false);
   });
+
+  it('放送波の分からないチューナー（types が空）は、どの放送波にも使える', () => {
+    const untyped = { total: 2, free: 2, groups: [{ types: [], total: 2, free: 2 }] };
+    expect(tunersFit(untyped, ['GR', 'BS'])).toBe(true);
+    expect(tunersFit(untyped, ['GR', 'BS', 'CS'])).toBe(false);
+    expect(tunersFor(untyped, 'BS')).toEqual({ total: 2, free: 2 });
+    expect(competingTypes(untyped, 'BS')).toBeUndefined();
+  });
 });

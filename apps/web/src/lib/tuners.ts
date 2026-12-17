@@ -3,8 +3,14 @@
  * 地上波のチューナーが空いていても BS は受信できないので、足りるかは総数ではなく、受信できるチューナーで数える
  */
 
-/** 同じ放送波を受信できるチューナーの集まり（transcoder の GET /api/play/tuners の groups） */
-export type TunerGroup = { types: readonly string[]; total: number; free: number };
+/**
+ * 同じ放送波を受信できるチューナーの集まり（transcoder の GET /api/play/tuners の groups）。
+ * types が空なら分からないので、どの放送波も受信できるものとして数える
+ */
+type TunerGroup = { types: readonly string[]; total: number; free: number };
+
+const receives = (types: readonly string[], type: string) =>
+  types.length === 0 || types.includes(type);
 
 /** チューナーの数と空き。groups がない（古い transcoder）ときは、総数だけで数える */
 export type TunerCounts = { total: number; free: number; groups?: readonly TunerGroup[] };
@@ -20,7 +26,7 @@ export const tunersFor = (
   type: string | undefined,
 ): { total: number; free: number } => {
   if (type === undefined || !hasGroups(tuners)) return { total: tuners.total, free: tuners.free };
-  const usable = tuners.groups.filter((g) => g.types.includes(type));
+  const usable = tuners.groups.filter((g) => receives(g.types, type));
   return {
     total: usable.reduce((n, g) => n + g.total, 0),
     free: usable.reduce((n, g) => n + g.free, 0),
@@ -36,6 +42,8 @@ export const competingTypes = (
   type: string | undefined,
 ): ReadonlySet<string> | undefined => {
   if (type === undefined || !hasGroups(tuners)) return undefined;
+  // 放送波の分からないチューナーは、どの放送波とも取り合う
+  if (tuners.groups.some((g) => g.types.length === 0)) return undefined;
   const types = new Set([type]);
   for (let grew = true; grew; ) {
     grew = false;
@@ -68,7 +76,7 @@ export const tunersFit = (
   const assign = (demand: number, visited: Set<number>): boolean => {
     for (const [slot, types] of slots.entries()) {
       const type = demands[demand];
-      if (visited.has(slot) || (type !== undefined && !types.includes(type))) continue;
+      if (visited.has(slot) || (type !== undefined && !receives(types, type))) continue;
       visited.add(slot);
       const holder = assigned[slot];
       if (holder === undefined || assign(holder, visited)) {

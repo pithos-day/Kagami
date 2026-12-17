@@ -27,6 +27,10 @@ func TestParseTuners(t *testing.T) {
 	if got.Total != 3 || got.Free != 1 {
 		t.Fatalf("数と空き: %+v", got)
 	}
+	// types のないチューナーは、どの放送波も受信できるものとして数える（JSON では null ではなく空の配列）
+	if total, free := got.For("BS"); total != 3 || free != 1 || len(got.Groups) != 1 || got.Groups[0].Types == nil {
+		t.Fatalf("放送波の分からないチューナー: %+v", got)
+	}
 	// 同じチャンネルは 1 回だけ、サービスを選ばない受信は数えない
 	if !slices.Equal(got.Channels, []int64{3269304136}) {
 		t.Fatalf("受信しているチャンネル: %v", got.Channels)
