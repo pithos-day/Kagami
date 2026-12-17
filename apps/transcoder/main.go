@@ -155,6 +155,38 @@ func run(logger *slog.Logger) error {
 	mux.Handle("/archive/", archives.Handler())
 	mux.Handle("/clips/", clips.Handler())
 	mux.Handle("GET /api/play/window/", api.NewWindowHandler(ts))
+	probe := startAntenna(ctx, cfg, rt, sessions, logger)
+	// 録画の再生バーのスプライト画像。録画を開いたときに 1 本ずつ作る（設定で止めたら 1 枚ずつ作る）
+	var storyboards api.Storyboards
+	if effective.Preview.Recorded == encoding.Prebuilt {
+		sb, err := storyboard.New(cfg.StoryboardDir, cfg.StoryboardKeep, media.StoryboardSource{Runtime: rt}, logger)
+		if err != nil {
+			return err
+		}
+		go sb.Run(ctx)
+		storyboards = sb
+	}
+	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
+	if err := registerCM(ctx, mux, cfg, rt, ts, prints, logger); err != nil {
+		return err
+	}
+	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
+	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(struct {
+			encoding.Loaded
+			// GPU を使えるか（vaapi / software）と、GPU を選んだのに CPU で変換しているものの説明
+			HWAccel string   `json:"hwaccel"`
+			Notes   []string `json:"notes,omitempty"`
+		}{enc, cfg.HWAccel, encodingNotes})
+	})
+	mux.Handle("/", api.NewHandler(sessions, qualities, rt.Tuners, ts, probe, logger))
+
+	return serve(ctx, cfg, mux, logger, effective, enc.Error)
+}
+
+// startAntenna はアンテナの調整（チャンネルの受信状況を測る）を動かし始める
+func startAntenna(ctx context.Context, cfg config.Config, rt media.Runtime, sessions *session.Manager, logger *slog.Logger) *antenna.Prober {
 	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする
 	// 画面は裏のタブでも 1 秒ごとに聞きに来るが、Chrome は裏のタブが続くとタイマーを 1 分に 1 回まで間引くので、
 	// それより長く待ってからやめる（ページを閉じたときは画面が止めるよう知らせる）
@@ -168,17 +200,11 @@ func run(logger *slog.Logger) error {
 		probe.SetCN(signals.CN)
 	}
 	go probe.Run(ctx)
-	// 録画の再生バーのスプライト画像。録画を開いたときに 1 本ずつ作る（設定で止めたら 1 枚ずつ作る）
-	var storyboards api.Storyboards
-	if effective.Preview.Recorded == encoding.Prebuilt {
-		sb, err := storyboard.New(cfg.StoryboardDir, cfg.StoryboardKeep, media.StoryboardSource{Runtime: rt}, logger)
-		if err != nil {
-			return err
-		}
-		go sb.Run(ctx)
-		storyboards = sb
-	}
-	mux.Handle("GET /api/play/preview/", api.NewPreviewHandler(media.NewPreviewer(rt, ts), storyboards, logger))
+	return probe
+}
+
+// registerCM は CM を見分ける処理（録画の解析、集めた CM、ライブの検出）を動かし始め、その API を mux に登録する
+func registerCM(ctx context.Context, mux *http.ServeMux, cfg config.Config, rt media.Runtime, ts *timeshift.Store, prints *laterPrints, logger *slog.Logger) error {
 	// CM を見分ける手がかり。録画は CM を集めるときだけ解析し、同時に動かす数は server の CM の設定で決める（ここでは上限だけ）
 	cmRun := cmsignal.Analyzer{FFmpeg: cfg.FFmpeg}.Run
 	manual, err := manualWatermarks()
@@ -219,18 +245,11 @@ func run(logger *slog.Logger) error {
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {
 		mux.Handle(method+" /cm/library/", cmLibraryHandler)
 	}
-	// いま使っているエンコード設定。server が管理者の設定画面に、保存した設定が反映済みかを出すのに使う（/api/play/ の外に置き、server は転送しない）
-	mux.HandleFunc("GET /encoding", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(struct {
-			encoding.Loaded
-			// GPU を使えるか（vaapi / software）と、GPU を選んだのに CPU で変換しているものの説明
-			HWAccel string   `json:"hwaccel"`
-			Notes   []string `json:"notes,omitempty"`
-		}{enc, cfg.HWAccel, encodingNotes})
-	})
-	mux.Handle("/", api.NewHandler(sessions, qualities, rt.Tuners, ts, probe, logger))
+	return nil
+}
 
+// serve は mux を ListenAddr で配り、ctx が終わったら止める
+func serve(ctx context.Context, cfg config.Config, mux *http.ServeMux, logger *slog.Logger, effective encoding.Settings, encodingError string) error {
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           mux,
@@ -238,7 +257,7 @@ func run(logger *slog.Logger) error {
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
-	logger.Info("起動しました", "listen", cfg.ListenAddr, "hwaccel", cfg.HWAccel, "encoding", effective, "encodingError", enc.Error)
+	logger.Info("起動しました", "listen", cfg.ListenAddr, "hwaccel", cfg.HWAccel, "encoding", effective, "encodingError", encodingError)
 
 	select {
 	case err := <-errCh:
