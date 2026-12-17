@@ -423,6 +423,12 @@ func (s *Store) DeleteUser(id string) error {
 	for rec, users := range s.d.Favorites {
 		s.setFavoriteUsersLocked(rec, slices.DeleteFunc(users, func(u string) bool { return u == id }))
 	}
+	for clipID, c := range s.d.Clips {
+		if slices.Contains(c.Favorites, id) {
+			c.Favorites = slices.DeleteFunc(slices.Clone(c.Favorites), func(u string) bool { return u == id })
+			s.d.Clips[clipID] = c
+		}
+	}
 	return s.saveLocked()
 }
 

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -346,6 +348,28 @@ func TestProfileAndAvatar(t *testing.T) {
 	}
 	if code, _ := e.do(admin, "GET", "/api/kagami/avatars/"+userID(t, e, "家族"), ""); code != 404 {
 		t.Fatalf("消したアイコンは 404: %d", code)
+	}
+}
+
+func TestDeleteUserRemovesAvatar(t *testing.T) {
+	var dir string
+	e := newEnvWith(t, func(cfg *Config) { dir = cfg.AvatarDir })
+	admin := e.client()
+	e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
+	e.do(admin, "POST", "/api/users", `{"name":"家族","password":"password1"}`)
+	id := userID(t, e, "家族")
+	path := filepath.Join(dir, id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := e.do(admin, "DELETE", "/api/users/"+id, ""); code != 204 {
+		t.Fatalf("ユーザーを消す: %d %s", code, body)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("消したユーザーのアイコンは残さない: %v", err)
 	}
 }
 

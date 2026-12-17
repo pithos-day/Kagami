@@ -731,6 +731,12 @@ func (srv *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	// アイコンの画像も消す（ID は使い回さないので、残っても読まれないが、ファイルが増え続ける）
+	if srv.cfg.AvatarDir != "" {
+		if err := os.Remove(srv.avatarPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			srv.cfg.Logger.Warn("アイコンを消せません", "err", err)
+		}
+	}
 	// 視聴履歴はその人だけのものなので、サムネイルも消す
 	if srv.cfg.HistoryDir != "" {
 		if err := os.RemoveAll(srv.historyUserDir(id)); err != nil {

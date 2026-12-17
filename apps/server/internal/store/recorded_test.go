@@ -43,8 +43,16 @@ func TestRecordedMeta(t *testing.T) {
 
 	// ユーザーを消すと、その人のお気に入りと視聴位置は消え、予約した人は空になる
 	_ = s.SetRole(a.ID, Admin)
+	if err := s.AddClip(Clip{ID: "c1", Title: "場面"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SetClipFavorite("c1", a.ID, true)
+	_ = s.SetClipFavorite("c1", b.ID, true)
 	if err := s.DeleteUser(b.ID); err != nil {
 		t.Fatal(err)
+	}
+	if c, _ := s.Clip("c1"); !slices.Equal(c.Favorites, []string{a.ID}) {
+		t.Fatalf("消したユーザーのクリップのお気に入りは残さない: %v", c.Favorites)
 	}
 	if m := s.RecordedMeta(a.ID); m.Favorites["1"] != 1 {
 		t.Fatalf("消したユーザーのお気に入りは数えない: %+v", m)
