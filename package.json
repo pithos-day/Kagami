@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "pnpm --filter @kagami/web dev",
     "build": "pnpm -r build",
-    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder apps/server apps/tv-agent)\"",
-    "lint:fix": "biome check --write . && gofmt -w apps/transcoder apps/server apps/tv-agent",
+    "lint": "biome check . && test -z \"$(gofmt -l apps/transcoder apps/server apps/tv-agent apps/fontgen)\"",
+    "lint:fix": "biome check --write . && gofmt -w apps/transcoder apps/server apps/tv-agent apps/fontgen",
     "prepare": "husky",
     "knip": "knip",
-    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./... && go -C apps/server vet ./... && go -C apps/tv-agent vet ./...",
+    "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./... && go -C apps/server vet ./... && go -C apps/tv-agent vet ./... && go -C apps/fontgen vet ./...",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip",
-    "test": "pnpm -r test && go -C apps/transcoder test ./... && go -C apps/server test ./... && go -C apps/tv-agent test ./..."
+    "test": "pnpm -r test && go -C apps/transcoder test ./... && go -C apps/server test ./... && go -C apps/tv-agent test ./... && go -C apps/fontgen test ./..."
   },
   "author": "pithos",
   "license": "MIT",
