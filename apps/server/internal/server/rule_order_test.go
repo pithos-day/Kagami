@@ -88,6 +88,18 @@ func (f *fakeRuleEPG) handler(w http.ResponseWriter, r *http.Request) {
 // 書き換えないよう、1 度だけ書く
 var fastReskip sync.Once
 
+// waitFor は done が true を返すまで待つ。5 秒たっても返さなければ、failure を出して失敗にする
+func waitFor(t *testing.T, failure string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatal(failure)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestPutRuleOrder(t *testing.T) {
 	fastReskip.Do(func() { swapRetryInterval = 10 * time.Millisecond })
 	fake := &fakeRuleEPG{
@@ -165,23 +177,14 @@ func TestPutRuleOrder(t *testing.T) {
 		t.Fatalf("続けて並べ替える: %d %s", code, body)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	waitFor(t, "除外していた番組を、移った先のルールでも除外する", func() bool {
 		fake.mu.Lock()
-		done := fake.skipped["4-100"] && fake.reserved[4] == "A"
-		wrong := fake.skipped["2-400"] || fake.skipped["2-100"] && fake.reserved[2] == "A"
-		fake.mu.Unlock()
-		if wrong {
+		defer fake.mu.Unlock()
+		if fake.skipped["2-400"] || fake.skipped["2-100"] && fake.reserved[2] == "A" {
 			t.Fatalf("ほかのルールの予約を除外した: %v", fake.skipped)
 		}
-		if done {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("除外していた番組を、移った先のルールでも除外する")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return fake.skipped["4-100"] && fake.reserved[4] == "A"
+	})
 	// いちばん下（ID 4 の A）をいちばん上（ID 1）へ動かすと、間のルールは 1 つずつ下がる
 	if code, body := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[4,1,2]}`); code != http.StatusNoContent {
 		t.Fatalf("離れた位置へ動かす: %d %s", code, body)
@@ -194,19 +197,11 @@ func TestPutRuleOrder(t *testing.T) {
 	if _, ok := s.RuleFolders()["2"]; !ok || len(s.RuleFolders()) != 1 {
 		t.Fatalf("フォルダの指定も回す（B のフォルダは ID 2 に戻る）: %v", s.RuleFolders())
 	}
-	deadline = time.Now().Add(5 * time.Second)
-	for {
+	waitFor(t, "回したときも除外を持ち越す", func() bool {
 		fake.mu.Lock()
-		done := fake.skipped["1-100"] && fake.reserved[1] == "A"
-		fake.mu.Unlock()
-		if done {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("回したときも除外を持ち越す")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer fake.mu.Unlock()
+		return fake.skipped["1-100"] && fake.reserved[1] == "A"
+	})
 
 	// 録画中のルールも、位置が変わらなければ一緒に送ってよい
 	if code, body := e.do(admin, "PUT", "/api/kagami/rules/order", `{"ids":[2,1,3,4]}`); code != http.StatusNoContent {

@@ -116,9 +116,23 @@ func jpegBytes(t *testing.T, img image.Image) []byte {
 	return b.Bytes()
 }
 
-// TestThumbnailSceneAPI は、サムネイルの場面を CM を検出するファイル（mp4）から選び、CM を検出し終えるまで待つことを確かめる。
-// CM を検出しない録画（mp4 のない録画、NHK）は待たずに選ぶ
-func TestThumbnailSceneAPI(t *testing.T) {
+// fakeThumbBackends は、サムネイルの場面を選ぶテスト用の EPGStation と transcoder。
+// 録画 5 は TS だけ、6 は mp4 がある、7 は NHK の TS だけ。番組の 60% より前は暗いコマ、60〜65% あたりが CM
+type fakeThumbBackends struct {
+	epgURL, trURL *url.URL
+	// scene は暗くないコマの画像
+	scene []byte
+
+	mu sync.Mutex
+	// peeked はスプライト画像を聞かれたときのクエリ、previews はコマを読まれた回数
+	peeked   []string
+	previews int
+	// cmState は mp4 の CM の検出の状態（pending / ready）
+	cmState string
+}
+
+func newFakeThumbBackends(t *testing.T) *fakeThumbBackends {
+	t.Helper()
 	start := time.Date(2026, 12, 4, 21, 0, 0, 0, time.UTC).UnixMilli()
 	end := start + 1_800_000
 	recorded := func(id, channel int64, files string) string {
@@ -142,32 +156,29 @@ func TestThumbnailSceneAPI(t *testing.T) {
 		}
 	}))
 	t.Cleanup(epg.Close)
-	scene, dark := jpegBytes(t, textured(false)), jpegBytes(t, solid(color.Black))
-	var mu sync.Mutex
-	var peeked []string
-	previews := 0
-	cmState := "pending"
+	f := &fakeThumbBackends{scene: jpegBytes(t, textured(false)), cmState: "pending"}
+	dark := jpegBytes(t, solid(color.Black))
 	tr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/storyboard"):
-			peeked = append(peeked, r.URL.RawQuery)
+			f.peeked = append(f.peeked, r.URL.RawQuery)
 			io.WriteString(w, `{"state":"unavailable"}`)
 		case r.URL.Path == "/cm/recorded/11/ranges":
 			// 番組の 60〜65% あたりが CM
-			io.WriteString(w, `{"state":"`+cmState+`","ranges":[[1050,1200]]}`)
+			io.WriteString(w, `{"state":"`+f.cmState+`","ranges":[[1050,1200]]}`)
 		case r.URL.Path == "/cm/library/harvested":
 			io.WriteString(w, `{"records":{}}`)
 		case strings.HasPrefix(r.URL.Path, "/api/play/preview/recorded/"):
 			// 番組の 60% より前は暗いコマ
-			previews++
+			f.previews++
 			pos, _ := strconv.ParseFloat(r.URL.Query().Get("position"), 64)
 			w.Header().Set("Content-Type", "image/jpeg")
 			if pos < 1080 {
 				w.Write(dark)
 			} else {
-				w.Write(scene)
+				w.Write(f.scene)
 			}
 		default:
 			http.NotFound(w, r)
@@ -175,11 +186,18 @@ func TestThumbnailSceneAPI(t *testing.T) {
 	}))
 	t.Cleanup(tr.Close)
 
-	epgURL, _ := url.Parse(epg.URL)
-	trURL, _ := url.Parse(tr.URL)
+	f.epgURL, _ = url.Parse(epg.URL)
+	f.trURL, _ = url.Parse(tr.URL)
+	return f
+}
+
+// TestThumbnailSceneAPI は、サムネイルの場面を CM を検出するファイル（mp4）から選び、CM を検出し終えるまで待つことを確かめる。
+// CM を検出しない録画（mp4 のない録画、NHK）は待たずに選ぶ
+func TestThumbnailSceneAPI(t *testing.T) {
+	f := newFakeThumbBackends(t)
 	s := newTestStore(t)
 	e := &env{t: t, store: s}
-	cfg := Config{EPGStationURL: epgURL, TranscoderURL: trURL, ThumbnailsDir: t.TempDir(), Logger: slog.New(slog.DiscardHandler)}
+	cfg := Config{EPGStationURL: f.epgURL, TranscoderURL: f.trURL, ThumbnailsDir: t.TempDir(), Logger: slog.New(slog.DiscardHandler)}
 	e.srv = serveTest(t, cfg, s)
 	admin := e.client()
 	if code, body := e.do(admin, "GET", "/api/kagami/recorded/5/thumbnail-scene", ""); code != http.StatusUnauthorized {
@@ -221,20 +239,20 @@ func TestThumbnailSceneAPI(t *testing.T) {
 	if got.State != "ready" || got.VideoFileID != 9 || got.Scene.Position == nil || *got.Scene.Position < 1080 || got.Scene.Score == nil || got.Scene.Scored == 0 {
 		t.Errorf("TS だけの録画: %+v", got)
 	}
-	mu.Lock()
-	if got.Source != "preview" || len(peeked) == 0 || peeked[0] != "peek=1" {
-		t.Errorf("スプライト画像は作り始めさせず、1 枚ずつ読む: %s %v", got.Source, peeked)
+	f.mu.Lock()
+	if got.Source != "preview" || len(f.peeked) == 0 || f.peeked[0] != "peek=1" {
+		t.Errorf("スプライト画像は作り始めさせず、1 枚ずつ読む: %s %v", got.Source, f.peeked)
 	}
-	mu.Unlock()
+	f.mu.Unlock()
 
 	// mp4 の CM を検出し終えるまで待つ
 	if got := get(6); got.State != "waitingCm" {
 		t.Errorf("CM を検出し終えていない: %+v", got)
 	}
 	// 検出し終えたら、mp4 から CM の場面（1050〜1200 秒）を外して選ぶ
-	mu.Lock()
-	cmState = "ready"
-	mu.Unlock()
+	f.mu.Lock()
+	f.cmState = "ready"
+	f.mu.Unlock()
 	got = get(6)
 	if got.State != "ready" || got.VideoFileID != 11 || got.Scene.Position == nil || *got.Scene.Position < 1200 {
 		t.Errorf("CM を外して mp4 から選ぶ: %+v", got)
@@ -256,21 +274,21 @@ func TestThumbnailSceneAPI(t *testing.T) {
 	}
 	img, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != 200 || !bytes.Equal(img, scene) || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+	if res.StatusCode != 200 || !bytes.Equal(img, f.scene) || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
 		t.Errorf("残した画像: %d %s %d バイト", res.StatusCode, res.Header.Get("Cache-Control"), len(img))
 	}
-	mu.Lock()
-	before := previews
-	mu.Unlock()
+	f.mu.Lock()
+	before := f.previews
+	f.mu.Unlock()
 	e.srv = serveTest(t, cfg, s)
 	if again := get(6); again.State != "ready" || again.Image != got.Image || *again.Scene.Position != *got.Scene.Position {
 		t.Errorf("再起動したあと: %+v、%+v のはず", again, got)
 	}
-	mu.Lock()
-	if previews != before {
-		t.Errorf("再起動したあとに選び直した: コマを %d 回読んだ", previews-before)
+	f.mu.Lock()
+	if f.previews != before {
+		t.Errorf("再起動したあとに選び直した: コマを %d 回読んだ", f.previews-before)
 	}
-	mu.Unlock()
+	f.mu.Unlock()
 }
 
 func TestFrameSourceStoryboard(t *testing.T) {
