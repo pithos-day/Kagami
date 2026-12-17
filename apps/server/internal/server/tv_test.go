@@ -772,3 +772,24 @@ func TestTVPreferences(t *testing.T) {
 		t.Fatalf("TV からは変えられない: %d", code)
 	}
 }
+
+// 同じコードで同時に登録しても、TV を作るのは 1 つだけ。押さえた登録待ちは、TV を作る間に期限が切れない
+func TestClaimPairingOnce(t *testing.T) {
+	var h tvHub
+	h.init()
+	now := time.Now()
+	_, p, err := h.newPairing(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	almostExpired := now.Add(tvPairingTTL - time.Second)
+	if got := h.claimPairing(p.code, almostExpired); got != p {
+		t.Fatalf("最初の登録は押さえられる: %v", got)
+	}
+	if got := h.claimPairing(p.code, almostExpired); got != nil {
+		t.Fatal("同じコードは 2 回押さえられない")
+	}
+	if !p.expires.After(now.Add(tvPairingTTL)) {
+		t.Fatalf("押さえたら期限を延ばす: %v", p.expires)
+	}
+}

@@ -245,6 +245,8 @@ type tvPairing struct {
 	expires time.Time
 	// 管理者が登録したら、TV が次に聞きに来たときに渡すトークン
 	token string
+	// claimed は管理者が登録し始めた（同じコードで TV を 2 つ作らないよう、TV を作る前に立てる）
+	claimed bool
 }
 
 // tvLiveState は TV ごとに、メモリだけに持つ状態
@@ -483,11 +485,24 @@ func (h *tvHub) newPairing(now time.Time) (string, *tvPairing, error) {
 
 func (h *tvHub) findPairingLocked(code string, now time.Time) *tvPairing {
 	for _, p := range h.pairings {
-		if p.code == code && now.Before(p.expires) && p.token == "" {
+		if p.code == code && now.Before(p.expires) && !p.claimed {
 			return p
 		}
 	}
 	return nil
+}
+
+// claimPairing は code の登録待ちを、この登録のものとして押さえる。同時に同じコードで登録しても、押さえられるのは 1 つだけ。
+// 押さえたら期限を延ばし、TV を作っている間や、TV がトークンを取りに来る前に期限が切れないようにする
+func (h *tvHub) claimPairing(code string, now time.Time) *tvPairing {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := h.findPairingLocked(code, now)
+	if p != nil {
+		p.claimed = true
+		p.expires = now.Add(tvPairingTTL)
+	}
+	return p
 }
 
 func newSecret() string {
@@ -583,15 +598,17 @@ func (srv *Server) registerTV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := strings.TrimSpace(body.Code)
-	srv.tvs.mu.Lock()
-	p := srv.tvs.findPairingLocked(code, time.Now())
-	srv.tvs.mu.Unlock()
+	p := srv.tvs.claimPairing(code, time.Now())
 	if p == nil {
 		writeError(w, http.StatusNotFound, "コードが見つかりません。TV の画面に出ている 6 桁の数字を入れてください（10 分で変わります）")
 		return
 	}
 	tv, token, err := srv.store.CreateTV(strings.TrimSpace(body.Name))
 	if err != nil {
+		// 作れなかったら、同じコードでやり直せるように放す
+		srv.tvs.mu.Lock()
+		p.claimed = false
+		srv.tvs.mu.Unlock()
 		writeStoreError(w, err)
 		return
 	}
