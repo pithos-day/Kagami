@@ -206,12 +206,20 @@ func (srv *Server) removeOldest(ctx context.Context, usage storageUsage, limitBy
 		if used <= limitBytes {
 			break
 		}
-		logMsg, err := srv.removeForLimit(ctx, f, trash)
+		logMsg, outcome, err := srv.removeForLimit(ctx, f, trash)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		// 消さずに残した録画（ゴミ箱に入れたときと別の録画）は、容量が空いていない
+		if outcome == purgeKept {
+			continue
+		}
 		used -= f.Size
+		// すでになかった録画は、容量は空いているが、ここで消したわけではないので記録に残さない
+		if outcome == purgeGone {
+			continue
+		}
 		srv.cfg.Logger.Info(logMsg, "recordedId", f.ID, "name", f.Name)
 		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: store.StorageEventRemoved, Name: f.Name}))
 	}
@@ -238,13 +246,14 @@ func removalOrder(files []recordedFile, trash map[int64]store.Trashed) []recorde
 
 // removeForLimit は容量の上限のために録画を 1 本消し、消したときのログの文言を返す。
 // ゴミ箱の録画は purgeTrashed で消す（別の録画になっていたら消さずにゴミ箱から出す）
-func (srv *Server) removeForLimit(ctx context.Context, f recordedFile, trash map[int64]store.Trashed) (string, error) {
+func (srv *Server) removeForLimit(ctx context.Context, f recordedFile, trash map[int64]store.Trashed) (string, purgeOutcome, error) {
 	if t, ok := trash[f.ID]; ok {
-		return "録画の容量が上限を超えているのでゴミ箱の録画を消しました", srv.purgeTrashed(ctx, f.ID, t)
+		outcome, err := srv.purgeTrashed(ctx, f.ID, t)
+		return "録画の容量が上限を超えているのでゴミ箱の録画を消しました", outcome, err
 	}
 	if err := srv.epgDo(ctx, http.MethodDelete, recordedAPIPath(f.ID)); err != nil {
-		return "", err
+		return "", purgeKept, err
 	}
 	srv.forgetRecorded(f.ID)
-	return "録画の容量が上限を超えているので録画を消しました", nil
+	return "録画の容量が上限を超えているので録画を消しました", purgeRemoved, nil
 }

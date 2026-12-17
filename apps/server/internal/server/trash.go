@@ -176,7 +176,7 @@ func (srv *Server) purgeTrashHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "ゴミ箱にない録画です")
 		return
 	}
-	if err := srv.purgeTrashed(r.Context(), id, t); err != nil {
+	if _, err := srv.purgeTrashed(r.Context(), id, t); err != nil {
 		srv.cfg.Logger.Warn("ゴミ箱の録画を消せません", "recordedId", id, "err", err)
 		writeError(w, http.StatusBadGateway, "録画を消せません")
 		return
@@ -185,37 +185,50 @@ func (srv *Server) purgeTrashHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // purgeTrashed はゴミ箱の録画を EPGStation から消し、Kagami の記録も消す。
-// 録画がもうないときや、入れたときと別の録画になっているときは、記録だけ消して録画には触らない
-func (srv *Server) purgeTrashed(ctx context.Context, id int64, t store.Trashed) error {
+// 録画がもうないときや、入れたときと別の録画になっているときは、記録だけ消して録画には触らない。
+// 録画がどうなったかを返す（err が nil でも、消したとは限らない）
+func (srv *Server) purgeTrashed(ctx context.Context, id int64, t store.Trashed) (purgeOutcome, error) {
 	rec, err := srv.fetchTrashRecorded(ctx, id)
 	if errors.Is(err, errRecordedNotFound) {
 		srv.forgetRecorded(id)
-		return nil
+		return purgeGone, nil
 	}
 	if err != nil {
-		return err
+		return purgeKept, err
 	}
 	if rec.StartAt != t.StartAt {
 		srv.cfg.Logger.Warn("ゴミ箱に入れたときと別の録画なので消しません", "recordedId", id, "name", rec.Name)
-		return srv.store.RestoreRecorded(id)
+		return purgeKept, srv.store.RestoreRecorded(id)
 	}
 	if rec.IsRecording {
-		return fmt.Errorf("録画 %d は録画中です", id)
+		return purgeKept, fmt.Errorf("録画 %d は録画中です", id)
 	}
 	path := recordedAPIPath(id)
 	if rec.IsProtected {
 		if err := srv.epgDo(ctx, http.MethodPut, path+"/unprotect"); err != nil {
-			return fmt.Errorf("保護を外せません: %w", err)
+			return purgeKept, fmt.Errorf("保護を外せません: %w", err)
 		}
 	}
 	if err := srv.epgDo(ctx, http.MethodDelete, path); err != nil {
-		return err
+		return purgeKept, err
 	}
 	srv.forgetRecorded(id)
 	srv.forgetUsage()
 	srv.cfg.Logger.Info("ゴミ箱の録画を消しました", "recordedId", id, "name", rec.Name)
-	return nil
+	return purgeRemoved, nil
 }
+
+// purgeOutcome は purgeTrashed のあと、録画がどうなったか
+type purgeOutcome int
+
+const (
+	// purgeKept は録画が残っている（別の録画だった、消せなかった）
+	purgeKept purgeOutcome = iota
+	// purgeRemoved は録画を消した
+	purgeRemoved
+	// purgeGone は録画がすでになかった
+	purgeGone
+)
 
 // KeepTrash は ctx が終わるまで、ゴミ箱に入れてから期限が過ぎた録画を消す
 func KeepTrash(ctx context.Context, cfg Config, s *store.Store) {
@@ -233,7 +246,7 @@ func (srv *Server) purgeExpiredTrash(ctx context.Context, now time.Time) error {
 		if t.TrashedAt <= 0 || now.Sub(time.UnixMilli(t.TrashedAt)) < trashRetention {
 			continue
 		}
-		if err := srv.purgeTrashed(ctx, id, t); err != nil {
+		if _, err := srv.purgeTrashed(ctx, id, t); err != nil {
 			errs = append(errs, fmt.Errorf("録画 %d: %w", id, err))
 		}
 	}

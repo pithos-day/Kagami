@@ -301,3 +301,25 @@ func TestListRecordedWithoutTrash(t *testing.T) {
 	// 偶数だけが当たるキーワード: 4・100・248 がゴミ箱にある
 	walk("&keyword=x", n/2-3)
 }
+
+// ゴミ箱に入れたときと別の録画になっていたら消さない。消していないので、容量が空いたとも、消したとも数えない
+func TestStorageLimitSkipsReplacedTrash(t *testing.T) {
+	e, fake, _ := newTrashEnv(t)
+	srv := backgroundServer(e, fake)
+	_ = e.store.TrashRecorded(2, store.Trashed{TrashedAt: 1, StartAt: 999})
+	_ = e.store.SetStorageLimit(store.StorageLimit{Bytes: 350, Action: store.LimitRemove})
+	if err := srv.enforceStorageLimit(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ops := strings.Join(fake.opsSince(0), ",")
+	if strings.Contains(ops, "/api/recorded/2") {
+		t.Fatalf("別の録画は消さない: %v", ops)
+	}
+	if !strings.Contains(ops, "DELETE /api/recorded/") {
+		t.Fatalf("容量が空いていないので、ほかの録画を消す: %v", ops)
+	}
+	events := e.store.StorageEvents()
+	if n := strings.Count(ops, "DELETE "); len(events) != n {
+		t.Fatalf("消した数（%d）だけ記録する: %+v", n, events)
+	}
+}
