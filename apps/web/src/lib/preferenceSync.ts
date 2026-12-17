@@ -23,7 +23,7 @@ type Plan = {
 
 /**
  * server の値（remote）とブラウザの値（local、なければ null）から、することを決める。
- * この画面で変えてまだ送っていない項目（pending）は、送る値を優先して触らない
+ * この画面で変えて、まだ server に届いていないかもしれない項目（pending）は、送る値を優先して触らない
  */
 export const planSync = (
   keys: readonly string[],
@@ -70,16 +70,44 @@ export const usePreferenceSyncError = () =>
     () => setError(undefined),
   ] as const;
 
+// 送っている途中の項目（同じ項目を続けて送ることがあるので数える）
+const sending = new Map<string, number>();
+
+// 項目ごとの、この画面で変えたか送り終えた順番。読み始めたあとに動いた項目は、読んだ値が古いかもしれない
+let touchSeq = 0;
+const touched = new Map<string, number>();
+const touch = (key: string) => {
+  touchSeq += 1;
+  touched.set(key, touchSeq);
+};
+
+/**
+ * server から読んだ値で置き換えてはいけない項目。
+ * 送るのを待っている・送っている途中の項目と、読み始めたあと（since より後）に変えたか送り終えた項目
+ */
+const unsettledKeys = (since: number) => {
+  const keys = new Set([...pending.keys(), ...sending.keys()]);
+  for (const [key, seq] of touched) if (seq > since) keys.add(key);
+  return keys;
+};
+
 const send = async (key: string, value: string) => {
+  sending.set(key, (sending.get(key) ?? 0) + 1);
   try {
     await putPreference(key, value);
     setError(undefined);
   } catch (e) {
     setError(e instanceof Error ? e.message : String(e));
+  } finally {
+    const rest = (sending.get(key) ?? 1) - 1;
+    if (rest > 0) sending.set(key, rest);
+    else sending.delete(key);
+    touch(key);
   }
 };
 
 const schedule = (key: string, value: string) => {
+  touch(key);
   const waiting = pending.get(key);
   if (waiting) clearTimeout(waiting.timer);
   const timer = setTimeout(() => {
@@ -99,6 +127,7 @@ const readLocal = (key: string) => {
 
 const pull = async () => {
   let remote: Record<string, string>;
+  const since = touchSeq;
   try {
     remote = await fetchPreferences();
   } catch {
@@ -108,7 +137,7 @@ const pull = async () => {
   const stores = syncedStores();
   const keys = stores.map((s) => s.key);
   const local = Object.fromEntries(keys.map((k) => [k, readLocal(k)]));
-  const plan = planSync(keys, remote, local, new Set(pending.keys()));
+  const plan = planSync(keys, remote, local, unsettledKeys(since));
   for (const [key, value] of plan.apply) stores.find((s) => s.key === key)?.applyRemote(value);
   for (const [key, value] of plan.push) void send(key, value);
 };
