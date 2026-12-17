@@ -72,17 +72,15 @@ func NewHandler(s Sessions, qualities media.QualityList, tuners TunersFunc, ts T
 	// アンテナの調整。チャンネルの受信状況を返し、まだ測っていなければ測り始める。
 	// 画面は 1 秒ごとに呼び、聞かれなくなったらやめる。管理者だけが使える（server が確かめる）
 	mux.HandleFunc("GET /api/play/antenna/{channelId}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
-		if err != nil || id <= 0 {
-			writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+		id, ok := antennaChannelID(w, r)
+		if !ok {
 			return
 		}
 		writeJSON(w, http.StatusOK, probe.Poll(id))
 	})
 	mux.HandleFunc("DELETE /api/play/antenna/{channelId}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
-		if err != nil || id <= 0 {
-			writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+		id, ok := antennaChannelID(w, r)
+		if !ok {
 			return
 		}
 		probe.Stop(id)
@@ -267,6 +265,16 @@ func serveTimeshift(w http.ResponseWriter, r *http.Request, ts Timeshift, key, f
 
 func playlistURL(id string) string {
 	return "/api/play/sessions/" + id + "/hls/" + media.PlaylistName
+}
+
+// antennaChannelID はパスのチャンネル（channelId）。正しくなければ断る
+func antennaChannelID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "チャンネルが正しくありません")
+		return 0, false
+	}
+	return id, true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

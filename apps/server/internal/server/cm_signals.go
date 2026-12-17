@@ -90,15 +90,21 @@ func (srv *Server) recordedCM(w http.ResponseWriter, r *http.Request) {
 	srv.forwardCMSignals(w, r, u)
 }
 
-// liveCM はライブで見た区間の CM の区間（集めた CM の指紋で見つける）。クエリ（quality・audio・from・to）は transcoder が確かめる。
-// どの集めた CM を使うかは CM の設定で決める（クライアントからは受け取らない）
-func (srv *Server) liveCM(w http.ResponseWriter, r *http.Request) {
+// cmChannelID は、パスのチャンネル（channelId）が CM を見分けてよいチャンネルなら、その ID。そうでなければ断る
+func (srv *Server) cmChannelID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	channelID, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
 	if err != nil || channelID <= 0 {
 		writeError(w, http.StatusBadRequest, "チャンネルの指定が正しくありません")
-		return
+		return 0, false
 	}
-	if !srv.allowCMChannel(w, r, channelID) {
+	return channelID, srv.allowCMChannel(w, r, channelID)
+}
+
+// liveCM はライブで見た区間の CM の区間（集めた CM の指紋で見つける）。クエリ（quality・audio・from・to）は transcoder が確かめる。
+// どの集めた CM を使うかは CM の設定で決める（クライアントからは受け取らない）
+func (srv *Server) liveCM(w http.ResponseWriter, r *http.Request) {
+	channelID, ok := srv.cmChannelID(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
@@ -112,12 +118,8 @@ func (srv *Server) liveCM(w http.ResponseWriter, r *http.Request) {
 // liveCMEvents は liveCM の区間を SSE で受け取り続ける（transcoder が見つけたらすぐ送る）。
 // span は直近何ミリ秒の区間か（クエリは transcoder が確かめる）
 func (srv *Server) liveCMEvents(w http.ResponseWriter, r *http.Request) {
-	channelID, err := strconv.ParseInt(r.PathValue("channelId"), 10, 64)
-	if err != nil || channelID <= 0 {
-		writeError(w, http.StatusBadRequest, "チャンネルの指定が正しくありません")
-		return
-	}
-	if !srv.allowCMChannel(w, r, channelID) {
+	channelID, ok := srv.cmChannelID(w, r)
+	if !ok {
 		return
 	}
 	q := r.URL.Query()
