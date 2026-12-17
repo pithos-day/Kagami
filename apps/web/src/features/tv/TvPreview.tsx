@@ -4,6 +4,7 @@ import { useRecorded, useVideoDuration } from '../../api/epgstation/queries.ts';
 import { serverClockOffset } from '../../api/kagami/clock.ts';
 import type { Tv } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
+import { clamp } from '../../lib/clamp.ts';
 import { followStep, initialFollowState, parseSyncDelay, tvWallNow } from '../../lib/tvSync.ts';
 import { currentTransport } from '../../lib/tvTransport.ts';
 import { useQualities } from '../player/backend.ts';
@@ -195,7 +196,7 @@ const TvRecordedPreview = ({
           tv={tv}
           local={() => fileStart + video.currentTime * 1000}
           seek={(wall) => {
-            video.currentTime = Math.max(0, Math.min(durationSec, (wall - fileStart) / 1000));
+            video.currentTime = clamp((wall - fileStart) / 1000, 0, durationSec);
           }}
           // ファイルは Range で読めるので、どこへでも動ける
           available={() => [{ from: fileStart, to: fileStart + durationSec * 1000 }]}

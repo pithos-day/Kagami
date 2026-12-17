@@ -1,5 +1,6 @@
 import type { Tv, TvCommand, TvTransport } from '../api/kagami/tvs.ts';
 import { formatClock, formatProgramTime, liveTimeLabel } from '../features/player/timeline.ts';
+import { clamp } from './clamp.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget } from './cmEffect.ts';
 import type { Span } from './span.ts';
 
@@ -65,7 +66,7 @@ export const seekTarget = (wall: number, t: Pick<TvTransport, 'from' | 'to' | 'r
 
 /** バーの中の位置（0〜1） */
 export const transportRatio = (t: Pick<TvTransport, 'from' | 'to'>, wall: number) =>
-  t.to > t.from ? Math.min(1, Math.max(0, (wall - t.from) / (t.to - t.from))) : 0;
+  t.to > t.from ? clamp((wall - t.from) / (t.to - t.from), 0, 1) : 0;
 
 /**
  * 再生位置の表示。ライブは放送中の番組の開始からの時間（分からなければ放送時刻）、録画は録画の先頭からの時間と長さ

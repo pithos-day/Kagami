@@ -1,4 +1,5 @@
 import type { TvTransport } from '../api/kagami/tvs.ts';
+import { clamp } from './clamp.ts';
 import { settingDefaults } from './settingDefaults.ts';
 
 /**
@@ -35,7 +36,7 @@ export const tvWallNow = (
 /** 再生の速さ。local が target より ahead ミリ秒先なら遅く、後ろなら速くする（変え幅には上限がある） */
 const rateFor = (ahead: number) => {
   if (Math.abs(ahead) <= SYNCED_MS) return 1;
-  const change = Math.max(-MAX_RATE_CHANGE, Math.min(MAX_RATE_CHANGE, (ahead / 1000) * RATE_GAIN));
+  const change = clamp((ahead / 1000) * RATE_GAIN, -MAX_RATE_CHANGE, MAX_RATE_CHANGE);
   return Math.round((1 - change) * 1000) / 1000;
 };
 

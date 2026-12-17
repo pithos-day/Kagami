@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Tv, TvControl } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
+import { clamp } from '../../lib/clamp.ts';
 import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
 import {
   bindingFromEvent,
@@ -176,7 +177,7 @@ export const TvControlBar = ({
   };
   /** 音量を step（%）だけ上げ下げする（ミュートしていれば解く） */
   const changeVolume = (step: number) => {
-    const next = Math.max(0, Math.min(100, Math.round(level * 100) + step));
+    const next = clamp(Math.round(level * 100) + step, 0, 100);
     send({ volume: next, muted: next === 0 });
   };
   const goLive = () => {

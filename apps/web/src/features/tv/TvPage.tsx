@@ -23,6 +23,7 @@ import {
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
+import { clamp } from '../../lib/clamp.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
 import { CM_SKIP_MIN_REMAINING_SEC, cmSkipTarget, ScaledVolume } from '../../lib/cmEffect.ts';
 import type { Span } from '../../lib/span.ts';
@@ -575,7 +576,7 @@ const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) =>
     return {
       wallTime: () => fileStart + position() * 1000,
       seek: (wall) => {
-        const target = Math.max(0, Math.min(durationSec, (wall - fileStart) / 1000));
+        const target = clamp((wall - fileStart) / 1000, 0, durationSec);
         // 終わりまで流したあとに戻したときは、また流し始める
         const ended = video.ended || reported.current?.status === 'ended';
         if (startPosition === undefined) video.currentTime = target;
@@ -829,7 +830,7 @@ const TvMedia = ({
   const sound = media.sound ?? video;
   const scaled = useMemo(() => new ScaledVolume(sound), [sound]);
   useEffect(() => {
-    scaled.setUserVolume(Math.min(1, Math.max(0, volume / 100)));
+    scaled.setUserVolume(clamp(volume / 100, 0, 1));
   }, [scaled, volume]);
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import { t } from '../../i18n/index.ts';
+import { clamp } from '../../lib/clamp.ts';
 import type { Span } from '../../lib/span.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import type { Media } from './HlsVideo.tsx';
@@ -52,8 +53,6 @@ export type Bar = {
   preview?: (ratio: number) => PreviewImage | undefined;
 };
 
-const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
-
 /** CM の区間を 0〜1 にする（バーの外は切り詰め、外に出たものは捨てる） */
 const cmRatios = (cm: readonly Span[] | undefined, ratio: (at: number) => number) =>
   cm?.map((r) => ({ from: ratio(r.from), to: ratio(r.to) })).filter((r) => r.to > r.from);
@@ -88,7 +87,7 @@ const useBar = (
     });
     const start = range.from;
     const span = range.to - range.from;
-    const ratio = (wall: number) => clamp01((wall - start) / span);
+    const ratio = (wall: number) => clamp((wall - start) / span, 0, 1);
     const ranges = available.map((r) => ({ from: ratio(r.from), to: ratio(r.to) }));
     const position = now !== undefined ? ratio(now) : 1;
     return {
@@ -186,7 +185,7 @@ const fileBar = ({
 }): Bar => {
   const span = recordedBarSpan(duration, program, unrecorded);
   const length = span.to - span.from;
-  const ratio = (sec: number) => clamp01((sec - span.from) / length);
+  const ratio = (sec: number) => clamp((sec - span.from) / length, 0, 1);
   const secAt = (r: number) => span.from + r * length;
   return {
     position: ratio(current),
@@ -258,7 +257,7 @@ export const SeekBarView = ({
   const ratioOf = (e: ReactPointerEvent) => {
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return 0;
-    return Math.min(bar.maxSeekable, clamp01((e.clientX - rect.left) / rect.width));
+    return Math.min(bar.maxSeekable, clamp((e.clientX - rect.left) / rect.width, 0, 1));
   };
   const position = drag ?? bar.position;
   const shown = drag ?? hover;

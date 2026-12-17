@@ -1,3 +1,4 @@
+import { clamp } from '../../lib/clamp.ts';
 /** 操作部のシーク。ライブは放送時刻で、録画は録画の先頭からの秒で動く */
 
 import type { Media } from './HlsVideo.tsx';
@@ -81,7 +82,7 @@ export const seekRecorded = (
   timeline: Extract<Timeline, { kind: 'recorded' }>,
   position: number,
 ) => {
-  const target = Math.max(0, Math.min(timeline.duration, position));
+  const target = clamp(position, 0, timeline.duration);
   const local = target - timeline.offset;
   if (local >= 0 && local <= seekableEnd(video) - TRANSCODED_END_MARGIN_SEC)
     video.currentTime = local;

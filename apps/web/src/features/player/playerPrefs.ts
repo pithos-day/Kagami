@@ -1,3 +1,4 @@
+import { clamp } from '../../lib/clamp.ts';
 import { parseCmEffect } from '../../lib/cmEffect.ts';
 import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { createStoredFlag, createStoredStore } from '../../lib/storedStore.ts';
@@ -58,7 +59,7 @@ export const RATE_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as 
 export const clampRate = (rate: number) => {
   if (!Number.isFinite(rate)) return 1;
   const stepped = Math.round(rate / RATE_STEP) * RATE_STEP;
-  return Math.min(MAX_RATE, Math.max(MIN_RATE, Number(stepped.toFixed(2))));
+  return clamp(Number(stepped.toFixed(2)), MIN_RATE, MAX_RATE);
 };
 
 /** 速度の表示（1.5 → "1.5"、1.25 → "1.25"） */

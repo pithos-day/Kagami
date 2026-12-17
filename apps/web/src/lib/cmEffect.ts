@@ -1,3 +1,4 @@
+import { clamp } from './clamp.ts';
 import { settingDefaults } from './settingDefaults.ts';
 import type { Span } from './span.ts';
 
@@ -8,9 +9,7 @@ import type { Span } from './span.ts';
 export type CmEffect = { volume: number; brightness: number };
 
 const percentOr = (value: unknown, fallback: number) =>
-  typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.min(100, Math.round(value)))
-    : fallback;
+  typeof value === 'number' && Number.isFinite(value) ? clamp(Math.round(value), 0, 100) : fallback;
 
 /** 保存された値を読む。壊れていたり欠けていたりすれば、その項目は既定にする */
 export const parseCmEffect = (stored: string | null): CmEffect => {
