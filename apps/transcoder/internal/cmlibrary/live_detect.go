@@ -157,8 +157,7 @@ func liveChunks(segs []Segment) [][]Segment {
 		if !ok {
 			continue
 		}
-		joined := len(out) > 0 && seq == prevSeq+1 && seq/liveChunkSegments == prevSeq/liveChunkSegments &&
-			!s.Discontinuity && s.Start.Sub(prevEnd) <= liveGap
+		joined := len(out) > 0 && seq/liveChunkSegments == prevSeq/liveChunkSegments && follows(s, seq, prevSeq, prevEnd)
 		if joined {
 			out[len(out)-1] = append(out[len(out)-1], s)
 		} else {
@@ -184,6 +183,11 @@ func findChunk(chunks map[int64]*liveChunk, first int64) (*liveChunk, int64) {
 	return nil, 0
 }
 
+// follows は、番号 seq のセグメント s が、番号 prevSeq で prevEnd に終わるセグメントに途切れずつながるか
+func follows(s Segment, seq, prevSeq int64, prevEnd time.Time) bool {
+	return seq == prevSeq+1 && !s.Discontinuity && s.Start.Sub(prevEnd) <= liveGap
+}
+
 // Get は key の from〜to の CM の区間。指紋にしていないまとまりがあれば、作るのを頼んで Pending にする。
 // 変換から受け取った音で照らし合わせた区間（live_sound.go）のセグメントは、まとまりから除く
 func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) LiveCM {
@@ -207,53 +211,53 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 			continue
 		}
 		// 音で照らし合わせた区間の外にあるセグメントだけを、まとまりにする
-		a, b := len(whole), 0
+		begin, end := len(whole), 0
 		for k, s := range whole {
 			if !spanCovered(skip, s.Start.UnixMilli(), s.End().UnixMilli()) {
-				a, b = min(a, k), k+1
+				begin, end = min(begin, k), k+1
 			}
 		}
-		if a >= b {
+		if begin >= end {
 			continue
 		}
-		g := whole[a:b]
-		first, _ := segmentSeq(g[0].Name)
-		last := first + int64(len(g))
-		c, cFirst := findChunk(chunks, first)
-		ok := c != nil && c.failedAt.IsZero()
-		if ok {
-			if c.gen != gen {
-				c.hits, c.gen = d.lib.matchLive(c.hashes, c.base)
+		group := whole[begin:end]
+		first, _ := segmentSeq(group[0].Name)
+		last := first + int64(len(group))
+		chunk, chunkFirst := findChunk(chunks, first)
+		usable := chunk != nil && chunk.failedAt.IsZero()
+		if usable {
+			if chunk.gen != gen {
+				chunk.hits, chunk.gen = d.lib.matchLive(chunk.hashes, chunk.base)
 			}
-			out.Covered = append(out.Covered, [2]int64{c.from, c.to})
-			hits = append(hits, c.hits...)
-			silences = append(silences, c.silences...)
+			out.Covered = append(out.Covered, [2]int64{chunk.from, chunk.to})
+			hits = append(hits, chunk.hits...)
+			silences = append(silences, chunk.silences...)
 		}
 		var need bool
 		switch {
-		case c == nil:
+		case chunk == nil:
 			need, out.Pending = true, true
-		case !ok:
-			need = d.now().Sub(c.failedAt) >= liveChunkRetryAfter
+		case !usable:
+			need = d.now().Sub(chunk.failedAt) >= liveChunkRetryAfter
 			out.Pending = need
-		case cFirst+int64(c.count) < last:
+		case chunkFirst+int64(chunk.count) < last:
 			// 指紋にしたあとにセグメントが増えた（いま受信しているまとまり）。liveEdgeRegrow 本増えるか、まとまりが終わったら作り直す
-			ended := last%liveChunkSegments == 0 || i < len(groups)-1 || b < len(whole)
-			need = ended || last-(cFirst+int64(c.count)) >= liveEdgeRegrow
+			ended := last%liveChunkSegments == 0 || i < len(groups)-1 || end < len(whole)
+			need = ended || last-(chunkFirst+int64(chunk.count)) >= liveEdgeRegrow
 		}
 		if !need {
 			continue
 		}
-		withPrev := g
-		if a > 0 {
-			withPrev = whole[a-1 : b]
+		withPrev := group
+		if begin > 0 {
+			withPrev = whole[begin-1 : end]
 		} else if i > 0 {
 			prev := groups[i-1][len(groups[i-1])-1]
-			if prevSeq, _ := segmentSeq(prev.Name); prevSeq == first-1 && !g[0].Discontinuity && g[0].Start.Sub(prev.End()) <= liveGap {
-				withPrev = append([]Segment{prev}, g...)
+			if prevSeq, _ := segmentSeq(prev.Name); follows(group[0], first, prevSeq, prev.End()) {
+				withPrev = append([]Segment{prev}, group...)
 			}
 		}
-		job := liveJob{key: key, first: first, count: len(g), segs: withPrev}
+		job := liveJob{key: key, first: first, count: len(group), segs: withPrev}
 		id := key + ":" + strconv.FormatInt(first, 10)
 		if j := slices.IndexFunc(d.queue, func(q liveJob) bool { return q.key == key && q.first == first }); j >= 0 {
 			d.queue[j] = job
