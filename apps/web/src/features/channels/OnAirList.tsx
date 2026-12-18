@@ -1,11 +1,12 @@
 import { cn } from 'cn';
-import { MessageSquareOff, MessageSquareText } from 'lucide-react';
+import { MessageSquareOff, MessageSquareText, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
   type LiveThumbnail,
   liveThumbnailUrl,
+  type ReceptionWarning,
   useLiveThumbnails,
 } from '../../api/kagami/liveThumbnails.ts';
 import { t } from '../../i18n/index.ts';
@@ -15,6 +16,7 @@ import { type OnAirJikkyo, onAirJikkyo } from '../jikkyo/match.ts';
 import { useJikkyoChannels } from '../jikkyo/useJikkyo.ts';
 import { ChannelLogo } from './ChannelLogo.tsx';
 import { freshThumbnail, nextProgramEnd, onAirItems, programProgress } from './onAir.ts';
+import { receptionLabel } from './reception.ts';
 import { useChannelFilter } from './useChannelFilter.ts';
 
 /**
@@ -39,7 +41,8 @@ export const OnAirList = ({
   const { isShown, isMain } = useChannelFilter();
   const now = useNow(30 * 1000);
   // サムネイルを集めていない（設定で止めている、チューナーが足りない）ときは、ロゴだけの並びにする
-  const thumbnails = useLiveThumbnails().data;
+  const live = useLiveThumbnails().data;
+  const thumbnails = live?.thumbnails;
   const withThumbnails = (thumbnails?.length ?? 0) > 0;
 
   const items = onAirItems(broadcasting.data ?? [], channels.data, now, { isShown, isMain });
@@ -98,6 +101,7 @@ export const OnAirList = ({
                   {program && `　${formatTime(program.startAt)}〜${formatTime(program.endAt)}`}
                 </p>
                 {jikkyo && <JikkyoBadge jikkyo={jikkyo} />}
+                {program && <ReceptionBadge warning={receptionOf(live?.reception, channel.id)} />}
               </div>
               <p className="line-clamp-2 text-sm font-semibold leading-snug">
                 {program?.name ?? t('live.offAir')}
@@ -169,6 +173,53 @@ const OnAirThumbnail = ({
       alt=""
       onError={() => setFailedAt(thumbnail.at)}
     />
+  );
+};
+
+const receptionOf = (warnings: readonly ReceptionWarning[] | undefined, channelId: number) =>
+  warnings?.find((w) => w.channelId === channelId);
+
+/** 押して出した説明を、何もしなくても消すまでの時間 */
+const RECEPTION_NOTE_MS = 5000;
+
+/**
+ * 受信が続けて悪いチャンネルに出す印（サムネイルを取るついでに測ったもの）。良いときは何も出さない。
+ * 重ねるか押すと、どのチューナーで測ったかと C/N が出る。行そのものがリンク（ボタン）なので、
+ * 印を押したときはチャンネルを開かずに説明だけ出す（タッチの画面では重ねられない）
+ */
+const ReceptionBadge = ({ warning }: { warning: ReceptionWarning | undefined }) => {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const id = setTimeout(() => setOpen(false), RECEPTION_NOTE_MS);
+    return () => clearTimeout(id);
+  }, [open]);
+  if (!warning) return null;
+  const label = receptionLabel(warning);
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 説明は title と aria-label でも読める。行がリンクなので、中にボタンは置けない
+    <span
+      role="img"
+      title={label}
+      aria-label={label}
+      className="relative flex shrink-0 items-center"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen((v) => !v);
+      }}
+    >
+      <TriangleAlert
+        className={cn('size-3.5', warning.level === 'bad' ? 'text-red-500' : 'text-amber-400')}
+        aria-hidden
+      />
+      {open && (
+        // 狭い画面で左にはみ出さないよう、幅を抑えて折り返す
+        <span className="absolute top-full right-0 z-10 mt-1 w-max max-w-52 rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
+          {label}
+        </span>
+      )}
+    </span>
   );
 };
 

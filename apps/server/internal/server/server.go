@@ -219,6 +219,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PUT /api/kagami/history-settings", srv.requireAdmin(http.HandlerFunc(srv.updateHistorySettings)))
 	mux.Handle("GET /api/kagami/live-thumbnails", srv.requireUser(http.HandlerFunc(srv.liveThumbnails)))
 	mux.Handle("GET /api/kagami/live-thumbnails/{channelId}", srv.requireUser(http.HandlerFunc(srv.liveThumbnailImage)))
+	mux.Handle("GET /api/kagami/reception", srv.requireAdmin(http.HandlerFunc(srv.receptionSamples)))
 	mux.Handle("GET /api/kagami/live-thumbnail-settings", srv.requireAdmin(http.HandlerFunc(srv.liveThumbnailSettings)))
 	mux.Handle("PUT /api/kagami/live-thumbnail-settings", srv.requireAdmin(http.HandlerFunc(srv.updateLiveThumbnailSettings)))
 	mux.Handle("GET /api/kagami/experimental", srv.requireUser(http.HandlerFunc(srv.experimental)))

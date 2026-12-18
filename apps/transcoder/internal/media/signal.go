@@ -71,6 +71,12 @@ func NewSignalMeter() *SignalMeter {
 	return m
 }
 
+// Write は p を数える（io.Writer。io.TeeReader などで通り過ぎるデータを渡す）
+func (m *SignalMeter) Write(p []byte) (int, error) {
+	m.observe(p)
+	return len(p), nil
+}
+
 // Reader は r から読んだデータを数えながらそのまま返す
 func (m *SignalMeter) Reader(r io.Reader) io.Reader {
 	return readerFunc(func(p []byte) (int, error) {

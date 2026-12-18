@@ -434,6 +434,12 @@ export const ja = {
     'C/N を読む tuner-signal が設定されていないので、アンテナの本数はパケットのエラーから求めています。',
   'antenna.cn.unavailable': 'このチューナーの C/N を読めません。',
   'antenna.stat.tei': 'TEI',
+  'antenna.reception': 'チューナーごとの受信状況',
+  'antenna.reception.channel': 'チャンネル',
+  'antenna.reception.failed': '受信できず',
+  'antenna.reception.ok': '受信',
+  'antenna.reception.at': '{time} に測定',
+  'antenna.reception.errors': 'エラー {percent}%',
   'antenna.elapsed': '受信を始めてから {seconds} 秒',
   'antenna.blocked.recording':
     '{channel}で「{name}」を録画中なので、チューナーが空いていません。録画が終わってから測ってください。',
@@ -728,6 +734,10 @@ export const ja = {
   'comments.onAir.available': 'コメント実況あり',
   'comments.onAir.force': 'コメント実況あり：勢い {force} コメント/分',
   'comments.onAir.unavailable': 'コメント実況なし',
+  'reception.failed': '受信できませんでした',
+  'reception.cn.bad': '受信が弱い',
+  'reception.cn.weak': '受信がやや弱い',
+  'reception.cn': 'C/N {cn} dB',
   'comments.checking.recorded': '保存したコメントを確認しています',
   'comments.recorded.pending': '録画が終わるとコメントを保存します',
   'comments.recorded.none':

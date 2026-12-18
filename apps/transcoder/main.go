@@ -104,6 +104,10 @@ func run(logger *slog.Logger) error {
 	// 放送中の番組のサムネイルを取る受信は、視聴が始まるときに打ち切る（視聴と同じ優先度なので、Mirakurun は譲らせてくれない）。
 	// 空きを数えるときは使っていないものとして数えるので、サムネイルのために流しておく再生を止めることはない
 	snapshots := media.NewSnapshotter(rt)
+	// 取るついでにチューナーの C/N も読む（任意。tuner-signal を設定したときだけ）
+	if cfg.TunerSignalURL != "" {
+		snapshots.SetCN(tunersignal.New(cfg.TunerSignalURL).CN)
+	}
 	sessions.SetTunerBusy(func(channelID int64) bool {
 		snapshots.Yield()
 		return rt.TunersBusy(logger, channelID)

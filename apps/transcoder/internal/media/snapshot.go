@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/transcoder/internal/mpegts"
 )
 
 // 放送中の番組のサムネイル。Mirakurun から直接受け取って 1 枚だけ作り、すぐ受信をやめる。
@@ -43,6 +46,8 @@ var ErrSnapshotBusy = errors.New("サムネイルに使えるチューナーが�
 type Snapshotter struct {
 	rt  Runtime
 	now func() time.Time
+	// cn はチューナーの C/N を読む（tuner-signal）。nil なら読まない
+	cn CNFunc
 
 	// 一度に受信するのは 1 チャンネルだけ
 	take sync.Mutex
@@ -56,9 +61,13 @@ func NewSnapshotter(rt Runtime) *Snapshotter {
 	return &Snapshotter{rt: rt, now: time.Now}
 }
 
-// Take は channelID のいまの映像を JPEG にする。チューナーを使えなければ ErrSnapshotBusy。
+// SetCN は取るついでにチューナーの C/N を読むようにする。読むために、受信を 2 秒ほど長く続ける
+func (s *Snapshotter) SetCN(cn CNFunc) { s.cn = cn }
+
+// Take は channelID のいまの映像を JPEG にして、そのときの受信状況と一緒に返す。チューナーを使えなければ ErrSnapshotBusy。
+// 取れなかったとき（電波がないなど）も、受信状況は分かった分だけ返す。
 // spare は取ったあとも空けておくチューナーの数（もう受信しているチャンネルは、チューナーを増やさないので関係ない）
-func (s *Snapshotter) Take(ctx context.Context, channelID int64, spare int) ([]byte, error) {
+func (s *Snapshotter) Take(ctx context.Context, channelID int64, spare int) ([]byte, Reception, error) {
 	s.take.Lock()
 	defer s.take.Unlock()
 
@@ -67,7 +76,7 @@ func (s *Snapshotter) Take(ctx context.Context, channelID int64, spare int) ([]b
 	s.mu.Lock()
 	if s.now().Before(s.pausedUntil) {
 		s.mu.Unlock()
-		return nil, ErrSnapshotBusy
+		return nil, Reception{}, ErrSnapshotBusy
 	}
 	s.cancel = cancel
 	s.mu.Unlock()
@@ -77,11 +86,11 @@ func (s *Snapshotter) Take(ctx context.Context, channelID int64, spare int) ([]b
 		s.mu.Unlock()
 	}()
 
-	b, err := s.rt.snapshot(ctx, channelID, spare)
+	b, rec, err := s.rt.snapshot(ctx, channelID, spare, s.cn)
 	if err != nil && s.yielded() {
-		return nil, ErrSnapshotBusy
+		return nil, Reception{}, ErrSnapshotBusy
 	}
-	return b, err
+	return b, rec, err
 }
 
 // Yield は取っている途中なら打ち切り、しばらく取らないようにする。視聴がチューナーを使い始めるときに呼ぶ
@@ -100,45 +109,220 @@ func (s *Snapshotter) yielded() bool {
 	return s.now().Before(s.pausedUntil)
 }
 
-func (rt Runtime) snapshot(ctx context.Context, channelID int64, spare int) ([]byte, error) {
+// Reception はサムネイルを取ったときの受信状況。取れなかったときも、分かった分だけ入る
+type Reception struct {
+	// Tuner は受信したチューナーの名前（Mirakurun の /api/tuners の name）。分からなければ空
+	Tuner string
+	// CN はチューナーの C/N（dB）。読めなければ nil（tuner-signal がない、ロックしていないなど）
+	CN *float64
+	// Packets と Errors は受け取った TS のパケット数と、欠け・エラーの数
+	Packets int64
+	Errors  int64
+}
+
+// CNFunc はチューナーの C/N（dB）を返す。読めなければ false（tunersignal.Client.CN）
+type CNFunc func(ctx context.Context, tuner string) (float64, bool)
+
+// snapshotCNDelay は、受信を始めてから C/N を読むまでに待つ時間。
+// recpt1 が C/N を書くのは 1 秒おき、tuner-signal が読み直すのも 1 秒おきなので、それより前に読むと
+// 同じチューナーが前に受信していたチャンネルの値になることがある
+var snapshotCNDelay = 2300 * time.Millisecond
+
+func (rt Runtime) snapshot(ctx context.Context, channelID int64, spare int, cn CNFunc) ([]byte, Reception, error) {
 	ok, err := rt.canSnapshot(ctx, channelID, spare)
 	if err != nil {
-		return nil, err
+		return nil, Reception{}, err
 	}
 	if !ok {
-		return nil, ErrSnapshotBusy
+		return nil, Reception{}, ErrSnapshotBusy
 	}
+	// 受信しているチューナーの名前は、Mirakurun が割り当てたあとに /api/tuners で分かる。
+	// 電波をつかめないとストリームを開く呼び出しが返らないので、開く前から並行して探す
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	tuner := rt.watchSnapshotTuner(watchCtx)
+	meter := NewSignalMeter()
+	// reception は分かった分の受信状況。C/N は、受信が続いているうち（ストリームを閉じる前）に呼ぶ
+	reception := func(withCN bool) Reception {
+		total := meter.Total()
+		r := Reception{Tuner: tuner(), Packets: total.Packets, Errors: total.Errors}
+		if withCN && cn != nil && r.Tuner != "" {
+			if v, ok := cn(ctx, r.Tuner); ok {
+				r.CN = &v
+			}
+		}
+		return r
+	}
+
 	body, err := rt.openService(ctx, channelID, true, SnapshotAgent, snapshotTuneTimeout)
 	if err != nil {
-		return nil, err
+		// 選局を待っても何も届かなかったとき。チューナーはロックしていることがあるので、C/N も読んでおく
+		return nil, reception(ctx.Err() == nil), err
 	}
 	defer body.Close()
+	// ffmpeg には届いたものを全部渡し、欠けを数えるのは選局した直後を除いた分だけにする
+	first := &firstRead{r: body}
+	stream := io.TeeReader(first, &settledWriter{w: meter, since: first.at})
 
 	cmd := exec.CommandContext(ctx, rt.FFmpeg, snapshotArgs()...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, reception(false), err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, reception(false), err
 	}
-	// 放送は終わらないので、ffmpeg が 1 枚書いて終わったら（Wait が stdin を閉じる）書き込みの失敗で抜ける
+	// 放送は終わらないので、ffmpeg が 1 枚書いて終わったら（Wait が stdin を閉じる）書き込みの失敗で抜ける。
+	// そのあとも、C/N を読むまではパケットを数え続ける（読まないと Mirakurun が受信を止める）
+	drained := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(stdin, body)
+		defer close(drained)
+		_, _ = io.Copy(stdin, stream)
 		stdin.Close()
+		_, _ = io.Copy(io.Discard, stream)
 	}()
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	waitErr := cmd.Wait()
+	if ctx.Err() == nil && cn != nil {
+		if at, ok := first.at(); ok {
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Until(at.Add(snapshotCNDelay))):
+			}
 		}
-		return nil, fmt.Errorf("サムネイルを作れません: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	rec := reception(ctx.Err() == nil)
+	body.Close()
+	<-drained
+	total := meter.Total()
+	rec.Packets, rec.Errors = total.Packets, total.Errors
+
+	if waitErr != nil {
+		if ctx.Err() != nil {
+			return nil, rec, ctx.Err()
+		}
+		return nil, rec, fmt.Errorf("サムネイルを作れません: %w: %s", waitErr, strings.TrimSpace(stderr.String()))
 	}
 	if out.Len() == 0 {
-		return nil, ErrNoPreview
+		return nil, rec, ErrNoPreview
 	}
-	return out.Bytes(), nil
+	return out.Bytes(), rec, nil
+}
+
+// snapshotSettle は、受信を始めてから欠けを数え始めるまでの時間。選局した直後は、電波が良くてもパケットが欠ける
+var snapshotSettle = 700 * time.Millisecond
+
+// settledWriter は、since（最初にデータが届いた時刻）から snapshotSettle たったあとのデータだけを w に書く。
+// 数え始めは TS のパケットの境目に合わせる（途中から渡すと、同期バイトのずれをエラーに数えてしまう）
+type settledWriter struct {
+	w     io.Writer
+	since func() (time.Time, bool)
+	// これまでに通ったバイト数（パケットの境目を求める）
+	seen    int64
+	started bool
+}
+
+func (s *settledWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	offset := s.seen
+	s.seen += int64(n)
+	if !s.started {
+		at, ok := s.since()
+		if !ok || time.Since(at) < snapshotSettle {
+			return n, nil
+		}
+		// 次のパケットの先頭まで飛ばす
+		skip := (mpegts.PacketSize - offset%mpegts.PacketSize) % mpegts.PacketSize
+		if skip >= int64(n) {
+			return n, nil
+		}
+		p = p[skip:]
+		s.started = true
+	}
+	_, _ = s.w.Write(p)
+	return n, nil
+}
+
+// firstRead は最初にデータが届いた時刻を覚える
+type firstRead struct {
+	r io.Reader
+
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (f *firstRead) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if n > 0 {
+		f.mu.Lock()
+		if f.t.IsZero() {
+			f.t = time.Now()
+		}
+		f.mu.Unlock()
+	}
+	return n, err
+}
+
+func (f *firstRead) at() (time.Time, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.t, !f.t.IsZero()
+}
+
+// watchSnapshotTuner は、サムネイルを取る受信に Mirakurun が割り当てたチューナーを ctx が終わるまで探し、
+// 見つけた名前を返す関数を返す（まだ分からなければ空）。サムネイルを取るのは一度に 1 チャンネルなので、取り違えない
+func (rt Runtime) watchSnapshotTuner(ctx context.Context) func() string {
+	var mu sync.Mutex
+	var name string
+	go func() {
+		t := time.NewTicker(300 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			var found string
+			err := rt.getTuners(ctx, func(body io.Reader) error {
+				found = parseSnapshotTuner(body)
+				return nil
+			})
+			if err == nil && found != "" {
+				mu.Lock()
+				name = found
+				mu.Unlock()
+				return
+			}
+		}
+	}()
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return name
+	}
+}
+
+// parseSnapshotTuner は Mirakurun の GET /api/tuners から、サムネイルを取る受信が使っているチューナーの名前を探す
+func parseSnapshotTuner(r io.Reader) string {
+	var tuners []struct {
+		Name  string `json:"name"`
+		Users []struct {
+			Agent string `json:"agent"`
+		} `json:"users"`
+	}
+	if err := json.NewDecoder(r).Decode(&tuners); err != nil {
+		return ""
+	}
+	for _, t := range tuners {
+		for _, u := range t.Users {
+			if u.Agent == SnapshotAgent {
+				return t.Name
+			}
+		}
+	}
+	return ""
 }
 
 // canSnapshot は channelID を、番組表の取得や視聴のじゃまをせずに受信できるか。

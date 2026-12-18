@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -88,7 +91,7 @@ func TestSnapshotterYieldPauses(t *testing.T) {
 	s := NewSnapshotter(mirakurunStub(t, `[]`))
 	s.now = func() time.Time { return now }
 	s.Yield()
-	if _, err := s.Take(context.Background(), 1, 0); !errors.Is(err, ErrSnapshotBusy) {
+	if _, _, err := s.Take(context.Background(), 1, 0); !errors.Is(err, ErrSnapshotBusy) {
 		t.Fatalf("譲った直後: %v", err)
 	}
 	if !s.yielded() {
@@ -125,7 +128,7 @@ func TestSnapshotterYieldCancelsTake(t *testing.T) {
 	s := NewSnapshotter(Runtime{MirakurunURL: srv.URL, FFmpeg: "false"})
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Take(context.Background(), 1, 0)
+		_, _, err := s.Take(context.Background(), 1, 0)
 		done <- err
 	}()
 	if agent := <-opened; agent != SnapshotAgent {
@@ -139,5 +142,71 @@ func TestSnapshotterYieldCancelsTake(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("譲っても受信が打ち切られません")
+	}
+}
+
+func TestSnapshotReturnsReception(t *testing.T) {
+	old := snapshotCNDelay
+	snapshotCNDelay = 700 * time.Millisecond
+	oldSettle := snapshotSettle
+	snapshotSettle = 100 * time.Millisecond
+	defer func() { snapshotCNDelay, snapshotSettle = old, oldSettle }()
+
+	// 連続性カウンタの進む TS を流し続ける。開いたあとは、サムネイルを取る受信が T2 を使っているように見せる
+	var streaming atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/services/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"channel":{"type":"GR","channel":"19"}}`))
+	})
+	mux.HandleFunc("GET /api/tuners", func(w http.ResponseWriter, _ *http.Request) {
+		users := `[]`
+		if streaming.Load() {
+			users = `[{"agent":"kagami-snapshot","streamSetting":{"channel":{"type":"GR","channel":"19"}}}]`
+		}
+		_, _ = w.Write([]byte(`[{"name":"T1","types":["GR"],"isFree":true,"isAvailable":true,"users":[]},
+			{"name":"T2","types":["GR"],"isFree":false,"isAvailable":true,"users":` + users + `}]`))
+	})
+	mux.HandleFunc("GET /api/services/{id}/stream", func(w http.ResponseWriter, r *http.Request) {
+		streaming.Store(true)
+		defer streaming.Store(false)
+		packet := make([]byte, 188)
+		packet[0], packet[1], packet[2] = 0x47, 0x01, 0x00
+		for cc := 0; r.Context().Err() == nil; cc++ {
+			packet[3] = 0x10 | byte(cc&0x0f)
+			if _, err := w.Write(packet); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+			time.Sleep(time.Millisecond)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// 少し読んで 1 枚書いたら終わる ffmpeg の代わり
+	ffmpeg := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.WriteFile(ffmpeg, []byte("#!/bin/sh\nhead -c 1880 >/dev/null\nprintf jpeg\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := NewSnapshotter(Runtime{MirakurunURL: srv.URL, FFmpeg: ffmpeg})
+	s.SetCN(func(_ context.Context, tuner string) (float64, bool) {
+		// 受信が続いているうちに読む
+		return 21.5, tuner == "T2" && streaming.Load()
+	})
+	start := time.Now()
+	b, rec, err := s.Take(context.Background(), 1, 0)
+	if err != nil || string(b) != "jpeg" {
+		t.Fatalf("取れるはず: %q %v", b, err)
+	}
+	if rec.Tuner != "T2" || rec.CN == nil || *rec.CN != 21.5 {
+		t.Fatalf("チューナーと C/N: %+v", rec)
+	}
+	// ffmpeg が終わったあとも、C/N を読むまで数え続ける
+	// 数え始めはパケットの境目に合わせるので、途中から数えてもエラーにならない
+	if rec.Packets < 100 || rec.Errors != 0 {
+		t.Fatalf("パケット: %+v", rec)
+	}
+	if time.Since(start) < snapshotCNDelay {
+		t.Fatal("C/N は受信を始めて少し待ってから読むはず")
 	}
 }

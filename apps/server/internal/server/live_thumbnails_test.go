@@ -26,6 +26,8 @@ type thumbnailBackend struct {
 	status map[int64]int
 	// チャンネル ID → 放送中の番組の開始時刻（ミリ秒）
 	onAir map[int64]int64
+	// 放送休止の番組を載せているチャンネル
+	offAir map[int64]bool
 	// /snapshot に来たチャンネル（順）と、最後の spare
 	taken []int64
 	spare string
@@ -46,7 +48,11 @@ func (b *thumbnailBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/schedules/broadcasting":
 		items := []string{}
 		for id, startAt := range b.onAir {
-			items = append(items, fmt.Sprintf(`{"channel":{"id":%d},"programs":[{"startAt":%d,"endAt":%d}]}`, id, startAt, startAt+3600_000))
+			name := "ニュース"
+			if b.offAir[id] {
+				name = "放送休止"
+			}
+			items = append(items, fmt.Sprintf(`{"channel":{"id":%d},"programs":[{"name":%q,"startAt":%d,"endAt":%d}]}`, id, name, startAt, startAt+3600_000))
 		}
 		io.WriteString(w, "["+strings.Join(items, ",")+"]")
 	case r.URL.Path == "/api/play/tuners":
@@ -56,10 +62,14 @@ func (b *thumbnailBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Sscan(strings.TrimPrefix(r.URL.Path, "/snapshot/"), &id)
 		b.taken = append(b.taken, id)
 		b.spare = r.URL.Query().Get("spare")
+		w.Header().Set("X-Kagami-Tuner", "T%201")
+		w.Header().Set("X-Kagami-Packets", "1000")
+		w.Header().Set("X-Kagami-Errors", "0")
 		if code, ok := b.status[id]; ok {
 			w.WriteHeader(code)
 			return
 		}
+		w.Header().Set("X-Kagami-CN", "21.50")
 		fmt.Fprintf(w, "jpeg-%d-%d", id, len(b.taken))
 	default:
 		http.NotFound(w, r)
@@ -107,6 +117,10 @@ func TestLiveThumbnailKeeperRotatesMainChannels(t *testing.T) {
 	}
 	if list := k.cache.list(*now); len(list) != 2 || list[0].ChannelID != 10 || list[0].At != 1_000_000_000 {
 		t.Fatalf("一覧: %+v", list)
+	}
+	// transcoder が返した受信状況を、チャンネルとチューナーの組ごとに覚える
+	if got := k.cache.samples(*now); len(got) != 2 || !got[0].OK || got[0].Tuner != "T 1" || got[0].CN == nil || *got[0].CN != 21.5 || got[0].Packets != 1000 {
+		t.Fatalf("受信状況: %+v", got)
 	}
 
 	// 間隔が過ぎたら、古い順に取り直す
@@ -184,6 +198,10 @@ func TestLiveThumbnailKeeperBacksOff(t *testing.T) {
 	if got := b.takenChannels(); !slices.Equal(got, []int64{10, 20}) {
 		t.Fatalf("取れなかったあと: %v", got)
 	}
+	// チューナーを使えなかっただけのとき（503）は受信状況に数えず、映像が届かなかったとき（502）だけ数える
+	if got := k.cache.samples(*now); len(got) != 1 || got[0].ChannelID != 20 || got[0].OK || got[0].Tuner != "T 1" {
+		t.Fatalf("受信状況: %+v", got)
+	}
 	// チューナーを使えなかったチャンネルは少し待てば試し直し、取れなかったチャンネルは長く待つ
 	*now = now.Add(liveThumbnailBusyRetry)
 	_ = k.step(ctx)
@@ -199,16 +217,31 @@ func TestLiveThumbnailKeeperBacksOff(t *testing.T) {
 	}
 }
 
-func TestOnAirStart(t *testing.T) {
+func TestLiveThumbnailKeeperSkipsOffAir(t *testing.T) {
+	// 番組表に「放送休止」を載せているチャンネルは、電波が止まっているので取りに行かない
+	b := &thumbnailBackend{total: 4, onAir: map[int64]int64{10: 0, 20: 0}, offAir: map[int64]bool{20: true}}
+	k, _, now := newThumbnailKeeper(t, b)
+	for range 3 {
+		if err := k.step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(liveThumbnailTick)
+	}
+	if got := b.takenChannels(); !slices.Equal(got, []int64{10}) {
+		t.Fatalf("放送休止のチャンネル: %v", got)
+	}
+}
+
+func TestOnAirNow(t *testing.T) {
 	programs := []onAirProgram{{StartAt: 200, EndAt: 300}, {StartAt: 100, EndAt: 200}}
 	for _, c := range []struct {
 		now, want int64
 	}{{150, 100}, {250, 200}, {350, 200}, {50, 100}} {
-		if got, ok := onAirStart(programs, c.now); !ok || got != c.want {
-			t.Errorf("now=%d: %d %v", c.now, got, ok)
+		if got, ok := onAirNow(programs, c.now); !ok || got.StartAt != c.want {
+			t.Errorf("now=%d: %+v %v", c.now, got, ok)
 		}
 	}
-	if _, ok := onAirStart(nil, 100); ok {
+	if _, ok := onAirNow(nil, 100); ok {
 		t.Error("番組がなければ放送していない")
 	}
 }
@@ -234,7 +267,7 @@ func TestLiveThumbnailAPI(t *testing.T) {
 	thumbs.put(10, liveThumbnail{jpeg: []byte("jpeg"), at: at})
 	thumbs.put(20, liveThumbnail{jpeg: []byte("old"), at: at.Add(-liveThumbnailMaxAge)})
 	// 古すぎるものは一覧に出さない
-	want := fmt.Sprintf(`{"thumbnails":[{"channelId":10,"at":%d}]}`, at.UnixMilli())
+	want := fmt.Sprintf(`{"reception":[],"thumbnails":[{"channelId":10,"at":%d}]}`, at.UnixMilli())
 	if code, body := e.do(member, "GET", "/api/kagami/live-thumbnails", ""); code != 200 || strings.TrimSpace(body) != want {
 		t.Fatalf("一覧: %d %s", code, body)
 	}
@@ -246,6 +279,22 @@ func TestLiveThumbnailAPI(t *testing.T) {
 	}
 	if code, _ := e.do(e.client(), "GET", "/api/kagami/live-thumbnails", ""); code != 401 {
 		t.Fatalf("ログインしていないとき: %d", code)
+	}
+
+	// 受信が続けて悪いチャンネルは一覧に付ける。組ごとの表は管理者だけが読める
+	cn := 15.2
+	for range receptionStreak {
+		thumbs.record(receptionSample{ChannelID: 10, At: at.UnixMilli(), OK: true, Tuner: "T1", CN: &cn, Packets: 1000})
+	}
+	if code, body := e.do(member, "GET", "/api/kagami/live-thumbnails", ""); code != 200 ||
+		!strings.Contains(body, `"reception":[{"channelId":10,"level":"bad","reason":"cn","tuner":"T1","cn":15.2,`) {
+		t.Fatalf("受信が悪いチャンネル: %d %s", code, body)
+	}
+	if code, _ := e.do(member, "GET", "/api/kagami/reception", ""); code != 403 {
+		t.Fatalf("一般ユーザーは組ごとの表を読めない: %d", code)
+	}
+	if code, body := e.do(admin, "GET", "/api/kagami/reception", ""); code != 200 || !strings.Contains(body, `"tuner":"T1","cn":15.2`) {
+		t.Fatalf("組ごとの表: %d %s", code, body)
 	}
 
 	// 設定は管理者だけが読み書きできる

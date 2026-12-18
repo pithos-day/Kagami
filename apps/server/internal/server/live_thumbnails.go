@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -37,10 +38,16 @@ const (
 	liveThumbnailTimeout = 20 * time.Second
 )
 
-// LiveThumbnails は集めたサムネイル（チャンネル ID → JPEG と取った時刻）
+// LiveThumbnails は集めたサムネイル（チャンネル ID → JPEG と取った時刻）と、取ったときの受信状況
 type LiveThumbnails struct {
 	mu    sync.Mutex
 	items map[int64]liveThumbnail
+	// チャンネル ID → 直近の受信状況（古い順、receptionKeep 件まで）。続けて悪いときに一覧へ印を出す
+	recent map[int64][]receptionSample
+	// 一覧に印を出しているチャンネル（receptionMarked）
+	marked map[int64]bool
+	// チャンネルとチューナーの組 → 最後の受信状況。どのチューナーが悪いかを管理者に見せる
+	byTuner map[receptionKey]receptionSample
 }
 
 type liveThumbnail struct {
@@ -49,7 +56,12 @@ type liveThumbnail struct {
 }
 
 func NewLiveThumbnails() *LiveThumbnails {
-	return &LiveThumbnails{items: map[int64]liveThumbnail{}}
+	return &LiveThumbnails{
+		items:   map[int64]liveThumbnail{},
+		recent:  map[int64][]receptionSample{},
+		marked:  map[int64]bool{},
+		byTuner: map[receptionKey]receptionSample{},
+	}
 }
 
 func (l *LiveThumbnails) get(channelID int64) (liveThumbnail, bool) {
@@ -65,7 +77,7 @@ func (l *LiveThumbnails) put(channelID int64, t liveThumbnail) {
 	l.items[channelID] = t
 }
 
-// prune は keep が false を返したものを消す
+// prune は keep が false を返したサムネイルを消す
 func (l *LiveThumbnails) prune(keep func(channelID int64, t liveThumbnail) bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -74,6 +86,16 @@ func (l *LiveThumbnails) prune(keep func(channelID int64, t liveThumbnail) bool)
 			delete(l.items, id)
 		}
 	}
+}
+
+// clear は集めたものを全部捨てる（集めるのを止めたとき）
+func (l *LiveThumbnails) clear() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	clear(l.items)
+	clear(l.recent)
+	clear(l.marked)
+	clear(l.byTuner)
 }
 
 type liveThumbnailInfo struct {
@@ -95,13 +117,26 @@ func (l *LiveThumbnails) list(now time.Time) []liveThumbnailInfo {
 	return res
 }
 
-// liveThumbnails は集めてあるサムネイルの一覧（画像は /api/kagami/live-thumbnails/{channelId}）
+// liveThumbnails は集めてあるサムネイルの一覧（画像は /api/kagami/live-thumbnails/{channelId}）と、
+// 受信が続けて悪いチャンネル（reception）
 func (srv *Server) liveThumbnails(w http.ResponseWriter, _ *http.Request) {
 	res := []liveThumbnailInfo{}
+	warnings := []receptionWarning{}
 	if srv.cfg.LiveThumbnails != nil {
-		res = srv.cfg.LiveThumbnails.list(time.Now())
+		now := time.Now()
+		res = srv.cfg.LiveThumbnails.list(now)
+		warnings = srv.cfg.LiveThumbnails.warnings(now)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"thumbnails": res})
+	writeJSON(w, http.StatusOK, map[string]any{"thumbnails": res, "reception": warnings})
+}
+
+// receptionSamples はチャンネルとチューナーの組ごとの、最後の受信状況（管理者だけ。アンテナ設定に出す）
+func (srv *Server) receptionSamples(w http.ResponseWriter, _ *http.Request) {
+	samples := []receptionSample{}
+	if srv.cfg.LiveThumbnails != nil {
+		samples = srv.cfg.LiveThumbnails.samples(time.Now())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"samples": samples})
 }
 
 func (srv *Server) liveThumbnailImage(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +223,7 @@ func newLiveThumbnailKeeper(cfg Config, s *store.Store) *liveThumbnailKeeper {
 func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 	mode := k.srv.store.LiveThumbnails()
 	if mode == store.LiveThumbnailsOff {
-		k.cache.prune(func(int64, liveThumbnail) bool { return false })
+		k.cache.clear()
 		return nil
 	}
 	now := k.now()
@@ -203,6 +238,10 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 	k.cache.prune(func(id int64, t liveThumbnail) bool {
 		_, ok := k.onAir[id]
 		return ok && now.Sub(t.at) < liveThumbnailMaxAge
+	})
+	k.cache.forgetReception(func(id int64) bool {
+		_, ok := k.onAir[id]
+		return ok
 	})
 	ch, ok := k.next(now)
 	if !ok {
@@ -229,7 +268,8 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 		return nil
 	}
 
-	jpeg, status, err := k.snapshot(ctx, ch, need-1)
+	jpeg, sample, status, err := k.snapshot(ctx, ch, need-1)
+	sample.ChannelID, sample.At = ch, now.UnixMilli()
 	switch {
 	case err != nil:
 		k.pausedUntil = now.Add(liveThumbnailErrorRetry)
@@ -237,11 +277,15 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 	case status == http.StatusOK:
 		// 番組の変わり目をまたいで取ったものを前の番組のものとして扱えるよう、取り終えた時刻ではなく取り始めた時刻にする
 		k.cache.put(ch, liveThumbnail{jpeg: jpeg, at: now})
+		sample.OK = true
+		k.cache.record(sample)
 		delete(k.retryAt, ch)
 	case status == http.StatusServiceUnavailable:
+		// チューナーを使えなかっただけなので、受信状況には数えない
 		k.retryAt[ch] = now.Add(liveThumbnailBusyRetry)
 	default:
 		k.srv.cfg.Logger.Debug("放送中の番組のサムネイルを取れません", "channelId", ch, "status", status)
+		k.cache.record(sample)
 		k.retryAt[ch] = now.Add(liveThumbnailRetry)
 	}
 	return nil
@@ -297,8 +341,8 @@ func (k *liveThumbnailKeeper) refresh(ctx context.Context, now time.Time) error 
 		}
 		onAir := map[int64]int64{}
 		for _, s := range schedules {
-			if startAt, ok := onAirStart(s.Programs, now.UnixMilli()); ok {
-				onAir[s.Channel.ID] = startAt
+			if p, ok := onAirNow(s.Programs, now.UnixMilli()); ok && !offAirName.MatchString(p.Name) {
+				onAir[s.Channel.ID] = p.StartAt
 			}
 		}
 		k.onAir, k.onAirAt = onAir, now
@@ -307,27 +351,29 @@ func (k *liveThumbnailKeeper) refresh(ctx context.Context, now time.Time) error 
 }
 
 // snapshot は transcoder に ch のサムネイルを 1 枚作らせる。作れなかったときは status が 200 以外。
+// sample はそのときの受信状況（transcoder がヘッダーで返す。取れなかったときも分かった分が入る）。
 // spare は取ったあとも空けておくチューナーの数
-func (k *liveThumbnailKeeper) snapshot(ctx context.Context, ch int64, spare int) (jpeg []byte, status int, err error) {
+func (k *liveThumbnailKeeper) snapshot(ctx context.Context, ch int64, spare int) (jpeg []byte, sample receptionSample, status int, err error) {
 	u := k.srv.cfg.TranscoderURL.JoinPath("/snapshot", strconv.FormatInt(ch, 10))
 	u.RawQuery = "spare=" + strconv.Itoa(spare)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, sample, 0, err
 	}
 	res, err := k.client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, sample, 0, err
 	}
 	defer res.Body.Close()
+	sample = receptionFromHeader(res.Header)
 	if res.StatusCode != http.StatusOK {
-		return nil, res.StatusCode, nil
+		return nil, sample, res.StatusCode, nil
 	}
 	jpeg, err = io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return nil, 0, err
+		return nil, sample, 0, err
 	}
-	return jpeg, http.StatusOK, nil
+	return jpeg, sample, http.StatusOK, nil
 }
 
 // epgChannel は EPGStation のチャンネル（/api/channels）
@@ -364,15 +410,20 @@ func mainChannelIDs(channels []epgChannel) []int64 {
 }
 
 type onAirProgram struct {
-	StartAt int64 `json:"startAt"`
-	EndAt   int64 `json:"endAt"`
+	Name    string `json:"name"`
+	StartAt int64  `json:"startAt"`
+	EndAt   int64  `json:"endAt"`
 }
 
-// onAirStart はいま放送中の番組の開始時刻。画面の onAirProgram と同じ選び方にする
+// offAirName は停波している時間の番組名。放送局は番組表に「放送休止」などの番組として載せる（画面の antenna/offAir.ts と同じ）。
+// 電波が止まっていて受信できないので、サムネイルを取りに行かない（取りに行くと、受信できない局として印が付いてしまう）
+var offAirName = regexp.MustCompile(`放送休止|停波`)
+
+// onAirNow はいま放送中の番組。画面の onAirProgram と同じ選び方にする
 // （放送中のもの、なければ最後に始まったもの、どれも始まっていなければ一番早く始まるもの）
-func onAirStart(programs []onAirProgram, now int64) (int64, bool) {
+func onAirNow(programs []onAirProgram, now int64) (onAirProgram, bool) {
 	if len(programs) == 0 {
-		return 0, false
+		return onAirProgram{}, false
 	}
 	sorted := slices.Clone(programs)
 	slices.SortFunc(sorted, func(a, b onAirProgram) int { return cmp.Compare(a.StartAt, b.StartAt) })
@@ -382,12 +433,12 @@ func onAirStart(programs []onAirProgram, now int64) (int64, bool) {
 			break
 		}
 		if now < p.EndAt {
-			return p.StartAt, true
+			return p, true
 		}
 		last = i
 	}
 	if last >= 0 {
-		return sorted[last].StartAt, true
+		return sorted[last], true
 	}
-	return sorted[0].StartAt, true
+	return sorted[0], true
 }

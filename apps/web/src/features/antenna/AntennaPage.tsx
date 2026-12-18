@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { CircleCheck, RotateCw, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useBroadcasting, useChannelNames, useChannels } from '../../api/epgstation/queries.ts';
+import { type ReceptionSample, useReceptionSamples } from '../../api/kagami/liveThumbnails.ts';
 import { useTunerUsage } from '../../api/kagami/tuner.ts';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
@@ -16,6 +17,7 @@ import type { Signal } from '../player/session.ts';
 import { antennaBlockedReason } from './antennaBlocked.ts';
 import { cnLevel } from './cnLevel.ts';
 import { offAirUntil } from './offAir.ts';
+import { receptionTable } from './receptionTable.ts';
 
 /** transcoder が返す、測っているチャンネルの受信状況 */
 type AntennaState = {
@@ -184,7 +186,99 @@ export const AntennaPage = () => {
           </ul>
         )}
       </SettingsPanel>
+      <ReceptionPanel channels={list} />
     </SettingsPage>
+  );
+};
+
+/**
+ * 放送中の番組のサムネイルを取るついでに測った受信状況を、チャンネルとチューナーの組ごとに並べる。
+ * サムネイルはそのとき空いていたチューナーで取るので、列を見比べると、悪いのが局の電波なのかチューナーなのかが分かる。
+ * まだ 1 回も測っていなければ（サムネイルを集めていないなど）出さない
+ */
+const ReceptionPanel = ({ channels }: { channels: readonly { id: number; name: string }[] }) => {
+  const samples = useReceptionSamples().data;
+  if (!samples || samples.length === 0) return null;
+  const { tuners, rows } = receptionTable(samples, channels);
+  // C/N を読める環境（tuner-signal がある）か。読めないなら、代わりにエラーの割合を出す
+  const hasCN = samples.some((s) => s.cn !== undefined);
+  return (
+    <SettingsPanel title={t('antenna.reception')}>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm tabular-nums">
+          <thead>
+            <tr className="text-xs text-muted-foreground">
+              <th className="py-1 pr-3 text-left font-normal">{t('antenna.reception.channel')}</th>
+              {tuners.map((tuner) => (
+                <th key={tuner} className="px-2 py-1 text-right font-normal whitespace-nowrap">
+                  {tuner}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.channelId} className="border-t">
+                <td className="max-w-40 truncate py-1.5 pr-3">{row.name}</td>
+                {row.cells.map((sample, i) => (
+                  <td key={tuners[i]} className="px-2 py-1.5 text-right whitespace-nowrap">
+                    {sample ? <ReceptionCell sample={sample} showErrors={!hasCN} /> : '—'}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </SettingsPanel>
+  );
+};
+
+const TONE_TEXT = { good: '', warn: 'text-amber-500', bad: 'text-red-500', loading: '' } as const;
+
+/**
+ * 組ごとの 1 マス。C/N を、悪いときは色を付けて出す。重ねると測った時刻とエラーの割合が出る。
+ * showErrors（C/N を読めない環境）なら、C/N の代わりにエラーの割合を出す
+ */
+const ReceptionCell = ({
+  sample,
+  showErrors,
+}: {
+  sample: ReceptionSample;
+  showErrors: boolean;
+}) => {
+  const rate = sample.packets > 0 ? (sample.errors / sample.packets) * 100 : undefined;
+  const title = [
+    t('antenna.reception.at', { time: formatTime(sample.at) }),
+    ...(rate === undefined ? [] : [t('antenna.reception.errors', { percent: rate.toFixed(2) })]),
+  ].join('、');
+  if (!sample.ok) {
+    return (
+      <span className="text-red-500" title={title}>
+        {t('antenna.reception.failed')}
+        {sample.cn !== undefined && `（${sample.cn.toFixed(1)} dB）`}
+      </span>
+    );
+  }
+  if (sample.cn !== undefined) {
+    return (
+      <span className={TONE_TEXT[cnLevel(sample.cn).tone]} title={title}>
+        {sample.cn.toFixed(1)} dB
+      </span>
+    );
+  }
+  // そのときだけ C/N を読めなかった組は、受信できたことだけを示す
+  if (!showErrors || rate === undefined) {
+    return (
+      <span className="text-muted-foreground" title={title}>
+        {t('antenna.reception.ok')}
+      </span>
+    );
+  }
+  return (
+    <span className={cn(rate > 0.1 && 'text-amber-500')} title={title}>
+      {rate.toFixed(2)}%
+    </span>
   );
 };
 

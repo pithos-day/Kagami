@@ -5,14 +5,53 @@ import { json, request } from './request.ts';
 export type LiveThumbnail = { channelId: number; at: number };
 
 /**
- * server が集めた放送中の番組のサムネイルの一覧。集めていなければ空。
+ * 受信が続けて悪いチャンネル（値は最後に悪かったときのもの）。サムネイルを取るついでに測ったもので、
+ * 測っているのは「局」ではなく「局とそのとき空いていたチューナーの組」なので、チューナーの名前が付く
+ */
+export type ReceptionWarning = {
+  channelId: number;
+  /** bad: 受信できない・かなり弱い / weak: やや弱い */
+  level: 'bad' | 'weak';
+  /** failed: 映像を受け取れなかった / cn: C/N が低い */
+  reason: 'failed' | 'cn';
+  tuner?: string;
+  /** C/N（dB）。読めなければない */
+  cn?: number;
+  at: number;
+};
+
+/**
+ * server が集めた放送中の番組のサムネイルの一覧と、受信が続けて悪いチャンネル。集めていなければどちらも空。
  * server はチャンネルごとに 1 分おきに取り直すので、それより少し短い間隔で読み直す
  */
 export const useLiveThumbnails = () =>
   useQuery({
     queryKey: ['liveThumbnails'],
-    queryFn: () => request<{ thumbnails: LiveThumbnail[] }>('/api/kagami/live-thumbnails'),
-    select: (data) => data.thumbnails,
+    queryFn: () =>
+      request<{ thumbnails: LiveThumbnail[]; reception: ReceptionWarning[] }>(
+        '/api/kagami/live-thumbnails',
+      ),
+    refetchInterval: 20 * 1000,
+  });
+
+/** チャンネルとチューナーの組ごとの、最後にサムネイルを取ったときの受信状況 */
+export type ReceptionSample = {
+  channelId: number;
+  at: number;
+  /** 映像を取れたか */
+  ok: boolean;
+  tuner: string;
+  cn?: number;
+  packets: number;
+  errors: number;
+};
+
+/** 組ごとの受信状況（管理者だけ。アンテナ設定に出す） */
+export const useReceptionSamples = () =>
+  useQuery({
+    queryKey: ['receptionSamples'],
+    queryFn: () => request<{ samples: ReceptionSample[] }>('/api/kagami/reception'),
+    select: (data) => data.samples,
     refetchInterval: 20 * 1000,
   });
 
