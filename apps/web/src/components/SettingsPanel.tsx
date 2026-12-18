@@ -1,21 +1,29 @@
 import type { ReactNode } from 'react';
+import { t } from '../i18n/index.ts';
+import { InfoTip } from './InfoTip.tsx';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from './ui/card.tsx';
 
 /** 設定のページの 1 区切り。見出し、中身、下に操作（保存ボタンなど）を置く。
- * ページに区切りが 1 つだけなら、見出しはページの見出しに任せて省く */
+ * ページに区切りが 1 つだけなら、見出しはページの見出しに任せて省く。
+ * info は見出しの右の情報アイコンで出す説明 */
 export const SettingsPanel = ({
   title,
+  info,
   footer,
   children,
 }: {
   title?: string;
+  info?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }) => (
   <Card className="gap-0 py-0">
     {title && (
       <CardHeader className="border-b py-4">
-        <CardTitle className="text-base font-semibold">{title}</CardTitle>
+        <CardTitle className="flex items-center gap-1 text-base font-semibold">
+          {title}
+          {info && <InfoTip label={t('common.about')}>{info}</InfoTip>}
+        </CardTitle>
       </CardHeader>
     )}
     <CardContent className="flex flex-col gap-5 py-5">{children}</CardContent>

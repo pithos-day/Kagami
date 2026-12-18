@@ -24,6 +24,8 @@ const GROUPS: readonly {
   commands: readonly ShortcutCommand[];
   /** 使う場所を行ごとに出さない（グループの見出しで分かる） */
   hideScope?: boolean;
+  /** 見出しの右の情報アイコンで出す説明 */
+  info?: MessageKey;
 }[] = [
   {
     title: 'keyboard.group.playback',
@@ -37,6 +39,7 @@ const GROUPS: readonly {
   {
     title: 'keyboard.group.datacast',
     hideScope: true,
+    info: 'keyboard.datacast',
     commands: [
       'dataUp',
       'dataDown',
@@ -48,12 +51,6 @@ const GROUPS: readonly {
       'dataRed',
       'dataGreen',
       'dataYellow',
-    ],
-  },
-  {
-    title: 'keyboard.group.datacastDigits',
-    hideScope: true,
-    commands: [
       'data0',
       'data1',
       'data2',
@@ -132,7 +129,7 @@ export const KeyboardPage = () => {
   return (
     <SettingsPage title={t('keyboard.title')}>
       {GROUPS.map((group) => (
-        <SettingsPanel key={group.title} title={t(group.title)}>
+        <SettingsPanel key={group.title} title={t(group.title)} info={group.info && t(group.info)}>
           <ul className="m-0 flex list-none flex-col divide-y p-0">
             {group.commands.map((command) => (
               <CommandRow
@@ -160,7 +157,6 @@ export const KeyboardPage = () => {
           </ul>
         </SettingsPanel>
       ))}
-      <p className="muted m-0 text-sm">{t('keyboard.datacast')}</p>
       <div>
         <Button
           variant="outline"

@@ -441,7 +441,6 @@ export const ja = {
   'keyboard.group.sound': '音量と表示',
   'keyboard.group.player': 'プレイヤーだけ',
   'keyboard.group.datacast': 'データ放送',
-  'keyboard.group.datacastDigits': 'データ放送の数字',
   'keyboard.scope.player': 'プレイヤー',
   'keyboard.scope.remote': 'リモコン',
   'keyboard.scope.datacast': 'データ放送',
