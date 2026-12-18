@@ -14,6 +14,7 @@ type SettingValues = {
   'kagami.player.clock': boolean;
   'kagami.player.beforeProgram': boolean;
   'kagami.player.unrecorded': boolean;
+  'kagami.player.cmDetection': boolean;
   'kagami.player.cmEffect': CmEffect;
   'kagami.player.autoSkipCm': boolean;
   'kagami.screenshot.overlay': ScreenshotOverlay;
@@ -54,6 +55,8 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   'kagami.player.beforeProgram': true,
   // 録画で、録っていない部分まで再生バーを伸ばすか
   'kagami.player.unrecorded': true,
+  // CM の区間を使うか（再生バーの印、「CM をスキップ」、自動スキップ、CM の間の音量と明るさ）
+  'kagami.player.cmDetection': true,
   // CM の区間を再生している間の音量と明るさ（%）。100 なら変えない
   'kagami.player.cmEffect': { volume: 100, brightness: 100 },
   // 録画やタイムシフトで、CM の区間に入ったら終わりまで自動で飛ばすか
@@ -100,6 +103,7 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
  */
 export const tvPreferenceKeys = [
   'kagami.commentAppearance',
+  'kagami.player.cmDetection',
   'kagami.player.cmEffect',
   'kagami.player.autoSkipCm',
   'kagami.player.clock',

@@ -7,7 +7,22 @@ import { t } from '../../i18n/index.ts';
 import type { CmEffect } from '../../lib/cmEffect.ts';
 import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { useSetting } from '../../lib/settingTarget.tsx';
-import { autoSkipCmSetting, cmEffectSetting } from '../player/playerPrefs.ts';
+import { autoSkipCmSetting, cmDetectionSetting, cmEffectSetting } from '../player/playerPrefs.ts';
+
+/** CM の区間を使うか（プレイヤーとリモコンの設定メニューの「CM 検出」と同じ設定） */
+export const CmDetectionSettings = () => {
+  const [detection, setDetection] = useSetting(cmDetectionSetting);
+  return (
+    <SettingsPanel title={t('cmDetection.title')}>
+      <CheckboxField
+        label={t('cmDetection.label')}
+        description={t('cmDetection.description')}
+        checked={detection}
+        onChange={setDetection}
+      />
+    </SettingsPanel>
+  );
+};
 
 /** 録画とタイムシフトで、CM の区間に入ったら自動で終わりまで飛ばすか */
 export const CmAutoSkipSettings = () => {

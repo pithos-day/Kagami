@@ -12,7 +12,11 @@ import { settingDefaults, tvPreferenceKeys } from '../../lib/settingDefaults.ts'
 import { type SettingTarget, SettingTargetProvider, useSetting } from '../../lib/settingTarget.tsx';
 import { clockSetting } from '../player/playerPrefs.ts';
 import { CommentSettings } from '../settings/AppearancePage.tsx';
-import { CmAutoSkipSettings, CmEffectSettings } from '../settings/CmEffectSettings.tsx';
+import {
+  CmAutoSkipSettings,
+  CmDetectionSettings,
+  CmEffectSettings,
+} from '../settings/CmEffectSettings.tsx';
 import { syncDelaySetting, tvPreferenceStores } from './tvPreferences.ts';
 
 /** 変えてから server に送るまで（ms）。スライダーを動かす間に何度も送らない */
@@ -113,6 +117,7 @@ export const TvAppearancePage = () => {
         <SettingTargetProvider target={target}>
           <CommentSettings forTv />
           <TvClockSettings />
+          <CmDetectionSettings />
           <CmAutoSkipSettings />
           <CmEffectSettings />
           <TvSyncDelaySettings />

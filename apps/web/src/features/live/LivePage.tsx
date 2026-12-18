@@ -5,6 +5,7 @@ import { channelLogoUrl } from '../../api/epgstation/urls.ts';
 import type { Clip } from '../../api/kagami/clips.ts';
 import { t } from '../../i18n/index.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
+import type { Span } from '../../lib/span.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -22,6 +23,7 @@ import { useQualities } from '../player/backend.ts';
 import { useLiveCm } from '../player/cmMarks.ts';
 import { PlayerControls, type Timeline } from '../player/PlayerControls.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
+import { cmDetectionSetting } from '../player/playerPrefs.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import type { AudioTrack, PlaybackSource, Signal } from '../player/session.ts';
@@ -30,6 +32,9 @@ import { useCaptionsSetting } from '../player/useCaptionsSetting.ts';
 import { useLiveRecording } from './liveRecording.ts';
 import { RawSavablePrograms } from './RawSavablePrograms.tsx';
 import { TunerStatus } from './TunerStatus.tsx';
+
+/** CM の区間がまだないとき（描き直しのたびに別の配列にしない） */
+const NO_SPANS: readonly Span[] = [];
 
 /** 録画から再生しているときの、録画のファイルと再生を始めた位置（秒） */
 type Chase = { channelId: number; videoFileId: number; from: number; position: number };
@@ -132,10 +137,12 @@ export const LivePage = () => {
     channelId !== undefined &&
     clipQuality !== undefined &&
     !activeChase;
-  // CM の区間。いま見ている画質・音声の巻き戻し用のセグメントを解析する。NHK では出さない
+  // CM の区間。いま見ている画質・音声の巻き戻し用のセグメントを解析する。NHK と「CM 検出」がオフのときは頼まない
+  const noCm = hasNoCm(channel);
+  const cmDetectionOn = cmDetectionSetting.use();
   const cm = useLiveCm(
     channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
-    hasNoCm(channel),
+    noCm || !cmDetectionOn,
   );
   const clipProgramName = (at: number) =>
     programAt([...(recent.data ?? []), ...(program ? [program] : [])], at)?.name ??
@@ -214,7 +221,8 @@ export const LivePage = () => {
                       media={media}
                       timeline={timeline}
                       fullscreenTarget={playerRef}
-                      cm={cm}
+                      // CM の流れるチャンネルでは、区間がまだなくても渡す（設定メニューに「CM 検出」を出す）
+                      cm={noCm ? undefined : (cm ?? NO_SPANS)}
                       info={
                         program && {
                           title: program.name,

@@ -11,9 +11,9 @@ import { fileStartAt } from '../recorded/recordingStart.ts';
 /**
  * TV が流しているものの CM の区間（放送時刻のミリ秒）。リモコンの再生バーと「CM をスキップ」に使う。
  * ライブは TV と同じ画質の CM の区間、録画は mp4 にエンコードして検出したものを、その mp4 を流しているときだけ。
- * NHK や、CM の区間がまだ分からないときは undefined
+ * NHK や、CM の区間がまだ分からないとき、TV の「CM 検出」がオフ（enabled が false）のときは undefined
  */
-export const useTvCm = (tv: Tv): readonly Span[] | undefined => {
+export const useTvCm = (tv: Tv, enabled = true): readonly Span[] | undefined => {
   const recorded = tv.power ? tv.recorded : undefined;
   const channelId = tv.power && !recorded ? tv.channelId : undefined;
   const channels = useChannels();
@@ -28,7 +28,7 @@ export const useTvCm = (tv: Tv): readonly Span[] | undefined => {
     channelId !== undefined && quality !== undefined
       ? { channelId, quality, audio: 'main' }
       : undefined,
-    hasNoCm(channels.data?.find((c) => c.id === channelId)),
+    !enabled || hasNoCm(channels.data?.find((c) => c.id === channelId)),
   );
 
   const info = useRecorded(recorded?.id ?? 0, recorded !== undefined);
@@ -38,7 +38,7 @@ export const useTvCm = (tv: Tv): readonly Span[] | undefined => {
     recorded,
     item,
     duration: duration.data,
-    noCm: !recorded || hasNoCm(channels.data?.find((c) => c.id === item?.channelId)),
+    noCm: !enabled || !recorded || hasNoCm(channels.data?.find((c) => c.id === item?.channelId)),
   });
   return recorded ? recordedCm : live;
 };

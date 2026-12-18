@@ -6,6 +6,7 @@ import {
   MessageSquareText,
   Monitor,
   MonitorOff,
+  Settings,
   SkipForward,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -41,6 +42,7 @@ import {
 } from '../player/controlButtons.tsx';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { type Bar, SeekBarView } from '../player/SeekBar.tsx';
+import { SettingsMenu, type ToggleSetting } from '../player/SettingsMenu.tsx';
 
 /** 押せないボタンを押したときの理由を出しておく時間 */
 const NOTICE_MS = 3000;
@@ -88,6 +90,7 @@ export const TvControlBar = ({
   children,
   preview,
   cm,
+  cmDetection,
 }: {
   tv: Tv;
   receivedAt: number;
@@ -100,8 +103,11 @@ export const TvControlBar = ({
   preview?: { on: boolean; onToggle: () => void };
   /** TV が流しているものの CM の区間（放送時刻）。再生バーに出し、CM の中にいれば「CM をスキップ」を出す */
   cm?: readonly Span[];
+  /** TV の「CM 検出」の切り替え（TV の外観設定）。渡すと、プレイヤーと同じ設定メニューに出す */
+  cmDetection?: ToggleSetting;
 }) => {
   const now = useNow(250);
+  const [menuOpen, setMenuOpen] = useState(false);
   const transport = currentTransport(tv);
   const playback = useTvPlayback(tv, receivedAt, send);
   // 送ったシークの行き先を、TV が動いたと報告するまで出す（送った直後の古い報告でバーが戻らないように）
@@ -343,6 +349,28 @@ export const TvControlBar = ({
               <MessageSquareOff className="size-5" />
             )}
           </IconButton>
+          {cmDetection && (
+            // メニューは操作部の枠（右端）に合わせて出すので、ここでは位置の基準を作らない
+            <div>
+              <IconButton
+                label={t('player.settings')}
+                pressed={menuOpen}
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <Settings className={cn('size-5 transition-transform', menuOpen && 'rotate-45')} />
+              </IconButton>
+              {menuOpen && (
+                <SettingsMenu
+                  audio={undefined}
+                  quality={undefined}
+                  speed={undefined}
+                  clock={undefined}
+                  cmDetection={cmDetection}
+                  onClose={() => setMenuOpen(false)}
+                />
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

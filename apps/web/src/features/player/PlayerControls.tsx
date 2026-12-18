@@ -41,6 +41,7 @@ import {
   autoSkipCmSetting,
   beforeProgramSetting,
   clockSetting,
+  cmDetectionSetting,
   cmEffectSetting,
   unrecordedSetting,
 } from './playerPrefs.ts';
@@ -157,7 +158,10 @@ type Props = {
   history?: HistoryTarget;
   /** 再生バーの上に出す勢いのグラフ（再生バーを等分した区間ごとの 0〜1） */
   heatmap?: readonly number[];
-  /** 再生バーに黄色で出す CM の区間。単位は SeekBar の cm と同じ */
+  /**
+   * 再生バーに黄色で出す CM の区間。単位は SeekBar の cm と同じ。
+   * CM の流れないチャンネルでは渡さない（渡すと、まだ区間がなくても設定メニューに「CM 検出」を出す）
+   */
   cm?: readonly Span[];
   /**
    * データ放送が出ているあいだの、キーボードの操作。押したキーをデータ放送に渡したら true（そのキーはプレイヤーの操作に使わない）。
@@ -188,11 +192,14 @@ export const PlayerControls = ({
   info,
   history,
   heatmap,
-  cm,
+  cm: detectedCm,
   clip,
   dataBroadcastKey,
 }: Props) => {
   const { video, hls } = media;
+  // 「CM 検出」をオフにしたら、CM の区間がないものとして扱う（印・スキップ・音量と明るさをまとめて止める）
+  const cmDetectionOn = cmDetectionSetting.use();
+  const cm = cmDetectionOn ? detectedCm : undefined;
   // 副音声を別のファイルで鳴らしているときは、音量とミュートをそちらに効かせる
   const sound = media.sound ?? video;
   // 前に合わせた音量にする。画質や音声を変えると要素が作り直されるので、そのたびに付け直す
@@ -568,7 +575,7 @@ export const PlayerControls = ({
               )}
             </IconButton>
           )}
-          {(audio || quality || speed || wallClock || timeline.kind === 'live') && (
+          {(audio || quality || speed || wallClock || detectedCm || timeline.kind === 'live') && (
             // メニューは操作部の枠（右端）に合わせて出すので、ここでは位置の基準を作らない
             <div>
               <IconButton
@@ -592,6 +599,11 @@ export const PlayerControls = ({
                   unrecorded={
                     timeline.kind !== 'live' && timeline.program
                       ? { value: unrecordedOn, onChange: unrecordedSetting.set }
+                      : undefined
+                  }
+                  cmDetection={
+                    detectedCm
+                      ? { value: cmDetectionOn, onChange: cmDetectionSetting.set }
                       : undefined
                   }
                   onClose={() => setMenuOpen(false)}

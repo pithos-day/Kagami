@@ -526,6 +526,10 @@ export const ja = {
   'appearance.player.screenshotOverlay.captions': '字幕',
   'appearance.player.screenshotOverlay.comments': '実況コメント',
   'appearance.player.screenshotOverlay.clock': '放送時刻（録画）',
+  'cmDetection.title': 'CM 検出',
+  'cmDetection.label': 'CM の区間を使う',
+  'cmDetection.description':
+    'オフにすると、再生バーの CM の印、「CM をスキップ」、CM の自動スキップ、CM の間の音量と明るさをまとめて止めます。プレイヤーとリモコンの設定メニューからも切り替えられます。',
   'cmAutoSkip.title': 'CM の自動スキップ',
   'cmAutoSkip.label': 'CM を自動でスキップする',
   'cmAutoSkip.description':
@@ -677,6 +681,7 @@ export const ja = {
   'player.clock': '放送時刻を表示',
   'player.beforeProgram': '番組の開始より前を表示',
   'player.unrecorded': '録っていない部分を表示',
+  'player.cmDetection': 'CM 検出',
   'player.rewind': '10 秒戻る',
   'player.forward': '10 秒進む',
   'player.forward.atLive': 'ライブの最新の位置を再生しています',

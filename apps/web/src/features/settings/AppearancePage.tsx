@@ -16,7 +16,7 @@ import { type CommentAppearance, commentAppearanceSetting } from '../jikkyo/comm
 import { type ScreenshotOverlay, screenshotOverlaySetting } from '../player/playerPrefs.ts';
 import { clipboardImageUnavailable } from '../player/screenshot.ts';
 import { useScreenshotClipboardSetting } from '../player/useScreenshotSetting.ts';
-import { CmAutoSkipSettings, CmEffectSettings } from './CmEffectSettings.tsx';
+import { CmAutoSkipSettings, CmDetectionSettings, CmEffectSettings } from './CmEffectSettings.tsx';
 
 const THEMES = [
   ['system', 'appearance.theme.system'],
@@ -53,6 +53,7 @@ export const AppearancePage = () => {
       </SettingsPanel>
       <CommentSettings />
       <PlayerSettings />
+      <CmDetectionSettings />
       <CmAutoSkipSettings />
       <CmEffectSettings />
     </SettingsPage>

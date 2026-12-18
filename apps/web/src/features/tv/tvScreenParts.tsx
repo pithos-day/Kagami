@@ -14,7 +14,7 @@ import type { JikkyoComment } from '../jikkyo/socket.ts';
 import { useCmAutoSkip, useCmEffect } from '../player/cmPlayback.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
-import { autoSkipCmSetting, cmEffectSetting } from '../player/playerPrefs.ts';
+import { autoSkipCmSetting, cmDetectionSetting, cmEffectSetting } from '../player/playerPrefs.ts';
 
 /** server とつながらなかったときに、やり直すまでの時間 */
 export const RECONNECT_MS = 5000;
@@ -273,10 +273,14 @@ export const TvTransportSync = ({
   return null;
 };
 
-/** TV の外観設定で、CM の区間を使うか（CM の自動スキップがオンか、CM の間の音量・明るさを変えている） */
+/**
+ * TV の外観設定で、CM の区間を使うか（「CM 検出」がオンで、CM の自動スキップがオンか、CM の間の音量・明るさを変えている）
+ */
 export const useCmUsed = () => {
+  const detection = cmDetectionSetting.use();
+  const autoSkip = autoSkipCmSetting.use();
   const effect = cmEffectSetting.use();
-  return autoSkipCmSetting.use() || effect.volume !== 100 || effect.brightness !== 100;
+  return detection && (autoSkip || effect.volume !== 100 || effect.brightness !== 100);
 };
 
 /** CM の区間（放送時刻）と、再生位置の読み方・動かし方 */

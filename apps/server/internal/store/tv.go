@@ -158,10 +158,11 @@ func (s *Store) DeleteTV(id string) error {
 
 // tvPreferenceKeys は TV の外観設定にしてよい項目。ユーザーの表示の設定のうち、TV の画面に効くものだけ
 var tvPreferenceKeys = map[string]bool{
-	"kagami.commentAppearance": true,
-	"kagami.player.cmEffect":   true,
-	"kagami.player.autoSkipCm": true,
-	"kagami.player.clock":      true,
+	"kagami.commentAppearance":  true,
+	"kagami.player.cmDetection": true,
+	"kagami.player.cmEffect":    true,
+	"kagami.player.autoSkipCm":  true,
+	"kagami.player.clock":       true,
 }
 
 // tvOnlyPreferenceValidators は TV にだけある外観設定と、値の確かめ方

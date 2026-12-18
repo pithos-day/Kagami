@@ -40,6 +40,7 @@ import { CommentList } from '../jikkyo/CommentList.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useRecordedCm } from '../player/cmMarks.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
+import { cmDetectionSetting } from '../player/playerPrefs.ts';
 import { archiveGaveUp, type PendingArchive, pendingArchive } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
@@ -91,13 +92,15 @@ export const RecordedDetailPage = () => {
     files?.find((file) => file.type === 'ts');
   // CM の区間。mp4 にエンコードしてから 1 回だけ検出し、その mp4 を再生しているときに出す。NHK では出さない
   const playingDuration = useVideoDuration(playingFile?.id).data;
+  const noCm = hasNoCm(channel);
+  const cmDetectionOn = cmDetectionSetting.use();
   const cm = useRecordedCm({
     recordedId,
     targetFileId: cmTargetFile(files, archive?.encodedVideoFileId)?.id,
     playingFileId: playingFile?.id,
     // mp4 へのエンコードをあきらめた録画は、検出を待たない
     awaitingFile: !(archive && archiveGaveUp(archive)),
-    noCm: hasNoCm(channel),
+    noCm: noCm || !cmDetectionOn,
   });
 
   if (recorded.error) return <p className="page error">{recorded.error.message}</p>;
@@ -130,7 +133,7 @@ export const RecordedDetailPage = () => {
               recorded={item}
               channelName={channelName}
               playback={playbackRef}
-              cm={cm.ranges}
+              cm={noCm ? undefined : cm.ranges}
               onPosition={(position) => {
                 positionRef.current = { fileId: playingFile.id, position };
               }}

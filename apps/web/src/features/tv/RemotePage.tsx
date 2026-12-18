@@ -38,6 +38,7 @@ import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { SignalBars } from '../player/SignalBars.tsx';
 import { TvControlBar, useTvPlayback } from './TvControlBar.tsx';
 import { TvPreview } from './TvPreview.tsx';
+import { useTvCmDetection } from './tvPreferences.ts';
 import { useTvCm } from './useTvCm.ts';
 
 /**
@@ -156,7 +157,9 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   const program = broadcasting.data?.find((s) => s.channel.id === tv.channelId)?.programs[0];
   // 手元に TV と同じ場面の映像を出すか（このブラウザに覚える）
   const [preview, setPreview] = useStoredFlag('kagami.tv.preview');
-  const cm = useTvCm(tv);
+  // TV の「CM 検出」。オフなら CM の区間を頼まず、再生バーの印と「CM をスキップ」も出さない
+  const cmDetection = useTvCmDetection(tv);
+  const cm = useTvCm(tv, cmDetection.value);
 
   return (
     <div className="flex flex-col gap-4">
@@ -222,6 +225,11 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
           {control.error.message}
         </p>
       )}
+      {cmDetection.error && (
+        <p role="alert" className="error text-sm">
+          {cmDetection.error}
+        </p>
+      )}
 
       {/* プレイヤーと同じ操作部。ライブのタイムシフトも録画も、同じ操作で動かす */}
       <TvControlBar
@@ -232,6 +240,7 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         send={send}
         preview={{ on: preview, onToggle: () => setPreview(!preview) }}
         cm={cm}
+        cmDetection={cmDetection}
       >
         {preview && tv.power && (
           <TvPreview tv={tv} programStart={program?.startAt} programEnd={program?.endAt} />

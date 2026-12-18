@@ -8,6 +8,7 @@ import {
   Gauge,
   History,
   type LucideIcon,
+  ScanSearch,
   SlidersHorizontal,
   UnfoldHorizontal,
 } from 'lucide-react';
@@ -49,6 +50,7 @@ export const SettingsMenu = ({
   clock,
   beforeProgram,
   unrecorded,
+  cmDetection,
   onClose,
 }: {
   audio: AudioSetting | undefined;
@@ -59,6 +61,8 @@ export const SettingsMenu = ({
   beforeProgram?: ToggleSetting;
   /** 録画で、録っていない部分まで再生バーを伸ばすか */
   unrecorded?: ToggleSetting;
+  /** CM の区間を使うか（再生バーの印、スキップ、音量と明るさ）。CM の流れないチャンネルでは渡さない */
+  cmDetection?: ToggleSetting;
   onClose: () => void;
 }) => {
   const [panel, setPanel] = useState<Panel>('root');
@@ -90,6 +94,14 @@ export const SettingsMenu = ({
               label={t('player.unrecorded')}
               value={unrecorded.value}
               onChange={unrecorded.onChange}
+            />
+          )}
+          {cmDetection && (
+            <ToggleItem
+              icon={ScanSearch}
+              label={t('player.cmDetection')}
+              value={cmDetection.value}
+              onChange={cmDetection.onChange}
             />
           )}
           {audio && (
