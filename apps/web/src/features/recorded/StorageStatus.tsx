@@ -3,6 +3,7 @@ import { useStorages } from '../../api/epgstation/queries.ts';
 import { type StorageAction, useStorageStatus } from '../../api/kagami/storage.ts';
 import { type MessageKey, t } from '../../i18n/index.ts';
 import { formatBytes } from '../../lib/format.ts';
+import { STORAGE_HIGH_RATIO, storageGauge } from '../../lib/storageGauge.ts';
 import { formatDate, formatTime } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 
@@ -24,18 +25,26 @@ export const StorageSummary = () => {
   const storages = useStorages();
   const disk = storages.data?.items[0];
   const limit = status.data?.limit;
+  const gauge =
+    status.data && limit
+      ? storageGauge({ used: status.data.used, limit: limit.bytes, available: disk?.available })
+      : undefined;
 
   return (
     <div className="storages">
       {status.data && (
         <div className="storage">
-          {limit && limit.bytes > 0 && (
-            <meter
-              min={0}
-              max={limit.bytes}
-              value={Math.min(status.data.used, limit.bytes)}
-              high={limit.bytes * 0.9}
-            />
+          {gauge && (
+            <span className="storage-gauge">
+              <meter min={0} max={1} value={gauge.used} high={STORAGE_HIGH_RATIO} />
+              {/* ディスクの空きが足りず、上限まで録画できない分。<meter> は区切りを 1 つしか描けないので重ねる */}
+              {gauge.unreachable > 0 && (
+                <span
+                  className="storage-gauge-unreachable"
+                  style={{ width: `${gauge.unreachable * 100}%` }}
+                />
+              )}
+            </span>
           )}
           <span className="list-meta">
             {t('storage.used', { size: formatBytes(status.data.used) })}

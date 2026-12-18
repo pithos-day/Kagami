@@ -1116,8 +1116,26 @@
     gap: 0.5rem;
   }
 
-  .storage meter {
+  /* 録画の合計のゲージ。ディスクの空きが足りない分を、<meter> の右に重ねる */
+  .storage-gauge {
+    position: relative;
+    display: flex;
+    flex: none;
+  }
+
+  /* Chromium は <meter> の高さの中央の半分にバーを描く。重ねる分がずれないよう、4 で割り切れる高さにする */
+  .storage-gauge meter {
     width: 8rem;
+    height: 16px;
+  }
+
+  .storage-gauge-unreachable {
+    position: absolute;
+    top: 25%;
+    right: 0;
+    height: 50%;
+    /* <meter> の地はテーマによらず明るいグレーなので、色は固定する */
+    background: repeating-linear-gradient(-45deg, #9c9c9c 0 1.5px, #d2d2d2 1.5px 4px);
   }
 
   /* 1 ページの件数（24）が割り切れるよう、列は 4 つまで（1〜4 列）にする */
