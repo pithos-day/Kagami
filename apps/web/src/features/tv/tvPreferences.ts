@@ -18,14 +18,11 @@ type TvPreferenceStore = {
   key: string;
   /** TV に保存した値（なければ null で既定）を入れる */
   applyRemote: (stored: string | null) => void;
-  /** このブラウザでのいまの値を、保存する形の文字列にする（自分の設定を TV に写すとき） */
-  current: () => string;
 };
 
 const entry = <T>(store: StoredStore<T>): TvPreferenceStore => ({
   key: store.key,
   applyRemote: store.applyRemote,
-  current: () => store.serialize(store.get()),
 });
 
 /** TV の外観設定の項目と、その値を持つ設定（プレイヤーと同じもの） */

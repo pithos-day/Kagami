@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { Slider } from '../../components/ui/slider.tsx';
 import { t } from '../../i18n/index.ts';
-import { settingDefaults, tvPreferenceKeys } from '../../lib/settingDefaults.ts';
+import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { type SettingTarget, SettingTargetProvider, useSetting } from '../../lib/settingTarget.tsx';
 import { clockSetting } from '../player/playerPrefs.ts';
 import { CommentSettings } from '../settings/AppearancePage.tsx';
@@ -17,7 +17,7 @@ import {
   CmDetectionSettings,
   CmEffectSettings,
 } from '../settings/CmEffectSettings.tsx';
-import { syncDelaySetting, tvPreferenceStores } from './tvPreferences.ts';
+import { syncDelaySetting } from './tvPreferences.ts';
 
 /** 変えてから server に送るまで（ms）。スライダーを動かす間に何度も送らない */
 const PUSH_DELAY = 400;
@@ -34,7 +34,6 @@ export const TvAppearancePage = () => {
   const [pending, setPending] = useState<Record<string, string>>({});
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const [error, setError] = useState<string>();
-  const [copying, setCopying] = useState(false);
   useEffect(() => {
     const current = timers.current;
     return () => {
@@ -74,22 +73,6 @@ export const TvAppearancePage = () => {
       );
     },
   };
-  // 自分の外観設定（このブラウザで使っている値）を、この TV に写す
-  const copyMine = async () => {
-    setCopying(true);
-    try {
-      await Promise.all(
-        tvPreferenceKeys.map((key) =>
-          putTvPreference(tv.id, key, tvPreferenceStores[key].current()),
-        ),
-      );
-      setError(undefined);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setCopying(false);
-    }
-  };
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
@@ -101,14 +84,6 @@ export const TvAppearancePage = () => {
         title={t('tv.appearance.title', { name: tv.name })}
         description={t('tv.appearance.description')}
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" disabled={copying} onClick={() => void copyMine()}>
-            {t('tv.appearance.copy')}
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            {t('tv.appearance.copy.description')}
-          </span>
-        </div>
         {error && (
           <p role="alert" className="error text-sm">
             {error}

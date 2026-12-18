@@ -595,8 +595,6 @@ export const ja = {
   'tv.appearance.description':
     'この TV に出す実況コメントの見た目や、CM の間の処理を変えます。変えるとすぐ TV に効きます',
   'tv.appearance.notFound': 'TV が見つかりません。登録が消された可能性があります',
-  'tv.appearance.copy': '自分の外観設定をコピー',
-  'tv.appearance.copy.description': 'このブラウザで使っている外観設定を、この TV にも使います',
   'tv.appearance.clock': '時計',
   'tv.appearance.clock.description': '録画を流すとき、放送当時の時刻を右上に出します',
   'tv.remote.channels': 'チャンネル',
