@@ -3,6 +3,7 @@ import { t } from '../../i18n/index.ts';
 import { CmSettings } from './CmSettings.tsx';
 import { EncodingSettings } from './EncodingSettings.tsx';
 import { HistorySettings } from './HistorySettings.tsx';
+import { LiveThumbnailSettings } from './LiveThumbnailSettings.tsx';
 import { StorageSettings } from './StorageSettings.tsx';
 import { NewUserSettings, UsersSettings } from './UsersSettings.tsx';
 
@@ -17,6 +18,12 @@ export const StoragePage = () => (
 export const HistorySettingsPage = () => (
   <SettingsPage title={t('appSettings.history')}>
     <HistorySettings />
+  </SettingsPage>
+);
+
+export const OnAirSettingsPage = () => (
+  <SettingsPage title={t('appSettings.onAir')}>
+    <LiveThumbnailSettings />
   </SettingsPage>
 );
 

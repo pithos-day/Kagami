@@ -416,14 +416,23 @@ func (rt Runtime) openLive(ctx context.Context, channelID int64) (io.ReadCloser,
 // OpenService は Mirakurun からサービスのストリームを受け取る。応答ヘッダーが返るまでが選局待ち。
 // decode が false ならスクランブルを解除しない（受信状況を測るだけのとき）
 func (rt Runtime) OpenService(ctx context.Context, channelID int64, decode bool) (io.ReadCloser, error) {
+	return rt.openService(ctx, channelID, decode, "", rt.TuneTimeout)
+}
+
+// openService は OpenService と同じ。agent があれば User-Agent にして（Mirakurun の /api/tuners の users[].agent に出る）、
+// 選局を tune まで待つ
+func (rt Runtime) openService(ctx context.Context, channelID int64, decode bool, agent string, tune time.Duration) (io.ReadCloser, error) {
 	url := rt.MirakurunURL + servicePath(channelID, decode)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("X-Mirakurun-Priority", strconv.Itoa(rt.MirakurunPriority))
+	if agent != "" {
+		req.Header.Set("User-Agent", agent)
+	}
 
-	client := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: rt.TuneTimeout}}
+	client := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: tune}}
 	res, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

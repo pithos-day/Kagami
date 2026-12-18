@@ -30,7 +30,7 @@ const REASON_LABEL = {
  * 広い画面では右側に放送中の番組を出す
  */
 export const HomePage = () => (
-  <section className="mx-auto grid max-w-[110rem] gap-6 p-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <section className="mx-auto grid max-w-[110rem] gap-6 p-4 xl:grid-cols-[minmax(0,1fr)_29rem]">
     <div className="flex min-w-0 flex-col gap-6">
       <HomeHero />
       {/* テレビにつないだ視聴用ページの状態。押すとスマホから操作するページへ移る */}

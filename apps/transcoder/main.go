@@ -101,7 +101,13 @@ func run(logger *slog.Logger) error {
 		return rt.Start(src, q, dir)
 	}, cfg.WorkDir, cfg.SessionTimeout, logger)
 	defer sessions.Close()
-	sessions.SetTunerBusy(func(channelID int64) bool { return rt.TunersBusy(logger, channelID) })
+	// 放送中の番組のサムネイルを取る受信は、視聴が始まるときに打ち切る（視聴と同じ優先度なので、Mirakurun は譲らせてくれない）。
+	// 空きを数えるときは使っていないものとして数えるので、サムネイルのために流しておく再生を止めることはない
+	snapshots := media.NewSnapshotter(rt)
+	sessions.SetTunerBusy(func(channelID int64) bool {
+		snapshots.Yield()
+		return rt.TunersBusy(logger, channelID)
+	})
 	sessions.SetLinger(cfg.LiveLinger)
 	// 録画中のチャンネルは、既定の画質で巻き戻し用のセグメントを作り続ける
 	feedQuality, _ := qualities.Find(media.DefaultQuality)
@@ -155,7 +161,11 @@ func run(logger *slog.Logger) error {
 	mux.Handle("/archive/", archives.Handler())
 	mux.Handle("/clips/", clips.Handler())
 	mux.Handle("GET /api/play/window/", api.NewWindowHandler(ts))
-	probe := startAntenna(ctx, cfg, rt, sessions, logger)
+	probe := startAntenna(ctx, cfg, rt, func(channelID int64) {
+		snapshots.Yield()
+		sessions.YieldTuner(channelID)
+	}, logger)
+	mux.Handle("GET /snapshot/{channelId}", api.NewSnapshotHandler(snapshots.Take, logger))
 	// 録画の再生バーのスプライト画像。録画を開いたときに 1 本ずつ作る（設定で止めたら 1 枚ずつ作る）
 	var storyboards api.Storyboards
 	if effective.Preview.Recorded == encoding.Prebuilt {
@@ -186,13 +196,14 @@ func run(logger *slog.Logger) error {
 }
 
 // startAntenna はアンテナの調整（チャンネルの受信状況を測る）を動かし始める
-func startAntenna(ctx context.Context, cfg config.Config, rt media.Runtime, sessions *session.Manager, logger *slog.Logger) *antenna.Prober {
+// yield はチューナーを空けさせる（受信を続けているだけの変換と、サムネイルを取る受信を止める）
+func startAntenna(ctx context.Context, cfg config.Config, rt media.Runtime, yield func(channelID int64), logger *slog.Logger) *antenna.Prober {
 	// アンテナの調整では、スクランブルを解除せずにパケットを数えるだけにする
 	// 画面は裏のタブでも 1 秒ごとに聞きに来るが、Chrome は裏のタブが続くとタイマーを 1 分に 1 回まで間引くので、
 	// それより長く待ってからやめる（ページを閉じたときは画面が止めるよう知らせる）
 	probe := antenna.New(func(ctx context.Context, id int64) (io.ReadCloser, error) {
 		return rt.OpenService(ctx, id, false)
-	}, sessions.YieldTuner, 90*time.Second, logger)
+	}, yield, 90*time.Second, logger)
 	probe.SetUsage(rt.ServiceUsage)
 	// チューナーの C/N（任意）。tuner-signal を起動して TUNER_SIGNAL_URL を設定したときだけ
 	if cfg.TunerSignalURL != "" {

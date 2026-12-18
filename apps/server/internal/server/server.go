@@ -66,7 +66,9 @@ type Config struct {
 	ArchiveTSRetention time.Duration
 	// Programs は終わった番組を残しておく（nil なら番組表に足さない）
 	Programs *ProgramArchive
-	Logger   *slog.Logger
+	// LiveThumbnails は集めた放送中の番組のサムネイル（nil なら集めず、何も配らない）
+	LiveThumbnails *LiveThumbnails
+	Logger         *slog.Logger
 	// TVAgentDir は配る kagami-tv のバイナリ（kagami-tv-linux-arm64 など）の置き場所（空なら /usr/local/share/kagami-tv）
 	TVAgentDir string
 	// TVOfflineGrace は視聴用ページとの接続が切れてから TV をオフにするまでの時間（0 なら 90 秒）
@@ -215,6 +217,10 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PUT /api/kagami/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.putPreference)))
 	mux.Handle("GET /api/kagami/history-settings", srv.requireUser(http.HandlerFunc(srv.historySettings)))
 	mux.Handle("PUT /api/kagami/history-settings", srv.requireAdmin(http.HandlerFunc(srv.updateHistorySettings)))
+	mux.Handle("GET /api/kagami/live-thumbnails", srv.requireUser(http.HandlerFunc(srv.liveThumbnails)))
+	mux.Handle("GET /api/kagami/live-thumbnails/{channelId}", srv.requireUser(http.HandlerFunc(srv.liveThumbnailImage)))
+	mux.Handle("GET /api/kagami/live-thumbnail-settings", srv.requireAdmin(http.HandlerFunc(srv.liveThumbnailSettings)))
+	mux.Handle("PUT /api/kagami/live-thumbnail-settings", srv.requireAdmin(http.HandlerFunc(srv.updateLiveThumbnailSettings)))
 	mux.Handle("GET /api/kagami/experimental", srv.requireUser(http.HandlerFunc(srv.experimental)))
 	mux.Handle("PUT /api/kagami/experimental", srv.requireAdmin(http.HandlerFunc(srv.updateExperimental)))
 

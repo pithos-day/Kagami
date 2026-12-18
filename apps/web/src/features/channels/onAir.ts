@@ -32,6 +32,19 @@ export const nextProgramEnd = (programs: readonly Program[], fetchedAt: number) 
     undefined,
   );
 
+/**
+ * channelId のいまの番組のサムネイル。いまの番組が始まる前に取ったものは、前の番組の絵なので出さない。
+ * 放送休止中（program なし）も出さない
+ */
+export const freshThumbnail = <T extends { channelId: number; at: number }>(
+  thumbnails: readonly T[] | undefined,
+  channelId: number,
+  program: Program | undefined,
+): T | undefined => {
+  if (!program) return undefined;
+  return thumbnails?.find((t) => t.channelId === channelId && t.at >= program.startAt);
+};
+
 type Channel = { id: number };
 
 /**

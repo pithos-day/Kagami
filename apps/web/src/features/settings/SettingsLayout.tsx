@@ -8,6 +8,7 @@ import {
   Megaphone,
   Palette,
   RadioTower,
+  Tv,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ const GROUPS: Group[] = [
     items: [
       { to: '/settings/storage', label: 'appSettings.storage', icon: HardDrive },
       { to: '/settings/history', label: 'appSettings.history', icon: History },
+      { to: '/settings/on-air', label: 'appSettings.onAir', icon: Tv },
       { to: '/settings/encoding', label: 'appSettings.encoding', icon: Clapperboard },
       { to: '/settings/cm', label: 'appSettings.cm', icon: Megaphone },
       { to: '/settings/users', label: 'appSettings.users', icon: Users },

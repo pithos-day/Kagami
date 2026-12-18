@@ -1,20 +1,26 @@
 import { cn } from 'cn';
 import { MessageSquareOff, MessageSquareText } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
+import {
+  type LiveThumbnail,
+  liveThumbnailUrl,
+  useLiveThumbnails,
+} from '../../api/kagami/liveThumbnails.ts';
 import { t } from '../../i18n/index.ts';
 import { formatTime } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { type OnAirJikkyo, onAirJikkyo } from '../jikkyo/match.ts';
 import { useJikkyoChannels } from '../jikkyo/useJikkyo.ts';
 import { ChannelLogo } from './ChannelLogo.tsx';
-import { nextProgramEnd, onAirItems, programProgress } from './onAir.ts';
+import { freshThumbnail, nextProgramEnd, onAirItems, programProgress } from './onAir.ts';
 import { useChannelFilter } from './useChannelFilter.ts';
 
 /**
  * いま放送中の番組をチャンネルごとに並べる（視聴ページの右側とトップページのサイドパネル）。
  * 放送していない本チャンネルは「放送休止中」として出す。
+ * server がサムネイルを集めていれば、ロゴの位置にサムネイルを出して、ロゴは局名の左に小さく出す。
  * onSelect を渡すと、視聴ページへ移る代わりに選んだチャンネルを知らせる（TV のリモコン）
  */
 export const OnAirList = ({
@@ -32,6 +38,9 @@ export const OnAirList = ({
   const channels = useChannels();
   const { isShown, isMain } = useChannelFilter();
   const now = useNow(30 * 1000);
+  // サムネイルを集めていない（設定で止めている、チューナーが足りない）ときは、ロゴだけの並びにする
+  const thumbnails = useLiveThumbnails().data;
+  const withThumbnails = (thumbnails?.length ?? 0) > 0;
 
   const items = onAirItems(broadcasting.data ?? [], channels.data, now, { isShown, isMain });
 
@@ -62,9 +71,28 @@ export const OnAirList = ({
         );
         const content = (
           <>
-            <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />
+            {withThumbnails ? (
+              <OnAirThumbnail
+                channel={channel}
+                thumbnail={freshThumbnail(thumbnails, channel.id, program)}
+              />
+            ) : (
+              <ChannelLogo
+                channelId={channel.id}
+                name={channel.name}
+                hasLogo={channel.hasLogoData}
+              />
+            )}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {withThumbnails && (
+                  <ChannelLogo
+                    channelId={channel.id}
+                    name={channel.name}
+                    hasLogo={channel.hasLogoData}
+                    className="h-4 rounded-sm text-[0.5rem]"
+                  />
+                )}
                 <p className="min-w-0 truncate">
                   {channel.name}
                   {program && `　${formatTime(program.startAt)}〜${formatTime(program.endAt)}`}
@@ -109,6 +137,38 @@ export const OnAirList = ({
         );
       })}
     </ul>
+  );
+};
+
+/**
+ * いまの番組のサムネイル。まだ取れていない・放送休止中・読めなかったときは、同じ大きさの枠にロゴを出す
+ * （サムネイルが取れたときに行の高さや文字の位置が動かないようにする）
+ */
+const OnAirThumbnail = ({
+  channel,
+  thumbnail,
+}: {
+  channel: { id: number; name: string; hasLogoData: boolean };
+  thumbnail: LiveThumbnail | undefined;
+}) => {
+  // 読めなかったサムネイルの取った時刻。取り直されたら（時刻が変わったら）また読む
+  const [failedAt, setFailedAt] = useState<number>();
+  // 行が高くなっても縦に引き伸ばされないよう、上に寄せて 16:9 のままにする
+  const box = 'aspect-video w-[6.5rem] shrink-0 self-start overflow-hidden rounded-md';
+  if (!thumbnail || thumbnail.at === failedAt) {
+    return (
+      <span className={cn(box, 'flex items-center justify-center bg-muted/50')}>
+        <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />
+      </span>
+    );
+  }
+  return (
+    <img
+      className={cn(box, 'object-cover')}
+      src={liveThumbnailUrl(thumbnail)}
+      alt=""
+      onError={() => setFailedAt(thumbnail.at)}
+    />
   );
 };
 

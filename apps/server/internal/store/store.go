@@ -103,6 +103,8 @@ type data struct {
 	Encoding *Encoding `json:"encoding,omitempty"`
 	// CM の検出の設定。未設定なら DefaultCMSettings
 	CMSettings *CMSettings `json:"cmSettings,omitempty"`
+	// 放送中の番組のサムネイルを集めるか（auto / on / off）。未設定なら DefaultLiveThumbnails
+	LiveThumbnails string `json:"liveThumbnails,omitempty"`
 	// 試験的な機能をアプリ全体で有効にするか（管理者が決める。既定はオフ）
 	Experimental bool `json:"experimental,omitempty"`
 	// ユーザーの ID → 表示の設定（項目 → 値）

@@ -124,6 +124,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		ArchiveDir:         filepath.Join(dataDir, "archive"),
 		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour)),
 		Programs:           programs,
+		LiveThumbnails:     server.NewLiveThumbnails(),
 		Logger:             logger,
 	}
 	server.FailUnfinishedClips(cfg, s)
@@ -149,6 +150,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepHistory(ctx, cfg, s)
 	go server.KeepPrograms(ctx, cfg)
 	go server.KeepCMLibrary(ctx, cfg, s)
+	go server.KeepLiveThumbnails(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()

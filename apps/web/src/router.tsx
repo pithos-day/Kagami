@@ -24,6 +24,7 @@ import {
   CmSettingsPage,
   EncodingPage,
   HistorySettingsPage,
+  OnAirSettingsPage,
   StoragePage,
   UsersPage,
 } from './features/settings/AdminSettingsPages.tsx';
@@ -109,6 +110,14 @@ export const router = createBrowserRouter([
             element: (
               <AdminOnly>
                 <HistorySettingsPage />
+              </AdminOnly>
+            ),
+          },
+          {
+            path: 'on-air',
+            element: (
+              <AdminOnly>
+                <OnAirSettingsPage />
               </AdminOnly>
             ),
           },

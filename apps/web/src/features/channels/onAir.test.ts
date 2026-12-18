@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { nextProgramEnd, onAirItems, onAirProgram, programProgress } from './onAir.ts';
+import {
+  freshThumbnail,
+  nextProgramEnd,
+  onAirItems,
+  onAirProgram,
+  programProgress,
+} from './onAir.ts';
 
 const at = (minute: number) => Date.UTC(2026, 11, 7, 12, minute);
 const news = { name: 'ニュース', startAt: at(0), endAt: at(30) };
@@ -73,5 +79,27 @@ describe('onAirItems', () => {
     expect(onAirItems([{ channel: tvh, programs: [news] }], undefined, at(10), filter)).toEqual([
       { channel: tvh, program: news },
     ]);
+  });
+});
+
+describe('freshThumbnail', () => {
+  const thumbnails = [
+    { channelId: 1, at: at(35) },
+    { channelId: 2, at: at(29) },
+  ];
+
+  it('いまの番組が始まってから取ったものを返す', () => {
+    expect(freshThumbnail(thumbnails, 1, drama)).toBe(thumbnails[0]);
+    expect(freshThumbnail([{ channelId: 1, at: at(30) }], 1, drama)).toBeDefined();
+  });
+
+  it('いまの番組が始まる前に取ったものは、前の番組の絵なので返さない', () => {
+    expect(freshThumbnail(thumbnails, 2, drama)).toBeUndefined();
+  });
+
+  it('放送休止中・まだ取れていない・一覧がまだないときは返さない', () => {
+    expect(freshThumbnail(thumbnails, 1, undefined)).toBeUndefined();
+    expect(freshThumbnail(thumbnails, 3, drama)).toBeUndefined();
+    expect(freshThumbnail(undefined, 1, drama)).toBeUndefined();
   });
 });

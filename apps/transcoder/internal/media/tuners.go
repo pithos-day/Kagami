@@ -27,6 +27,19 @@ type Tuners struct {
 	Groups []TunerGroup `json:"groups"`
 	// Type はチャンネルを指定して聞いたときの、そのチャンネルの放送波
 	Type string `json:"type,omitempty"`
+	// tuned はチューナーが選局している物理チャンネル（放送波とチャンネル）。同じ物理チャンネルならチューナーを増やさずに受信できる
+	tuned []physicalChannel
+}
+
+// physicalChannel は Mirakurun の物理チャンネル（GR の 19 など）
+type physicalChannel struct {
+	Type    string `json:"type"`
+	Channel string `json:"channel"`
+}
+
+// receiving は ch をいまどれかのチューナーが選局しているか
+func (t Tuners) receiving(ch physicalChannel) bool {
+	return ch.Channel != "" && slices.Contains(t.tuned, ch)
 }
 
 // TunerGroup は同じ放送波を受信できるチューナーの集まり
@@ -72,50 +85,48 @@ func (rt Runtime) TunersFor(ctx context.Context, channelID int64) (Tuners, error
 	if err != nil || channelID <= 0 {
 		return t, err
 	}
-	typ, err := rt.channelType(ctx, channelID)
-	if err != nil || typ == "" {
+	ch, err := rt.physicalChannel(ctx, channelID)
+	if err != nil || ch.Type == "" {
 		return t, nil
 	}
-	t.Type = typ
-	t.Total, t.Free = t.For(typ)
+	t.Type = ch.Type
+	t.Total, t.Free = t.For(ch.Type)
 	return t, nil
 }
 
-// channelTypes はチャンネルの放送波（Mirakurun の URL とチャンネル ID → GR など）。放送波は変わらないので覚えておく
-var channelTypes sync.Map
+// physicalChannels はチャンネルの物理チャンネル（Mirakurun の URL とチャンネル ID → GR の 19 など）。変わらないので覚えておく
+var physicalChannels sync.Map
 
-// channelType は channelID の放送波（GR・BS・CS など）を Mirakurun に聞く
-func (rt Runtime) channelType(ctx context.Context, channelID int64) (string, error) {
+// physicalChannel は channelID の放送波（GR・BS・CS など）と物理チャンネルを Mirakurun に聞く
+func (rt Runtime) physicalChannel(ctx context.Context, channelID int64) (physicalChannel, error) {
 	key := rt.MirakurunURL + "#" + strconv.FormatInt(channelID, 10)
-	if typ, ok := channelTypes.Load(key); ok {
-		return typ.(string), nil
+	if ch, ok := physicalChannels.Load(key); ok {
+		return ch.(physicalChannel), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.MirakurunURL+"/api/services/"+strconv.FormatInt(channelID, 10), nil)
 	if err != nil {
-		return "", err
+		return physicalChannel{}, err
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", err
+		return physicalChannel{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Mirakurun: %s", res.Status)
+		return physicalChannel{}, fmt.Errorf("Mirakurun: %s", res.Status)
 	}
 	var service struct {
-		Channel struct {
-			Type string `json:"type"`
-		} `json:"channel"`
+		Channel physicalChannel `json:"channel"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&service); err != nil {
-		return "", err
+		return physicalChannel{}, err
 	}
 	if service.Channel.Type != "" {
-		channelTypes.Store(key, service.Channel.Type)
+		physicalChannels.Store(key, service.Channel)
 	}
-	return service.Channel.Type, nil
+	return service.Channel, nil
 }
 
 // getTuners は Mirakurun の GET /api/tuners の本文を decode に渡す
@@ -137,15 +148,20 @@ func (rt Runtime) getTuners(ctx context.Context, decode func(io.Reader) error) e
 	return decode(res.Body)
 }
 
-// parseTuners は Mirakurun の GET /api/tuners を読む
+// parseTuners は Mirakurun の GET /api/tuners を読む。
+// 放送中の番組のサムネイルを取るだけの受信（SnapshotAgent）は、見る人が来たらすぐやめるので、使っていないものとして数える。
+// 使う人がいなくなったチューナーは、Mirakurun が 3 秒ほど選局したままにするが、だれでもすぐ使えるので空きに数える
 func parseTuners(r io.Reader) (Tuners, error) {
 	var tuners []struct {
-		Types  []string `json:"types"`
-		IsFree bool     `json:"isFree"`
-		Users  []struct {
+		Types       []string `json:"types"`
+		IsFree      bool     `json:"isFree"`
+		IsAvailable bool     `json:"isAvailable"`
+		Users       []struct {
+			Agent         string `json:"agent"`
 			StreamSetting struct {
-				NetworkID int64 `json:"networkId"`
-				ServiceID int64 `json:"serviceId"`
+				Channel   physicalChannel `json:"channel"`
+				NetworkID int64           `json:"networkId"`
+				ServiceID int64           `json:"serviceId"`
 			} `json:"streamSetting"`
 		} `json:"users"`
 	}
@@ -166,12 +182,24 @@ func parseTuners(r io.Reader) (Tuners, error) {
 			t.Groups = append(t.Groups, TunerGroup{Types: types})
 		}
 		t.Groups[i].Total++
-		if tuner.IsFree {
+		users := 0
+		for _, u := range tuner.Users {
+			if u.Agent != SnapshotAgent {
+				users++
+			}
+		}
+		if tuner.IsFree || (tuner.IsAvailable && users == 0) {
 			t.Free++
 			t.Groups[i].Free++
 		}
 		for _, u := range tuner.Users {
+			if u.Agent == SnapshotAgent {
+				continue
+			}
 			ss := u.StreamSetting
+			if !t.receiving(ss.Channel) && ss.Channel.Channel != "" {
+				t.tuned = append(t.tuned, ss.Channel)
+			}
 			if ss.ServiceID == 0 {
 				continue // サービスを選ばない受信（チャンネル全体）
 			}

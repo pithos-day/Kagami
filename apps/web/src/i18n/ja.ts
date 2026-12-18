@@ -325,6 +325,11 @@ export const ja = {
   'appSettings.history.retention': '保持期間',
   'appSettings.history.retention.days': '{days} 日',
   'appSettings.history.retention.unlimited': '無制限',
+  'appSettings.onAir': '放送中の番組',
+  'appSettings.onAir.thumbnails': 'サムネイル',
+  'appSettings.onAir.thumbnails.auto': '自動（チューナーが 2 本以上のとき集める）',
+  'appSettings.onAir.thumbnails.on': '集める',
+  'appSettings.onAir.thumbnails.off': '集めない',
   'appSettings.cm': 'CM',
   'appSettings.cm.harvest': '録画から CM を集める',
   'appSettings.cm.harvest.description':
