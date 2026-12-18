@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import {
   type StorageAction,
   useStorageStatus,
@@ -20,16 +20,14 @@ export const StorageSettings = () => {
   const status = useStorageStatus();
   const limit = status.data?.limit;
   const update = useUpdateStorageLimit();
-  const [gb, setGb] = useState('');
-  const [action, setAction] = useState<StorageAction>('block');
-  useEffect(() => {
-    if (!limit) return;
-    setGb(String(limit.bytes / GB));
-    setAction(limit.action);
-  }, [limit]);
+  // 手で変えるまでは null のままにして、保存済みの値をそのまま出す
+  const [editedGb, setGb] = useState<string | null>(null);
+  const [editedAction, setAction] = useState<StorageAction | null>(null);
+  const gb = editedGb ?? (limit ? String(limit.bytes / GB) : '');
+  const action = editedAction ?? limit?.action ?? 'block';
 
   const value = Number(gb);
-  const invalid = gb.trim() === '' || !Number.isFinite(value) || value < 0;
+  const invalid = !!limit && (gb.trim() === '' || !Number.isFinite(value) || value < 0);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -88,7 +86,7 @@ export const StorageSettings = () => {
             </select>
           </div>
         </div>
-        {limit && invalid && <p className="error m-0">{t('appSettings.storage.invalid')}</p>}
+        {invalid && <p className="error m-0">{t('appSettings.storage.invalid')}</p>}
         {update.error && <p className="error m-0">{update.error.message}</p>}
       </SettingsPanel>
     </form>
