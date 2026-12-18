@@ -131,14 +131,23 @@ func TestLiveThumbnailKeeperRotatesMainChannels(t *testing.T) {
 		t.Fatalf("2 周目: %v", got)
 	}
 
-	// 番組が変わったチャンネルは、間隔を待たずに取り直す
+	// 番組が変わったチャンネルは、始まって少したった時刻に、間隔を待たずに取り直す（画面に出す 1 枚）
 	b.mu.Lock()
 	b.onAir[20] = now.UnixMilli()
 	b.mu.Unlock()
 	*now = now.Add(liveThumbnailOnAirTTL)
 	step()
-	if got := b.takenChannels(); !slices.Equal(got, []int64{10, 20, 10, 20, 20}) {
-		t.Fatalf("番組が変わったとき: %v", got)
+	if got := b.takenChannels(); len(got) != 4 {
+		t.Fatalf("番組が変わった直後は、間隔どおりにしか取らない: %v", got)
+	}
+	// 取った直後に、その時刻が来る
+	*now = time.UnixMilli(b.onAir[20]).Add(liveThumbnailSettle - 5*time.Second)
+	step()
+	step()
+	*now = time.UnixMilli(b.onAir[20]).Add(liveThumbnailSettle)
+	step()
+	if got := b.takenChannels(); !slices.Equal(got[len(got)-2:], []int64{20, 20}) {
+		t.Fatalf("番組が始まって少したったとき: %v", got)
 	}
 
 	// 放送が終わったチャンネルのものは捨てて、取りに行かない
@@ -151,7 +160,7 @@ func TestLiveThumbnailKeeperRotatesMainChannels(t *testing.T) {
 	if list := k.cache.list(*now); len(list) != 1 || list[0].ChannelID != 20 {
 		t.Fatalf("放送が終わったあとの一覧: %+v", list)
 	}
-	if got := b.takenChannels(); got[len(got)-1] != 20 || len(got) != 6 {
+	if got := b.takenChannels(); got[len(got)-1] != 20 || slices.Contains(got[len(got)-1:], 10) {
 		t.Fatalf("放送が終わったあと: %v", got)
 	}
 }

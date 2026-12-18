@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { MessageSquareOff, MessageSquareText, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
@@ -15,7 +15,13 @@ import { useNow } from '../../lib/useNow.ts';
 import { type OnAirJikkyo, onAirJikkyo } from '../jikkyo/match.ts';
 import { useJikkyoChannels } from '../jikkyo/useJikkyo.ts';
 import { ChannelLogo } from './ChannelLogo.tsx';
-import { freshThumbnail, nextProgramEnd, onAirItems, programProgress } from './onAir.ts';
+import {
+  nextProgramEnd,
+  onAirItems,
+  type PinnedThumbnail,
+  pinThumbnails,
+  programProgress,
+} from './onAir.ts';
 import { receptionLabel } from './reception.ts';
 import { useChannelFilter } from './useChannelFilter.ts';
 
@@ -47,6 +53,17 @@ export const OnAirList = ({
 
   const items = onAirItems(broadcasting.data ?? [], channels.data, now, { isShown, isMain });
 
+  // 出すサムネイルは番組ごとに 1 枚に固定する（取り直されるたびに絵が変わると落ち着かない）。
+  // 前に選んだものを覚えておき、番組が変わったチャンネルだけ、新しい番組の 1 枚が届いたときに替える。ページを開き直すと選び直す
+  const pinned = useRef(new Map<number, PinnedThumbnail<LiveThumbnail>>());
+  pinned.current = pinThumbnails(
+    pinned.current,
+    thumbnails,
+    items.flatMap(({ channel, program }) =>
+      program ? [{ channelId: channel.id, startAt: program.startAt }] : [],
+    ),
+  );
+
   // 番組が終わったらすぐ再取得して次の番組を取る（定期の再取得を待たない）
   const { dataUpdatedAt, refetch } = broadcasting;
   const nextEnd = nextProgramEnd(
@@ -77,7 +94,7 @@ export const OnAirList = ({
             {withThumbnails ? (
               <OnAirThumbnail
                 channel={channel}
-                thumbnail={freshThumbnail(thumbnails, channel.id, program)}
+                thumbnail={pinned.current.get(channel.id)?.thumbnail}
               />
             ) : (
               <ChannelLogo
@@ -145,7 +162,7 @@ export const OnAirList = ({
 };
 
 /**
- * いまの番組のサムネイル。まだ取れていない・放送休止中・読めなかったときは、同じ大きさの枠にロゴを出す
+ * チャンネルに出すサムネイル。まだ取れていない・放送休止中・読めなかったときは、同じ大きさの枠にロゴを出す
  * （サムネイルが取れたときに行の高さや文字の位置が動かないようにする）
  */
 const OnAirThumbnail = ({

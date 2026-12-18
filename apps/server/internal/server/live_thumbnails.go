@@ -22,6 +22,9 @@ const (
 	liveThumbnailTick = 2 * time.Second
 	// 同じチャンネルを取り直す間隔
 	liveThumbnailInterval = time.Minute
+	// 番組が始まってから、画面に出す 1 枚を取るまでの時間。始まった直後は CM やオープニングになりやすい。
+	// 画面の channels/onAir.ts の THUMBNAIL_SETTLE_MS と同じ
+	liveThumbnailSettle = 2 * time.Minute
 	// チューナーを使えなかったチャンネルを試し直すまでの時間
 	liveThumbnailBusyRetry = 15 * time.Second
 	// 取れなかったチャンネル（停波、受信できないなど）と、チューナーが足りないときに試し直すまでの時間。
@@ -100,7 +103,7 @@ func (l *LiveThumbnails) clear() {
 
 type liveThumbnailInfo struct {
 	ChannelID int64 `json:"channelId"`
-	// At は取った時刻（ミリ秒）。画面は、いまの番組が始まる前に取ったものを出さない
+	// At は取った時刻（ミリ秒）。画面は、いまの番組が始まって liveThumbnailSettle たってから取ったものを、その番組の 1 枚にする
 	At int64 `json:"at"`
 }
 
@@ -291,7 +294,7 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 	return nil
 }
 
-// next は次に取るチャンネル。まだないもの・いまの番組が始まる前に取ったものを先に、あとは古い順に選ぶ。
+// next は次に取るチャンネル。まだないもの・いまの番組の出せる 1 枚がまだないものを先に、あとは古い順に選ぶ。
 // 取ってから liveThumbnailInterval たっていないものと、試し直すのを待っているものは選ばない
 func (k *liveThumbnailKeeper) next(now time.Time) (int64, bool) {
 	var best int64
@@ -305,7 +308,8 @@ func (k *liveThumbnailKeeper) next(now time.Time) (int64, bool) {
 		// まだないものは at がゼロ（一番古い）
 		t, _ := k.cache.get(ch)
 		at := t.at
-		if at.UnixMilli() < startAt {
+		// 画面が番組の 1 枚にするのは、番組が始まって liveThumbnailSettle たってから取ったもの。その時刻が来たら待たずに取り直す
+		if settled := startAt + liveThumbnailSettle.Milliseconds(); at.UnixMilli() < settled && now.UnixMilli() >= settled {
 			at = time.Time{}
 		}
 		if !at.IsZero() && now.Sub(at) < liveThumbnailInterval {

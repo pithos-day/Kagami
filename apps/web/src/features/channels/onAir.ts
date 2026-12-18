@@ -33,16 +33,48 @@ export const nextProgramEnd = (programs: readonly Program[], fetchedAt: number) 
   );
 
 /**
- * channelId のいまの番組のサムネイル。いまの番組が始まる前に取ったものは、前の番組の絵なので出さない。
- * 放送休止中（program なし）も出さない
+ * 番組が始まってから、サムネイルを出すまでの時間。始まった直後は CM やオープニングになりやすいので、少したってから取ったものを出す。
+ * server の liveThumbnailSettle と同じ（server はこの時刻に合わせて取り直す）
  */
-export const freshThumbnail = <T extends { channelId: number; at: number }>(
+export const THUMBNAIL_SETTLE_MS = 2 * 60 * 1000;
+
+type Thumbnail = { channelId: number; at: number };
+/**
+ * チャンネルに出しているサムネイル。programStartAt は、それをその番組の 1 枚として選んだ番組の開始時刻。
+ * ないものは仮に出しているもの（前の番組の絵や、始まった直後の絵）で、番組の 1 枚が届いたら差し替える
+ */
+export type PinnedThumbnail<T extends Thumbnail> = { thumbnail: T; programStartAt?: number };
+
+/**
+ * チャンネルごとに出すサムネイルを決め直す（チャンネル ID → 出すもの）。
+ * サムネイルは 1 分ごとに取り直されるが、絵が頻繁に変わると落ち着かないので、番組ごとに 1 枚に固定する。
+ * - 番組の 1 枚は、番組が始まって THUMBNAIL_SETTLE_MS たってから取ったもの。選んだら、その番組のあいだは変えない
+ * - 番組が変わっても、新しい番組の 1 枚が届くまでは前に出していたもの（pinned）のままにする
+ * - ページを開いたときにまだ番組の 1 枚がなければ、届いているものを仮に出しておく
+ * 放送休止中（番組なし）のチャンネルには出さない
+ */
+export const pinThumbnails = <T extends Thumbnail>(
+  pinned: ReadonlyMap<number, PinnedThumbnail<T>>,
   thumbnails: readonly T[] | undefined,
-  channelId: number,
-  program: Program | undefined,
-): T | undefined => {
-  if (!program) return undefined;
-  return thumbnails?.find((t) => t.channelId === channelId && t.at >= program.startAt);
+  programs: readonly { channelId: number; startAt: number }[],
+): Map<number, PinnedThumbnail<T>> => {
+  const next = new Map<number, PinnedThumbnail<T>>();
+  for (const { channelId, startAt } of programs) {
+    const current = pinned.get(channelId);
+    if (current?.programStartAt === startAt) {
+      next.set(channelId, current);
+      continue;
+    }
+    const latest = thumbnails?.find((t) => t.channelId === channelId);
+    if (latest && latest.at >= startAt + THUMBNAIL_SETTLE_MS) {
+      next.set(channelId, { thumbnail: latest, programStartAt: startAt });
+    } else if (current) {
+      next.set(channelId, current);
+    } else if (latest) {
+      next.set(channelId, { thumbnail: latest });
+    }
+  }
+  return next;
 };
 
 type Channel = { id: number };
