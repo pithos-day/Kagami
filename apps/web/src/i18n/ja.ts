@@ -737,7 +737,6 @@ export const ja = {
   'reception.failed': '受信できませんでした',
   'reception.cn.bad': '受信が弱い',
   'reception.cn.weak': '受信がやや弱い',
-  'reception.cn': 'C/N {cn} dB',
   'comments.checking.recorded': '保存したコメントを確認しています',
   'comments.recorded.pending': '録画が終わるとコメントを保存します',
   'comments.recorded.none':
