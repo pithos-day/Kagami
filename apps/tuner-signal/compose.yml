@@ -1,20 +1,24 @@
 # チューナーの C/N を読んで transcoder に渡す（任意）。.env の COMPOSE_PROFILES に tuner-signal を足すと起動する。
-# いまは MB8AC031-Driver のフォーク（pithos-day/MB8AC031-Driver）で動く GV-M2TV だけに対応する
+# 対応するチューナーは、MB8AC031-Driver のフォーク（pithos-day/MB8AC031-Driver）で動く GV-M2TV と、
+# px4_drv で動くチューナー（受信している recpt1 が書くファイルを読む。tuner-signal の README）
 services:
   tuner-signal:
     # 別のリポジトリ（pithos-day/tuner-signal）のタグからビルドする
-    build: https://github.com/pithos-day/tuner-signal.git#v0.1.0
+    build: https://github.com/pithos-day/tuner-signal.git#v0.2.0
     image: kagami-tuner-signal:local
     container_name: kagami-tuner-signal
     profiles: [tuner-signal]
     environment:
       TZ: Asia/Tokyo
       TUNER_SIGNAL_LISTEN: :8084
-      # Mirakurun のチューナーの名前（/api/tuners の name）=種類:引数 をカンマで区切る。例: GV-M2TV=mb8:m2tv
+      # Mirakurun のチューナーの名前（/api/tuners の name）=種類:引数 をカンマで区切る。
+      # 例: GV-M2TV=mb8:m2tv / PX-Q3PE5-T1=file:/run/tuner-signal/PX-Q3PE5-T1
       TUNER_SIGNAL_TUNERS: ${TUNER_SIGNAL_TUNERS:-}
-    # USB のチューナーを読む（抜き差ししても使えるように /dev/bus/usb ごとつなぐ）
     volumes:
+      # USB のチューナーを読む（抜き差ししても使えるように /dev/bus/usb ごとつなぐ）
       - /dev/bus/usb:/dev/bus/usb
+      # 種類 file のチューナー: Mirakurun の recpt1 が --signal-file で書く場所（Mirakurun のコンテナにも同じ場所をつなぐ）
+      - ${TUNER_SIGNAL_DIR:-/run/tuner-signal}:/run/tuner-signal:ro
     device_cgroup_rules:
       - "c 189:* rmw"
     healthcheck:
