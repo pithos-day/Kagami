@@ -26,7 +26,6 @@ export const ExperimentalSettings = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         title={t('experimental.admin.app')}
-        description={t('appSettings.experimental.description')}
         footer={
           <>
             {update.isSuccess && (

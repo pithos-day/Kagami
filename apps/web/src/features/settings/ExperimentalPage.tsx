@@ -14,7 +14,7 @@ import { ExperimentalSettings } from './ExperimentalSettings.tsx';
 export const ExperimentalPage = () => {
   const isAdmin = useIsAdmin();
   return (
-    <SettingsPage title={t('settings.experimental')} description={t('experimental.description')}>
+    <SettingsPage title={t('settings.experimental')}>
       <ShowSetting isAdmin={isAdmin} />
       {isAdmin && (
         <>

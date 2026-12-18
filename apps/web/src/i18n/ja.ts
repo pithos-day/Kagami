@@ -273,9 +273,7 @@ export const ja = {
 
   // アカウント設定
   'account.title': 'アカウント設定',
-  'account.description': 'ほかのユーザーに見える名前とアイコン、ログインの設定です。',
   'account.profile': 'プロフィール',
-  'account.profile.description': '予約や視聴中の表示で、ほかのユーザーにも見えます。',
   'account.avatar': 'アイコン',
   'account.avatar.pick': '画像を選ぶ',
   'account.avatar.reset': '初期アイコンに戻す',
@@ -284,7 +282,6 @@ export const ja = {
   'account.save': '保存する',
   'account.saved': '保存しました',
   'account.password': 'パスワード',
-  'account.password.description': '変更すると、ほかの端末ではログインし直しになります。',
   'account.password.current': '今のパスワード',
   'account.password.new': '新しいパスワード（8 文字以上）',
   'account.password.submit': '変更する',
@@ -306,7 +303,6 @@ export const ja = {
   'settings.antenna': 'アンテナ',
   'settings.experimental': '試験的な機能',
   'settings.experimental.general': '全般',
-  'experimental.description': '開発中の機能です。動作が不安定なことがあります。',
   'experimental.display': '表示',
   'experimental.show': '試験的な機能を表示する',
   'experimental.show.description': '管理者が有効にした試験的な機能を、この画面に表示します。',
@@ -315,12 +311,9 @@ export const ja = {
     '試験的な機能が有効になっていません。下の「管理者向けの設定」で有効にしてください。',
   'experimental.admin': '管理者向けの設定',
   'experimental.admin.app': 'アプリ全体',
-  'appSettings.users.page': 'ログインできるユーザーと、その権限です。',
   'appSettings.save': '保存する',
   'appSettings.saved': '保存しました',
   'appSettings.storage': '録画の容量',
-  'appSettings.storage.description':
-    '同じサーバーのほかのサービスの場所を残すために、録画の合計に上限を付けます。',
   'appSettings.storage.limit': '上限（GB）',
   'appSettings.storage.limit.hint': '0 で上限なし',
   'appSettings.storage.action': '上限を超えたとき',
@@ -329,14 +322,10 @@ export const ja = {
   'appSettings.storage.action.warn': '表示だけ',
   'appSettings.storage.invalid': '0 以上の数を入れてください',
   'appSettings.history': '視聴履歴',
-  'appSettings.history.description':
-    'すべてのユーザーの視聴履歴を残す期間です。過ぎた履歴はサムネイルごと削除します。',
   'appSettings.history.retention': '保持期間',
   'appSettings.history.retention.days': '{days} 日',
   'appSettings.history.retention.unlimited': '無制限',
   'appSettings.cm': 'CM',
-  'appSettings.cm.description':
-    '録画から CM を集めるときの負荷の上限と、集めた CM の使い方です。録画の CM は見分け方 E で、ライブの CM は集めた CM の指紋で見つけます。',
   'appSettings.cm.harvest': '録画から CM を集める',
   'appSettings.cm.harvest.description':
     'エンコードした録画を新しい順に解析して CM を見つけ、CM を 1 本ずつ映像と指紋で残します。見つけた CM は録画の画面やサムネイルでも使います。NHK の録画は集めません。',
@@ -354,14 +343,10 @@ export const ja = {
   'appSettings.cm.minPrograms.hint': '判定していない CM を使うのに要る、流れた番組の数',
   'appSettings.cm.invalid': '{min}〜{max} の整数を入れてください',
   'appSettings.experimental': '試験的な機能',
-  'appSettings.experimental.description':
-    '開発中の機能を Kagami 全体で使えるようにします。有効にすると、各ユーザーが上の設定で表示するかを選べます。',
   'appSettings.experimental.enabled': '試験的な機能を有効にする',
   'appSettings.experimental.enabled.description':
     'サーバーの負荷が増える機能を含むことがあります。動作が不安定なことがあります。',
   'appSettings.encoding': 'エンコード画質',
-  'appSettings.encoding.description':
-    'ライブと録画の再生（HLS）と、録画の保存用の mp4 を H.264 に変換する設定です。',
   'appSettings.encoding.restart':
     '変更は transcoder を再起動すると反映されます。再起動すると視聴中の再生とエンコード中の録画は止まり、巻き戻し用に残した区間も消えます。すでに作った mp4 は作り直しません。',
   'appSettings.encoding.pending':
@@ -410,7 +395,6 @@ export const ja = {
     '画質ごとの解像度、GOP とセグメントの長さ（2 秒）、画素形式（yuv420p）、音声の形式（AAC 48kHz ステレオ）は再生の仕組みに関わるので変えられません。',
   'appSettings.users': 'ユーザー',
   'appSettings.users.count': 'ユーザー {count} 人',
-  'appSettings.users.description': '権限の変更、パスワードの再設定、削除ができます。',
   'appSettings.users.lastAdmin': 'ただ 1 人の管理者なので、一般に変えたり削除したりできません',
   'appSettings.users.me': '自分',
   'appSettings.users.loginName': 'ログイン名 {name}',
@@ -422,8 +406,6 @@ export const ja = {
   'appSettings.users.resetPassword.submit': '再設定',
   'appSettings.users.resetPassword.password': '新しいパスワード（8 文字以上）',
   'appSettings.newUser': 'ユーザーを追加',
-  'appSettings.newUser.description':
-    '追加したら、ログイン名と最初のパスワードを本人に伝えてください。',
   'appSettings.newUser.name': 'ログイン名',
   'appSettings.newUser.password': '最初のパスワード',
   'appSettings.newUser.password.hint': '8 文字以上。ログインしたあと本人に変えてもらいます。',
@@ -434,8 +416,6 @@ export const ja = {
 
   // 外観設定
   'antenna.title': 'アンテナ設定',
-  'antenna.description':
-    'チャンネルを選ぶと、チューナーで受信して受信状況を測り続けます。アンテナの向きや配線を変えながら確かめてください。測っている間はチューナーを 1 本使います。',
   'antenna.channels': 'チャンネル',
   'antenna.errors': 'エラー',
   'antenna.measuring': '測定中…',
@@ -455,8 +435,6 @@ export const ja = {
   'antenna.blocked.viewing':
     '{channel}を視聴中の人がいるので、チューナーが空いていません。視聴が終わってから測ってください。',
   'keyboard.title': 'キーボード',
-  'keyboard.description':
-    'キーボードで操作するときのショートカットです。プレイヤーでは映像を一度クリックしてから、TV のリモコンではページを開いたままキーを押します。アカウントに保存するので、ほかの端末でも同じキーになります。',
   'keyboard.datacast':
     'データ放送を出しているあいだは、矢印・Enter・Backspace・数字・B / R / G / Y のキーはデータ放送の操作に使います（プレイヤーだけ）。',
   'keyboard.group.playback': '再生',
@@ -490,15 +468,11 @@ export const ja = {
   'shortcut.screenshot': 'スクリーンショット',
   'shortcut.clip': 'クリップを作る',
   'appearance.title': '外観設定',
-  'appearance.description':
-    '表示の設定です。アカウントに保存するので、ほかの端末でも同じ設定になります（スクリーンショットのクリップボードへのコピーだけは、この端末だけの設定です）。',
   'appearance.theme': 'テーマ',
-  'appearance.theme.description': 'ライト・ダークを選ぶか、端末の設定に合わせます。',
   'appearance.theme.system': 'システムに合わせる',
   'appearance.theme.light': 'ライト',
   'appearance.theme.dark': 'ダーク',
   'appearance.comments': '実況コメント',
-  'appearance.comments.description': 'プレイヤーに流すコメントの見た目です。',
   'appearance.comments.opacity': '不透明度',
   'appearance.comments.size': '文字の大きさ',
   'appearance.comments.preview': 'コメントの表示の例',
@@ -516,7 +490,6 @@ export const ja = {
   'appearance.comments.sizeCommand.description':
     'オフにすると、大きい・小さいを指定したコメントもすべて標準の大きさで表示します。',
   'appearance.player': 'プレイヤー',
-  'appearance.player.description': '視聴と録画の再生に使うプレイヤーの設定です。',
   'appearance.player.screenshotClipboard': 'スクリーンショットをクリップボードにもコピーする',
   'appearance.player.screenshotClipboard.description':
     'プレイヤーのカメラのボタン（キーボードでは S）で撮った画像を、保存するのに加えてクリップボードにコピーします。',
@@ -535,8 +508,6 @@ export const ja = {
   'cmAutoSkip.description':
     '録画とタイムシフトで、再生バーに黄色で出している CM の区間に入ったら、すぐに CM の終わりまで飛ばします。飛ばしたあとに自分で戻った CM は飛ばしません。',
   'cmEffect.title': 'CM の間の音量と明るさ',
-  'cmEffect.description':
-    'ライブと録画で、再生バーに黄色で出している CM の区間を再生している間だけ、音量と映像の明るさをこの割合にします。',
   'cmEffect.volume': '音量',
   'cmEffect.brightness': '明るさ',
 
@@ -588,12 +559,8 @@ export const ja = {
   'tv.preview.tsUnavailable':
     'TS の録画は手元に映像を出せません。mp4 にエンコードした録画なら出せます',
   'tv.appearance.syncDelay': '映像の遅れ',
-  'tv.appearance.syncDelay.description':
-    'TV の映像が画面に出るまでの遅れです。手元に出す TV の映像が TV より先に進むときは大きく、遅れるときは小さくします',
   'tv.appearance.syncDelay.label': '遅れ',
   'tv.appearance.title': '{name} の外観設定',
-  'tv.appearance.description':
-    'この TV に出す実況コメントの見た目や、CM の間の処理を変えます。変えるとすぐ TV に効きます',
   'tv.appearance.notFound': 'TV が見つかりません。登録が消された可能性があります',
   'tv.appearance.clock': '時計',
   'tv.appearance.clock.description': '録画を流すとき、放送当時の時刻を右上に出します',

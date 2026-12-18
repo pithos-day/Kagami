@@ -9,34 +9,31 @@ import { NewUserSettings, UsersSettings } from './UsersSettings.tsx';
 /** 管理者だけが変える、すべてのユーザーに効く設定のページ */
 
 export const StoragePage = () => (
-  <SettingsPage title={t('appSettings.storage')} description={t('appSettings.storage.description')}>
+  <SettingsPage title={t('appSettings.storage')}>
     <StorageSettings />
   </SettingsPage>
 );
 
 export const HistorySettingsPage = () => (
-  <SettingsPage title={t('appSettings.history')} description={t('appSettings.history.description')}>
+  <SettingsPage title={t('appSettings.history')}>
     <HistorySettings />
   </SettingsPage>
 );
 
 export const EncodingPage = () => (
-  <SettingsPage
-    title={t('appSettings.encoding')}
-    description={t('appSettings.encoding.description')}
-  >
+  <SettingsPage title={t('appSettings.encoding')}>
     <EncodingSettings />
   </SettingsPage>
 );
 
 export const CmSettingsPage = () => (
-  <SettingsPage title={t('appSettings.cm')} description={t('appSettings.cm.description')}>
+  <SettingsPage title={t('appSettings.cm')}>
     <CmSettings />
   </SettingsPage>
 );
 
 export const UsersPage = () => (
-  <SettingsPage title={t('appSettings.users')} description={t('appSettings.users.page')}>
+  <SettingsPage title={t('appSettings.users')}>
     <UsersSettings />
     <NewUserSettings />
   </SettingsPage>

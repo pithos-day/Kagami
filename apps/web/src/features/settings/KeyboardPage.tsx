@@ -90,7 +90,7 @@ export const KeyboardPage = () => {
   };
 
   return (
-    <SettingsPage title={t('keyboard.title')} description={t('keyboard.description')}>
+    <SettingsPage title={t('keyboard.title')}>
       {GROUPS.map((group) => (
         <SettingsPanel key={group.title} title={t(group.title)}>
           <ul className="m-0 flex list-none flex-col divide-y p-0">

@@ -28,7 +28,6 @@ export const UsersSettings = () => {
           ? t('appSettings.users.count', { count: users.data.length })
           : t('appSettings.users')
       }
-      description={t('appSettings.users.description')}
     >
       {users.isPending && <p className="muted m-0">{t('common.loading')}</p>}
       {error && <p className="error m-0">{error.message}</p>}
@@ -192,7 +191,6 @@ export const NewUserSettings = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         title={t('appSettings.newUser')}
-        description={t('appSettings.newUser.description')}
         footer={
           <Button type="submit" disabled={!ready || createUser.isPending}>
             {t('appSettings.newUser.submit')}

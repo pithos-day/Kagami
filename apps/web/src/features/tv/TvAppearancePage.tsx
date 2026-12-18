@@ -80,10 +80,7 @@ export const TvAppearancePage = () => {
         <ChevronLeft className="size-4" aria-hidden />
         {t('tv.remote.title')}
       </Link>
-      <SettingsPage
-        title={t('tv.appearance.title', { name: tv.name })}
-        description={t('tv.appearance.description')}
-      >
+      <SettingsPage title={t('tv.appearance.title', { name: tv.name })}>
         {error && (
           <p role="alert" className="error text-sm">
             {error}
@@ -124,7 +121,6 @@ const TvSyncDelaySettings = () => {
   return (
     <SettingsPanel
       title={t('tv.appearance.syncDelay')}
-      description={t('tv.appearance.syncDelay.description')}
       footer={
         <Button variant="outline" disabled={delay === fallback} onClick={() => setDelay(fallback)}>
           {t('appearance.reset')}

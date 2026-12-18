@@ -50,7 +50,6 @@ export const CmEffectSettings = () => {
   return (
     <SettingsPanel
       title={t('cmEffect.title')}
-      description={t('cmEffect.description')}
       footer={
         <Button
           variant="outline"

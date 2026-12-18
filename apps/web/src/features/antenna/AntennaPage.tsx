@@ -130,7 +130,7 @@ export const AntennaPage = () => {
   const offAir = selected !== undefined ? offAirUntil(broadcasting.data, selected, now) : undefined;
 
   return (
-    <SettingsPage title={t('antenna.title')} description={t('antenna.description')}>
+    <SettingsPage title={t('antenna.title')}>
       <SettingsPanel title={t('antenna.channels')}>
         {selected !== undefined && (
           <Detail

@@ -28,8 +28,8 @@ const THEMES = [
 export const AppearancePage = () => {
   const [theme, setTheme] = useThemeSetting();
   return (
-    <SettingsPage title={t('appearance.title')} description={t('appearance.description')}>
-      <SettingsPanel title={t('appearance.theme')} description={t('appearance.theme.description')}>
+    <SettingsPage title={t('appearance.title')}>
+      <SettingsPanel title={t('appearance.theme')}>
         <RadioGroup
           value={theme}
           onValueChange={(value) => setTheme(value as ThemeSetting)}
@@ -73,7 +73,7 @@ const PlayerSettings = () => {
   // コピーできないブラウザ・開き方では、オンにできないようにして理由を出す
   const unavailableReason = clipboardImageUnavailable();
   return (
-    <SettingsPanel title={t('appearance.player')} description={t('appearance.player.description')}>
+    <SettingsPanel title={t('appearance.player')}>
       <fieldset className="m-0 flex flex-col gap-2 rounded-lg border p-3">
         <legend className="px-1 text-sm font-medium">
           {t('appearance.player.screenshotOverlay')}
@@ -131,7 +131,6 @@ export const CommentSettings = ({ forTv = false }: { forTv?: boolean }) => {
   return (
     <SettingsPanel
       title={t('appearance.comments')}
-      description={t('appearance.comments.description')}
       footer={
         <Button
           variant="outline"

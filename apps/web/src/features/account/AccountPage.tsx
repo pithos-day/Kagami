@@ -19,7 +19,7 @@ import { displayNameError, passwordError } from '../settings/userRules.ts';
 export const AccountPage = () => {
   const user = useCurrentUser();
   return (
-    <SettingsPage title={t('account.title')} description={t('account.description')}>
+    <SettingsPage title={t('account.title')}>
       <ProfileForm />
       <PasswordForm />
       <SettingsPanel title={t('account.info')}>
@@ -70,7 +70,6 @@ const ProfileForm = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         title={t('account.profile')}
-        description={t('account.profile.description')}
         footer={
           <>
             {updateProfile.isSuccess && (
@@ -150,7 +149,6 @@ const PasswordForm = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         title={t('account.password')}
-        description={t('account.password.description')}
         footer={
           <>
             {changePassword.isSuccess && (
