@@ -2,6 +2,8 @@ import { cn } from 'cn';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/index.ts';
+import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
+import { bindingLabel } from '../../lib/shortcuts.ts';
 import { createStoredFlag } from '../../lib/storedStore.ts';
 import type { Remote } from './DataBroadcast.tsx';
 import {
@@ -9,6 +11,7 @@ import {
   digitKey,
   REMOTE_LABELS,
   RemoteKey,
+  remoteKeyCommand,
   remoteKeyDisabledReason,
 } from './remote.ts';
 
@@ -62,6 +65,7 @@ export const DataRemote = ({
   keyboard?: boolean;
 }) => {
   const expanded = expandedSetting.use();
+  const bindings = useShortcutBindings();
   const [notice, setNotice] = useState<string>();
   const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
@@ -73,18 +77,18 @@ export const DataRemote = ({
 
   const key = (code: number, content: ReactNode, className?: string) => {
     const reason = remoteKeyDisabledReason(code, remote);
-    const info = REMOTE_LABELS[code];
-    const label = info ? t(info.label) : String(code - digitKey(0));
-    // 数字のキーは、キーボードでも同じ数字で押せる
-    const digitKeyboard = code <= digitKey(9) ? String(code - digitKey(0)) : '';
-    const keyboard = info ? info.keyboard : digitKeyboard;
+    const name = REMOTE_LABELS[code];
+    const label = name ? t(name) : String(code - digitKey(0));
+    // キーボードで押せるときは、いま割り当てているキーを添える
+    const command = keyboard ? remoteKeyCommand(code) : undefined;
+    const binding = command && bindings[command][0];
     return (
       <button
         type="button"
         aria-label={label}
         // 押せないときも理由を出すために押せるままにし、見た目だけ押せないようにする
         aria-disabled={reason !== undefined}
-        title={reason ?? (keyboard ? `${label}（${keyboard}）` : label)}
+        title={reason ?? (binding ? `${label}（${bindingLabel(binding)}）` : label)}
         className={cn(
           'grid size-10 place-items-center rounded-lg border-0 bg-secondary p-0 text-sm font-bold text-secondary-foreground transition-opacity active:translate-y-px',
           className,
@@ -176,7 +180,7 @@ export const DataRemote = ({
             <div className="grid grid-cols-4 gap-1.5">
               {COLORS.map(({ key: code, className }) => (
                 <span key={code}>
-                  {key(code, REMOTE_LABELS[code] && t(REMOTE_LABELS[code].label), className)}
+                  {key(code, REMOTE_LABELS[code] && t(REMOTE_LABELS[code]), className)}
                 </span>
               ))}
               {DIGITS.map((n) => (

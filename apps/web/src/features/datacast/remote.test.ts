@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { type KeyInput, resolveBindings } from '../../lib/shortcuts.ts';
 import {
   dataButtonAction,
   digitKey,
@@ -6,6 +7,7 @@ import {
   keyboardToRemote,
   RemoteKey,
   type RemoteState,
+  remoteKeyCommand,
   remoteKeyDisabledReason,
 } from './remote.ts';
 
@@ -44,37 +46,83 @@ describe('remoteKeyDisabledReason', () => {
   });
 });
 
+const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({
+  key: k,
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...mods,
+});
+
+const defaults = resolveBindings({});
+
 describe('keyboardToRemote', () => {
   it('見えているあいだは、矢印・Enter・Backspace・色を渡す', () => {
     const s = state();
-    expect(keyboardToRemote('ArrowLeft', false, s)).toBe(RemoteKey.Left);
-    expect(keyboardToRemote('Enter', false, s)).toBe(RemoteKey.Enter);
-    expect(keyboardToRemote('Backspace', false, s)).toBe(RemoteKey.Back);
-    expect(keyboardToRemote('g', false, s)).toBe(RemoteKey.Green);
-    expect(keyboardToRemote('Y', false, s)).toBe(RemoteKey.Yellow);
+    expect(keyboardToRemote(key('ArrowLeft'), false, s, defaults)).toBe(RemoteKey.Left);
+    expect(keyboardToRemote(key('Enter'), false, s, defaults)).toBe(RemoteKey.Enter);
+    expect(keyboardToRemote(key('Backspace'), false, s, defaults)).toBe(RemoteKey.Back);
+    expect(keyboardToRemote(key('g'), false, s, defaults)).toBe(RemoteKey.Green);
   });
 
   it('隠れている・開いていないときは渡さない（シークなどプレイヤーの操作に使う）', () => {
-    expect(keyboardToRemote('ArrowLeft', false, state({ visible: false }))).toBeUndefined();
-    expect(keyboardToRemote('ArrowLeft', false, undefined)).toBeUndefined();
+    expect(
+      keyboardToRemote(key('ArrowLeft'), false, state({ visible: false }), defaults),
+    ).toBeUndefined();
+    expect(keyboardToRemote(key('ArrowLeft'), false, undefined, defaults)).toBeUndefined();
   });
 
   it('プレイヤーのほかのキーと d は渡さない', () => {
-    expect(keyboardToRemote('d', false, state())).toBeUndefined();
-    expect(keyboardToRemote(' ', false, state())).toBeUndefined();
-    expect(keyboardToRemote('m', false, state())).toBeUndefined();
+    expect(keyboardToRemote(key('d'), false, state(), defaults)).toBeUndefined();
+    expect(keyboardToRemote(key(' '), false, state(), defaults)).toBeUndefined();
+    expect(keyboardToRemote(key('m'), false, state(), defaults)).toBeUndefined();
   });
 
-  it('ボタンにフォーカスがあるときの Enter はボタンに使う', () => {
-    expect(keyboardToRemote('Enter', true, state())).toBeUndefined();
-    expect(keyboardToRemote('ArrowUp', true, state())).toBe(RemoteKey.Up);
+  it('修飾キーまで同じときだけ渡す（Ctrl+R はブラウザの再読み込みに任せる）', () => {
+    expect(keyboardToRemote(key('r', { ctrlKey: true }), false, state(), defaults)).toBeUndefined();
+    expect(
+      keyboardToRemote(key('Y', { shiftKey: true }), false, state(), defaults),
+    ).toBeUndefined();
+  });
+
+  it('ボタンにフォーカスがあるときの Enter と Space はボタンに使う', () => {
+    expect(keyboardToRemote(key('Enter'), true, state(), defaults)).toBeUndefined();
+    expect(keyboardToRemote(key('ArrowUp'), true, state(), defaults)).toBe(RemoteKey.Up);
+    const space = resolveBindings({ dataEnter: ['space'] });
+    expect(keyboardToRemote(key(' '), false, state(), space)).toBe(RemoteKey.Enter);
+    expect(keyboardToRemote(key(' '), true, state(), space)).toBeUndefined();
   });
 
   it('文書が使わないキーは渡さない', () => {
-    expect(keyboardToRemote('1', false, state())).toBeUndefined();
-    expect(keyboardToRemote('1', false, state({ usedKeys: new Set(['numeric-tuning']) }))).toBe(
-      digitKey(1),
+    const numeric = state({ usedKeys: new Set(['numeric-tuning']) });
+    expect(keyboardToRemote(key('1'), false, state(), defaults)).toBeUndefined();
+    expect(keyboardToRemote(key('1'), false, numeric, defaults)).toBe(digitKey(1));
+  });
+
+  it('押し続けたキーも渡す', () => {
+    expect(keyboardToRemote({ ...key('ArrowDown'), repeat: true }, false, state(), defaults)).toBe(
+      RemoteKey.Down,
     );
+  });
+
+  it('変えたキーを使い、外したキーは渡さない（プレイヤーの操作に使う）', () => {
+    const bindings = resolveBindings({ dataBlue: ['q'], dataLeft: [], data10: ['shift+a'] });
+    const numeric = state({ usedKeys: new Set(['numeric-tuning']) });
+    expect(keyboardToRemote(key('q'), false, state(), bindings)).toBe(RemoteKey.Blue);
+    expect(keyboardToRemote(key('b'), false, state(), bindings)).toBeUndefined();
+    expect(keyboardToRemote(key('ArrowLeft'), false, state(), bindings)).toBeUndefined();
+    expect(keyboardToRemote(key('A', { shiftKey: true }), false, numeric, bindings)).toBe(
+      digitKey(10),
+    );
+  });
+});
+
+describe('remoteKeyCommand', () => {
+  it('リモコンのキーに当たる操作。d にはない', () => {
+    expect(remoteKeyCommand(RemoteKey.Back)).toBe('dataBack');
+    expect(remoteKeyCommand(digitKey(12))).toBe('data12');
+    expect(remoteKeyCommand(RemoteKey.Data)).toBeUndefined();
   });
 });
 

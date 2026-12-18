@@ -21,7 +21,8 @@ func (srv *Server) putPreference(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Value string `json:"value"`
 	}
-	if !readJSON(w, r, &body) {
+	// ショートカットはすべての操作のキーを変えると長くなる（値の上限は store の preferenceMaxLen。JSON の文字列にすると引用符の分だけ伸びる）
+	if !readJSONLimit(w, r, &body, 32<<10) {
 		return
 	}
 	err := srv.store.SetPreference(userFrom(r.Context()).ID, r.PathValue("key"), body.Value)

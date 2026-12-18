@@ -1,4 +1,11 @@
 import { type MessageKey, t } from '../../i18n/index.ts';
+import {
+  bindingFromEvent,
+  commandForKey,
+  type DatacastCommand,
+  type KeyInput,
+  type ShortcutBindings,
+} from '../../lib/shortcuts.ts';
 
 /**
  * データ放送のリモコンのキー。値は web-bml の AribKeyCode と同じ（STD-B24 のキー番号）。
@@ -78,65 +85,72 @@ export const dataButtonAction = (state: RemoteState | undefined): 'open' | 'clos
   return 'close';
 };
 
-/** キーボードのキー（KeyboardEvent.key）から、リモコンのキー。d はプレイヤーの実況コメントの切り替えに使うので割り当てない */
-const keyboardRemoteKey = (key: string): number | undefined => {
-  switch (key) {
-    case 'ArrowUp':
-      return RemoteKey.Up;
-    case 'ArrowDown':
-      return RemoteKey.Down;
-    case 'ArrowLeft':
-      return RemoteKey.Left;
-    case 'ArrowRight':
-      return RemoteKey.Right;
-    case 'Enter':
-      return RemoteKey.Enter;
-    case 'Backspace':
-      return RemoteKey.Back;
-    case 'b':
-    case 'B':
-      return RemoteKey.Blue;
-    case 'r':
-    case 'R':
-      return RemoteKey.Red;
-    case 'g':
-    case 'G':
-      return RemoteKey.Green;
-    case 'y':
-    case 'Y':
-      return RemoteKey.Yellow;
-  }
-  if (/^[0-9]$/.test(key)) return digitKey(Number(key));
-  return undefined;
+/** キー設定の操作（lib/shortcuts.ts）と、リモコンのキー。d はデータ放送の出し入れなので、キーボードには割り当てない */
+const COMMAND_KEYS: Record<DatacastCommand, number> = {
+  dataUp: RemoteKey.Up,
+  dataDown: RemoteKey.Down,
+  dataLeft: RemoteKey.Left,
+  dataRight: RemoteKey.Right,
+  dataEnter: RemoteKey.Enter,
+  dataBack: RemoteKey.Back,
+  dataBlue: RemoteKey.Blue,
+  dataRed: RemoteKey.Red,
+  dataGreen: RemoteKey.Green,
+  dataYellow: RemoteKey.Yellow,
+  data0: digitKey(0),
+  data1: digitKey(1),
+  data2: digitKey(2),
+  data3: digitKey(3),
+  data4: digitKey(4),
+  data5: digitKey(5),
+  data6: digitKey(6),
+  data7: digitKey(7),
+  data8: digitKey(8),
+  data9: digitKey(9),
+  data10: digitKey(10),
+  data11: digitKey(11),
+  data12: digitKey(12),
 };
+
+const isDatacastCommand = (command: string): command is DatacastCommand => command in COMMAND_KEYS;
+
+const KEY_COMMANDS = new Map(
+  (Object.entries(COMMAND_KEYS) as [DatacastCommand, number][]).map(([c, key]) => [key, c]),
+);
+
+/** リモコンのキーに当たる、キー設定の操作（ボタンにいまのキーを添えるのに使う） */
+export const remoteKeyCommand = (key: number): DatacastCommand | undefined => KEY_COMMANDS.get(key);
 
 /**
  * キーボードで押したキーをデータ放送に渡すなら、そのリモコンのキー。渡さないなら undefined（プレイヤーの操作に使う）。
- * データ放送が見えているあいだだけ渡す。Enter はボタンにフォーカスがあればそのボタンを押すのに使う
+ * データ放送が見えているあいだだけ渡す。ボタンにフォーカスがあるときの Enter と Space は、そのボタンを押すのに使う
  */
 export const keyboardToRemote = (
-  key: string,
+  e: KeyInput & { repeat?: boolean },
   onButton: boolean,
   state: RemoteState | undefined,
+  bindings: ShortcutBindings,
 ): number | undefined => {
   if (!state?.visible) return undefined;
-  const remote = keyboardRemoteKey(key);
-  if (remote === undefined) return undefined;
-  if (remote === RemoteKey.Enter && onButton) return undefined;
+  const binding = bindingFromEvent(e);
+  if (onButton && (binding === 'enter' || binding === 'space')) return undefined;
+  const command = commandForKey(e, bindings, 'datacast');
+  if (!command || !isDatacastCommand(command)) return undefined;
+  const remote = COMMAND_KEYS[command];
   if (remoteKeyDisabledReason(remote, state)) return undefined;
   return remote;
 };
 
-/** リモコンのボタンの名前と、対応するキーボードのキー */
-export const REMOTE_LABELS: Record<number, { label: MessageKey; keyboard?: string }> = {
-  [RemoteKey.Up]: { label: 'datacast.remote.up', keyboard: '↑' },
-  [RemoteKey.Down]: { label: 'datacast.remote.down', keyboard: '↓' },
-  [RemoteKey.Left]: { label: 'datacast.remote.left', keyboard: '←' },
-  [RemoteKey.Right]: { label: 'datacast.remote.right', keyboard: '→' },
-  [RemoteKey.Enter]: { label: 'datacast.remote.enter', keyboard: 'Enter' },
-  [RemoteKey.Back]: { label: 'datacast.remote.back', keyboard: 'Backspace' },
-  [RemoteKey.Blue]: { label: 'datacast.remote.blue', keyboard: 'B' },
-  [RemoteKey.Red]: { label: 'datacast.remote.red', keyboard: 'R' },
-  [RemoteKey.Green]: { label: 'datacast.remote.green', keyboard: 'G' },
-  [RemoteKey.Yellow]: { label: 'datacast.remote.yellow', keyboard: 'Y' },
+/** リモコンのボタンの名前 */
+export const REMOTE_LABELS: Record<number, MessageKey> = {
+  [RemoteKey.Up]: 'datacast.remote.up',
+  [RemoteKey.Down]: 'datacast.remote.down',
+  [RemoteKey.Left]: 'datacast.remote.left',
+  [RemoteKey.Right]: 'datacast.remote.right',
+  [RemoteKey.Enter]: 'datacast.remote.enter',
+  [RemoteKey.Back]: 'datacast.remote.back',
+  [RemoteKey.Blue]: 'datacast.remote.blue',
+  [RemoteKey.Red]: 'datacast.remote.red',
+  [RemoteKey.Green]: 'datacast.remote.green',
+  [RemoteKey.Yellow]: 'datacast.remote.yellow',
 };

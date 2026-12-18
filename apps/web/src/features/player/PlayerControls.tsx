@@ -24,6 +24,7 @@ import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
 import {
   commandForKey,
   isTypingTarget,
+  type KeyInput,
   type ShortcutCommand,
   withShortcut,
 } from '../../lib/shortcuts.ts';
@@ -167,7 +168,7 @@ type Props = {
    * データ放送が出ているあいだの、キーボードの操作。押したキーをデータ放送に渡したら true（そのキーはプレイヤーの操作に使わない）。
    * データ放送の出し入れは、プレイヤーの外のリモコンで行う
    */
-  dataBroadcastKey?: (key: string, onButton: boolean) => boolean;
+  dataBroadcastKey?: (e: KeyInput & { repeat?: boolean }, onButton: boolean) => boolean;
   /**
    * クリップを作り始める。作れないときは disabledReason に理由を入れる（ボタンは押せなくなる）。
    * onStart は始められないときにその理由を返す（その場の再生位置で決まるもの）
@@ -405,10 +406,10 @@ export const PlayerControls = ({
     const target = e.target as Element;
     // 入力欄や、設定のスライダー（矢印キーで動かす）では、キーを奪わない
     if (isTypingTarget(target) || e.nativeEvent.isComposing) return;
-    // データ放送が出ているあいだは、矢印・Enter・数字などをデータ放送の操作に使う。
+    // データ放送が出ているあいだは、データ放送に割り当てたキー（矢印・Enter・数字など）をデータ放送の操作に使う。
     // 映像の部分もボタンだが、そこにフォーカスがあるときの Enter はデータ放送に渡す
     const onButton = target.tagName === 'BUTTON' && target !== tapAreaRef.current;
-    if (dataBroadcastKey?.(e.key, onButton)) {
+    if (dataBroadcastKey?.(e, onButton)) {
       e.preventDefault();
       return;
     }

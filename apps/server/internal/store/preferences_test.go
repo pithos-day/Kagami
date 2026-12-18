@@ -19,7 +19,7 @@ func TestPreferences(t *testing.T) {
 		"kagami.commentList.open":    "on",
 		"kagami.commentList.columns": `{"no":true,"badge":false}`,
 		"kagami.player.cmEffect":     `{"volume":20,"brightness":0}`,
-		"kagami.shortcuts":           `{"playPause":["space","shift+p"],"clip":[]}`,
+		"kagami.shortcuts":           `{"playPause":["space","shift+p"],"clip":[],"dataBlue":["q"],"data10":["shift+0"]}`,
 	} {
 		if err := s.SetPreference(u.ID, key, value); err != nil {
 			t.Fatalf("%s: %v", key, err)

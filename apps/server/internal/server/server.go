@@ -969,7 +969,12 @@ func isNotFound(err error) bool {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(v); err != nil {
+	return readJSONLimit(w, r, v, 4096)
+}
+
+// readJSONLimit は、本文が limit バイトまでのリクエストを読む
+func readJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "リクエストの形が正しくありません")
 		return false
 	}

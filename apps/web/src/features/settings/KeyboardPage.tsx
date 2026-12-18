@@ -19,7 +19,12 @@ import {
   withBindings,
 } from '../../lib/shortcuts.ts';
 
-const GROUPS: readonly { title: MessageKey; commands: readonly ShortcutCommand[] }[] = [
+const GROUPS: readonly {
+  title: MessageKey;
+  commands: readonly ShortcutCommand[];
+  /** 使う場所を行ごとに出さない（グループの見出しで分かる） */
+  hideScope?: boolean;
+}[] = [
   {
     title: 'keyboard.group.playback',
     commands: ['playPause', 'seekBack', 'seekForward', 'live', 'skipCm'],
@@ -29,6 +34,41 @@ const GROUPS: readonly { title: MessageKey; commands: readonly ShortcutCommand[]
     commands: ['volumeUp', 'volumeDown', 'mute', 'captions', 'comments'],
   },
   { title: 'keyboard.group.player', commands: ['fullscreen', 'pip', 'screenshot', 'clip'] },
+  {
+    title: 'keyboard.group.datacast',
+    hideScope: true,
+    commands: [
+      'dataUp',
+      'dataDown',
+      'dataLeft',
+      'dataRight',
+      'dataEnter',
+      'dataBack',
+      'dataBlue',
+      'dataRed',
+      'dataGreen',
+      'dataYellow',
+    ],
+  },
+  {
+    title: 'keyboard.group.datacastDigits',
+    hideScope: true,
+    commands: [
+      'data0',
+      'data1',
+      'data2',
+      'data3',
+      'data4',
+      'data5',
+      'data6',
+      'data7',
+      'data8',
+      'data9',
+      'data10',
+      'data11',
+      'data12',
+    ],
+  },
 ];
 
 /** キーを待っている操作と、置き換えるキーの位置（new なら足す） */
@@ -98,6 +138,7 @@ export const KeyboardPage = () => {
               <CommandRow
                 key={command}
                 command={command}
+                hideScope={group.hideScope}
                 bindings={bindings}
                 changed={overrides[command] !== undefined}
                 recording={recording?.command === command ? recording.index : undefined}
@@ -140,6 +181,7 @@ export const KeyboardPage = () => {
 
 const CommandRow = ({
   command,
+  hideScope,
   bindings,
   changed,
   recording,
@@ -149,6 +191,7 @@ const CommandRow = ({
   onReset,
 }: {
   command: ShortcutCommand;
+  hideScope?: boolean;
   bindings: ShortcutBindings;
   changed: boolean;
   /** キーを待っている位置 */
@@ -164,9 +207,11 @@ const CommandRow = ({
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start">
       <div className="min-w-0 flex-1">
         <p className="m-0 text-sm font-medium">{t(def.label)}</p>
-        <p className="muted m-0 text-xs">
-          {def.scopes.map((s) => t(`keyboard.scope.${s}`)).join(' / ')}
-        </p>
+        {!hideScope && (
+          <p className="muted m-0 text-xs">
+            {def.scopes.map((s) => t(`keyboard.scope.${s}`)).join(' / ')}
+          </p>
+        )}
       </div>
       <div className="flex flex-col gap-1 sm:items-end">
         <div className="flex flex-wrap items-center gap-1.5">

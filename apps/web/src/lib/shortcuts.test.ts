@@ -87,6 +87,15 @@ describe('bindingConflict', () => {
     // fullscreen（プレイヤーだけ）と screenshot（プレイヤーだけ）は重なる
     expect(bindingConflict(defaults, 'fullscreen', 's')).toBe('screenshot');
   });
+
+  it('データ放送のキーは、プレイヤーの操作と同じキーでもよい。データ放送どうしは重ねない', () => {
+    // 矢印は既定でシーク・音量にもデータ放送にも使う
+    expect(bindingConflict(defaults, 'dataUp', 'arrowleft')).toBe('dataLeft');
+    expect(bindingConflict(defaults, 'dataBlue', 'm')).toBeUndefined();
+    expect(bindingConflict(defaults, 'mute', 'b')).toBeUndefined();
+    expect(commandForKey(key('ArrowLeft'), defaults, 'player')).toBe('seekBack');
+    expect(commandForKey(key('ArrowLeft'), defaults, 'datacast')).toBe('dataLeft');
+  });
 });
 
 describe('bindingRejectReason', () => {

@@ -1,7 +1,7 @@
 import type { MessageKey } from '../i18n/ja.ts';
 
 /**
- * キーボードのショートカット。操作ごとの既定のキーと、どこで使えるか（プレイヤー・リモコン）をここにまとめ、
+ * キーボードのショートカット。操作ごとの既定のキーと、どこで使えるか（プレイヤー・リモコン・データ放送）をここにまとめ、
  * 判定・表示・キー設定の画面はこの表から作る。
  *
  * キーは「修飾キー + キー」の文字列で持つ（例: `k`、`space`、`shift+arrowleft`）。
@@ -9,19 +9,23 @@ import type { MessageKey } from '../i18n/ja.ts';
  * Ctrl は macOS の ⌘ も同じに扱う
  */
 
-/** ショートカットを使う場所 */
-export type ShortcutScope = 'player' | 'remote';
+/**
+ * ショートカットを使う場所。datacast はプレイヤーでデータ放送が見えているあいだで、
+ * そのあいだはデータ放送のキーをプレイヤーの操作より先に使う（features/datacast/remote.ts）
+ */
+export type ShortcutScope = 'player' | 'remote' | 'datacast';
 
 type ShortcutDef = {
   label: MessageKey;
   /** 既定のキー（先頭をボタンのツールチップに出す） */
   keys: readonly string[];
   scopes: readonly ShortcutScope[];
-  /** キーを押し続けたときに繰り返すか（シークと音量だけ） */
+  /** キーを押し続けたときに繰り返すか（シーク・音量・データ放送のキー） */
   repeat?: boolean;
 };
 
 const BOTH = ['player', 'remote'] as const;
+const DATACAST = ['datacast'] as const;
 
 /** 操作の一覧。並び順がキー設定の画面の並び順になる（server の shortcutCommands とも同じ） */
 const DEFINITIONS = {
@@ -39,9 +43,39 @@ const DEFINITIONS = {
   pip: { label: 'shortcut.pip', keys: ['i'], scopes: ['player'] },
   screenshot: { label: 'shortcut.screenshot', keys: ['s'], scopes: ['player'] },
   clip: { label: 'shortcut.clip', keys: ['x'], scopes: ['player'] },
+  // データ放送のリモコンのキー。d ボタンはデータ放送の出し入れなので、ここには置かない
+  dataUp: { label: 'shortcut.dataUp', keys: ['arrowup'], scopes: DATACAST, repeat: true },
+  dataDown: { label: 'shortcut.dataDown', keys: ['arrowdown'], scopes: DATACAST, repeat: true },
+  dataLeft: { label: 'shortcut.dataLeft', keys: ['arrowleft'], scopes: DATACAST, repeat: true },
+  dataRight: { label: 'shortcut.dataRight', keys: ['arrowright'], scopes: DATACAST, repeat: true },
+  dataEnter: { label: 'shortcut.dataEnter', keys: ['enter'], scopes: DATACAST, repeat: true },
+  dataBack: { label: 'shortcut.dataBack', keys: ['backspace'], scopes: DATACAST, repeat: true },
+  dataBlue: { label: 'shortcut.dataBlue', keys: ['b'], scopes: DATACAST, repeat: true },
+  dataRed: { label: 'shortcut.dataRed', keys: ['r'], scopes: DATACAST, repeat: true },
+  dataGreen: { label: 'shortcut.dataGreen', keys: ['g'], scopes: DATACAST, repeat: true },
+  dataYellow: { label: 'shortcut.dataYellow', keys: ['y'], scopes: DATACAST, repeat: true },
+  // 数字。10〜12 はキーボードに当たるキーがないので、既定ではキーなし
+  data0: { label: 'shortcut.data0', keys: ['0'], scopes: DATACAST, repeat: true },
+  data1: { label: 'shortcut.data1', keys: ['1'], scopes: DATACAST, repeat: true },
+  data2: { label: 'shortcut.data2', keys: ['2'], scopes: DATACAST, repeat: true },
+  data3: { label: 'shortcut.data3', keys: ['3'], scopes: DATACAST, repeat: true },
+  data4: { label: 'shortcut.data4', keys: ['4'], scopes: DATACAST, repeat: true },
+  data5: { label: 'shortcut.data5', keys: ['5'], scopes: DATACAST, repeat: true },
+  data6: { label: 'shortcut.data6', keys: ['6'], scopes: DATACAST, repeat: true },
+  data7: { label: 'shortcut.data7', keys: ['7'], scopes: DATACAST, repeat: true },
+  data8: { label: 'shortcut.data8', keys: ['8'], scopes: DATACAST, repeat: true },
+  data9: { label: 'shortcut.data9', keys: ['9'], scopes: DATACAST, repeat: true },
+  data10: { label: 'shortcut.data10', keys: [], scopes: DATACAST, repeat: true },
+  data11: { label: 'shortcut.data11', keys: [], scopes: DATACAST, repeat: true },
+  data12: { label: 'shortcut.data12', keys: [], scopes: DATACAST, repeat: true },
 } as const satisfies Record<string, ShortcutDef>;
 
 export type ShortcutCommand = keyof typeof DEFINITIONS;
+
+/** データ放送のリモコンのキーの操作 */
+export type DatacastCommand = {
+  [K in ShortcutCommand]: (typeof DEFINITIONS)[K]['scopes'] extends typeof DATACAST ? K : never;
+}[ShortcutCommand];
 
 export const SHORTCUT_COMMANDS = Object.keys(DEFINITIONS) as ShortcutCommand[];
 
@@ -130,7 +164,8 @@ export const commandForKey = (
 
 /**
  * ほかの操作で同じキーを使っていれば、その操作。
- * プレイヤーとリモコンは同時に使わないので、使う場所が重ならない操作どうしなら同じキーでもよい
+ * 使う場所が重ならない操作どうしなら同じキーでもよい（プレイヤーとリモコンは同時に使わない。
+ * データ放送のキーは、データ放送が見えているあいだプレイヤーの操作より先に使う）
  */
 export const bindingConflict = (
   bindings: ShortcutBindings,

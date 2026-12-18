@@ -1,5 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
+import type { KeyInput } from '../../lib/shortcuts.ts';
 import { type DatacastStatus, datacastDisabledReason } from './availability.ts';
 import type { Remote } from './DataBroadcast.tsx';
 import { DataRemote } from './DataRemote.tsx';
@@ -23,6 +25,7 @@ export const useDataBroadcast = () => {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<{ key: string; value: DatacastStatus }>();
   const [remote, setRemote] = useState<Remote>();
+  const bindings = useShortcutBindings();
 
   /** programId は見ている番組（分からなければ undefined） */
   const session = (url: string | undefined, programId: number | undefined) => {
@@ -34,11 +37,11 @@ export const useDataBroadcast = () => {
     return {
       /**
        * プレイヤーで押したキーを、データ放送が見えていれば渡す。渡したら true
-       * - onButton: ボタンにフォーカスがある（Enter はそのボタンを押すのに使う）
+       * - onButton: ボタンにフォーカスがある（Enter と Space はそのボタンを押すのに使う）
        */
-      onKey: (key: string, onButton: boolean) => {
+      onKey: (e: KeyInput & { repeat?: boolean }, onButton: boolean) => {
         if (!activeRemote) return false;
-        const remoteKey = keyboardToRemote(key, onButton, activeRemote);
+        const remoteKey = keyboardToRemote(e, onButton, activeRemote, bindings);
         if (remoteKey === undefined) return false;
         activeRemote.press(remoteKey);
         return true;

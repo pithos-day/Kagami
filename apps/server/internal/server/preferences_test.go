@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -30,5 +32,36 @@ func TestPreferencesPerUser(t *testing.T) {
 	// ほかのユーザーには効かない
 	if _, body := e.do(member, "GET", "/api/kagami/preferences", ""); strings.TrimSpace(body) != "{}" {
 		t.Fatalf("ほかのユーザーの設定は見えない: %s", body)
+	}
+}
+
+// すべての操作のキーを長い組み合わせに変えても保存できる（リクエストの本文は 4096 バイトを超える）
+func TestPreferenceLongShortcuts(t *testing.T) {
+	e := newEnv(t)
+	admin := e.client()
+	e.do(admin, "POST", "/api/auth/setup", `{"name":"pithos","password":"password1"}`)
+
+	commands := []string{
+		"playPause", "seekBack", "seekForward", "live", "skipCm", "volumeUp", "volumeDown", "mute",
+		"captions", "comments", "fullscreen", "pip", "screenshot", "clip",
+		"dataUp", "dataDown", "dataLeft", "dataRight", "dataEnter", "dataBack",
+		"dataBlue", "dataRed", "dataGreen", "dataYellow",
+	}
+	for n := 0; n <= 12; n++ {
+		commands = append(commands, fmt.Sprintf("data%d", n))
+	}
+	overrides := map[string][]string{}
+	for _, c := range commands {
+		for i := 0; i < 3; i++ {
+			overrides[c] = append(overrides[c], fmt.Sprintf("ctrl+alt+shift+%d", i)+strings.Repeat("x", 16))
+		}
+	}
+	value, _ := json.Marshal(overrides)
+	body, _ := json.Marshal(map[string]string{"value": string(value)})
+	if len(body) <= 4096 {
+		t.Fatalf("本文が短い: %d", len(body))
+	}
+	if code, res := e.do(admin, "PUT", "/api/kagami/preferences/kagami.shortcuts", string(body)); code != 204 {
+		t.Fatalf("長いショートカットを保存する（%d バイト）: %d %s", len(body), code, res)
 	}
 }
