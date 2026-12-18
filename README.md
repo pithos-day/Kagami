@@ -54,6 +54,8 @@ docker compose up -d --build
 
 ブラウザで `http://<サーバー>:20003` を開きます（ポートは `.env` の `KAGAMI_PORT` で変えられます）。ホストに公開するのは proxy だけで、web・server・transcoder は compose のネットワークの中でだけ受けます。
 
+HTTPS で開けるようにするには、ドメインの A レコードをサーバーの LAN の IP に向け、`.env` に `KAGAMI_DOMAIN` などを書きます（`.env.example` の「HTTPS で公開する」）。証明書は Let's Encrypt の DNS-01 で取るので、サーバーをインターネットに公開する必要はありません。DNS は Cloudflare に対応しています。
+
 更新するときも同じく `git pull && docker compose up -d --build` で、web と proxy（Caddyfile）の変更が反映されます。
 
 ## 開発

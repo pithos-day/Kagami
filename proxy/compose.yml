@@ -8,11 +8,13 @@ services:
       - ${KAGAMI_PORT:-20003}:80
     environment:
       TZ: Asia/Tokyo
+      # 空なら HTTP のまま。HTTPS にするときは compose.https.yml も読む（.env.example）
+      KAGAMI_DOMAIN: ${KAGAMI_DOMAIN:-}
     volumes:
       - ./data:/data
       - ./config:/config
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8079/"]
       interval: 30s
       timeout: 5s
       start_period: 15s

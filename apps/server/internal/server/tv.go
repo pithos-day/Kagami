@@ -582,6 +582,7 @@ func (srv *Server) pollTVPairing(w http.ResponseWriter, r *http.Request) {
 			Path:     "/",
 			MaxAge:   int(tvCookieTTL.Seconds()),
 			HttpOnly: true,
+			Secure:   isHTTPS(r),
 			SameSite: http.SameSiteLaxMode,
 		})
 		writeJSON(w, http.StatusOK, map[string]string{"status": "approved"})

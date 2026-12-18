@@ -1,0 +1,12 @@
+# HTTPS で公開するときに compose.yml に重ねる（.env の COMPOSE_FILE=compose.yml:compose.https.yml）。
+# 443 を公開し、証明書を取るための設定を proxy に渡す
+services:
+  proxy:
+    ports:
+      - ${KAGAMI_HTTPS_PORT:-443}:443
+      # HTTP/3
+      - ${KAGAMI_HTTPS_PORT:-443}:443/udp
+    environment:
+      KAGAMI_DOMAIN: ${KAGAMI_DOMAIN:?KAGAMI_DOMAIN を .env に設定してください}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN を .env に設定してください}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}

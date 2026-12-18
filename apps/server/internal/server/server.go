@@ -614,7 +614,7 @@ func (srv *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	srv.cfg.Logger.Info("最初の管理者を作りました", "name", u.Name)
-	srv.startSession(w, u)
+	srv.startSession(w, r, u)
 }
 
 func (srv *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -629,10 +629,10 @@ func (srv *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	srv.startSession(w, u)
+	srv.startSession(w, r, u)
 }
 
-func (srv *Server) startSession(w http.ResponseWriter, u store.User) {
+func (srv *Server) startSession(w http.ResponseWriter, r *http.Request, u store.User) {
 	token, err := srv.store.CreateSession(u.ID, sessionTTL)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "ログインを保存できません")
@@ -644,6 +644,7 @@ func (srv *Server) startSession(w http.ResponseWriter, u store.User) {
 		Path:     "/",
 		MaxAge:   int(sessionTTL.Seconds()),
 		HttpOnly: true,
+		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"user": viewOf(u)})
@@ -653,7 +654,7 @@ func (srv *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		_ = srv.store.DeleteSession(c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: isHTTPS(r), SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -675,7 +676,7 @@ func (srv *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ほかの端末のログインは切れるので、この端末だけ入り直す
-	srv.startSession(w, u)
+	srv.startSession(w, r, u)
 }
 
 func (srv *Server) listUsers(w http.ResponseWriter, _ *http.Request) {

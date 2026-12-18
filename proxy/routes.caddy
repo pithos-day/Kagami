@@ -1,0 +1,38 @@
+# web と server を同一オリジンにまとめる道順。HTTP（Caddyfile）と HTTPS（Caddyfile.https）の両方から読む
+(kagami) {
+	encode zstd gzip
+
+	# API と EPGStation のイベント通知は、ログインを確かめる server を通す。
+	# server が EPGStation（/api/epg/*）と transcoder（/api/play/*）に転送する
+	handle /api/* {
+		reverse_proxy server:8083
+	}
+
+	handle /socket.io/* {
+		reverse_proxy server:8083
+	}
+
+	# ファビコンとホーム画面のアイコンは、差し替えたアイコン（APP_ICON）を server が返す。
+	# 設定がなければ server は 404 を返すので、web の同梱のアイコンに回す。
+	# 設定を変えたらすぐ変わるように、どちらもキャッシュを毎回確かめさせる
+	@icons path /favicon.svg /apple-touch-icon.png
+	handle @icons {
+		header >Cache-Control no-cache
+		reverse_proxy server:8083 {
+			@unset status 404
+			handle_response @unset {
+				reverse_proxy web:8081
+			}
+		}
+	}
+
+	# フロント
+	handle {
+		reverse_proxy web:8081
+	}
+}
+
+# コンテナの healthcheck 用。HTTPS のときは :80 がリダイレクトを返すので、別に受ける
+http://:8079 {
+	respond 204
+}

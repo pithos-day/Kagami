@@ -1,0 +1,23 @@
+# KAGAMI_DOMAIN を設定したときの HTTPS。証明書は Let's Encrypt の DNS-01 で取るので、
+# サーバーをインターネットに公開しなくてよい（Cloudflare の DNS の API トークンが要る）
+{
+	admin off
+	# 試すときは .env の ACME_CA を staging にして、発行の回数の制限に当たらないようにする
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+}
+
+import routes.caddy
+
+{$KAGAMI_DOMAIN} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		# TXT レコードが引けるかは公開 DNS で確かめる（ルーターの DNS のキャッシュを避ける）
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	import kagami
+}
+
+# HTTP は、IP アドレスで開いたときも含めて HTTPS のドメインに送る
+http:// {
+	redir https://{$KAGAMI_DOMAIN}{uri}
+}

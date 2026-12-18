@@ -134,13 +134,18 @@ func (srv *Server) tvAgentInstall(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, strings.ReplaceAll(tvAgentInstallScript, "@KAGAMI_URL@", requestOrigin(r)))
 }
 
-// requestOrigin はブラウザから見たこの server の URL（proxy の後ろなので X-Forwarded-Proto を見る）
+// isHTTPS はブラウザが HTTPS で開いているか（proxy の後ろなので X-Forwarded-Proto を見る）。
+// HTTPS のときだけ Cookie に Secure を付ける（HTTP のままの構成ではログインできなくなるため）
+func isHTTPS(r *http.Request) bool {
+	return r.Header.Get("X-Forwarded-Proto") == "https" || r.TLS != nil
+}
+
+// requestOrigin はブラウザから見たこの server の URL
 func requestOrigin(r *http.Request) string {
-	scheme := "http"
-	if r.Header.Get("X-Forwarded-Proto") == "https" || r.TLS != nil {
-		scheme = "https"
+	if isHTTPS(r) {
+		return "https://" + r.Host
 	}
-	return scheme + "://" + r.Host
+	return "http://" + r.Host
 }
 
 // tvAgentEvents はエージェント向け。自分の TV の状態を、変わるたびに送る。
