@@ -13,10 +13,17 @@ type Pending = { scrollTop: number; anchorY: number; from: number };
 /**
  * 番組表の縦幅（1 分あたりの高さ）。スクロール領域の上でのピンチと Ctrl+ホイールを、
  * ブラウザの拡大の代わりにこの縦幅の変更にする。指の間（ポインター）の時刻が動かないようにスクロールも直す。
- * ブラウザの拡大を止めるのはスクロール領域の上だけ（ほかの場所では今までどおり拡大できる）
+ * ブラウザの拡大を止めるのはスクロール領域の上だけ（ほかの場所では今までどおり拡大できる）。
+ * onZoomed はスクロールを直した直後（画面に出す前）に呼ぶ。描く範囲をここで合わせないと、
+ * scroll イベントが届くまでの 1 フレームだけ古い範囲で描かれ、番組のない所が見えてチラつく
  */
-export const useGuideZoom = (scrollRef: RefObject<HTMLDivElement | null>): number => {
+export const useGuideZoom = (
+  scrollRef: RefObject<HTMLDivElement | null>,
+  onZoomed: () => void,
+): number => {
   const [pxPerMinute, setPxPerMinute] = useState(guideZoomSetting.get);
+  const onZoomedRef = useRef(onZoomed);
+  onZoomedRef.current = onZoomed;
   /** 最後に描いた縦幅と、描く前に重なった操作の分も入れた縦幅 */
   const rendered = useRef(pxPerMinute);
   const target = useRef(pxPerMinute);
@@ -118,6 +125,7 @@ export const useGuideZoom = (scrollRef: RefObject<HTMLDivElement | null>): numbe
     // 局名の行の高さ。時刻の列は局名の行のすぐ下から始まる
     const header = el.querySelector<HTMLElement>('.guide-hours')?.offsetTop ?? 0;
     el.scrollTop = zoomedScrollTop({ ...p, header, to: pxPerMinute });
+    onZoomedRef.current();
   }, [pxPerMinute, scrollRef]);
 
   useEffect(() => {

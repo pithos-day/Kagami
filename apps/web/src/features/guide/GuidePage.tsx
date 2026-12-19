@@ -50,8 +50,13 @@ export const GuidePage = () => {
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const syncView = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setView({ top: el.scrollTop, height: el.clientHeight });
+  };
   // 1 分あたりの高さ。番組表の上でのピンチや Ctrl+ホイールで変わる
-  const pxPerMinute = useGuideZoom(scrollRef);
+  const pxPerMinute = useGuideZoom(scrollRef, syncView);
   // 最初は現在時刻のあたりを取りに行く（前の日の番組表を待たずに出せるように）
   const [view, setView] = useState(() => ({
     top: Math.max(0, timeOffset(Date.now(), rangeStart, pxPerMinute) - JUMP_OFFSET_PX),
@@ -92,12 +97,6 @@ export const GuidePage = () => {
   const [jump, setJump] = useState<{ time: number; channelId?: number }>();
 
   const hasData = channels.length > 0;
-
-  const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setView({ top: el.scrollTop, height: el.clientHeight });
-  };
 
   // 最初は現在時刻の少し上を出す
   useEffect(() => {
@@ -166,7 +165,7 @@ export const GuidePage = () => {
       {error && <p className="error">{error.message}</p>}
       {!hasData && !error && <p className="muted">読み込み中…</p>}
 
-      <div className="guide-scroll" ref={scrollRef} onScroll={onScroll} hidden={!hasData}>
+      <div className="guide-scroll" ref={scrollRef} onScroll={syncView} hidden={!hasData}>
         <div
           className="guide-grid"
           style={{
