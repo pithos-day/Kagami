@@ -8,6 +8,9 @@ export type { MessageKey };
 
 type Params = Record<string, string | number>;
 
+/** 数や日時の書式に使う言語。辞書を切り替えるときは、これも合わせて変える */
+export const locale = 'ja';
+
 /** 文言の {name} を params の値で置き換える */
 export const format = (message: string, params?: Params) =>
   params === undefined

@@ -1,3 +1,5 @@
+import { locale } from '../i18n/index.ts';
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
 /** バイト数を 1000 単位で読みやすくする（容量の上限の入力も 1 GB = 1000^3 バイト） */
@@ -10,6 +12,19 @@ export const formatBytes = (bytes: number): string => {
   }
   return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${UNITS[unit]}`;
 };
+
+const compactCountFormat = new Intl.NumberFormat(locale, {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+  // 切り捨てにして、実際より多く見せない（99,999 は「10万」ではなく「9.9万」）
+  roundingMode: 'trunc',
+  useGrouping: 'always',
+});
+
+/**
+ * 件数を狭い所に収まるように表示する。単位は言語に従う（日本語は「9,999」「1.2万」、英語は「9.9K」）
+ */
+export const formatCompactCount = (count: number): string => compactCountFormat.format(count);
 
 /** 長さ（ms）を「1時間30分」のように表示する */
 export const formatDuration = (ms: number): string => {

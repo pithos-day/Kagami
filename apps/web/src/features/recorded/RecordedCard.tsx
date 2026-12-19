@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useRecordedMeta } from '../../api/kagami/recorded.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { t } from '../../i18n/index.ts';
-import { formatBytes } from '../../lib/format.ts';
+import { formatBytes, formatCompactCount } from '../../lib/format.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLabel } from '../channels/ChannelLabel.tsx';
 import { RecordedThumbnail } from './RecordedThumbnail.tsx';
@@ -36,9 +36,9 @@ export const RecordedCard = ({ item }: { item: Item }) => {
         <p>{formatRange(item.startAt, item.endAt)}</p>
       </div>
       <p className="recorded-card-title">{item.name}</p>
-      <p className="list-meta flex flex-wrap items-center gap-x-3 gap-y-1">
-        {owner !== undefined && <PersonLabel userId={owner} />}
-        <span className="inline-flex items-center gap-0.5">
+      <p className="list-meta flex items-center gap-x-3 whitespace-nowrap">
+        {owner !== undefined && <PersonLabel userId={owner} truncate />}
+        <span className="inline-flex shrink-0 items-center gap-0.5">
           <Star
             className={cn('size-3.5', myFavorite && 'fill-amber-400 text-amber-400')}
             aria-label={t('recorded.favorites')}
@@ -48,15 +48,15 @@ export const RecordedCard = ({ item }: { item: Item }) => {
         {comments > 0 && (
           <span
             role="img"
-            className="inline-flex items-center gap-0.5 tabular-nums"
+            className="inline-flex shrink-0 items-center gap-0.5 tabular-nums"
             title={commentsLabel}
             aria-label={commentsLabel}
           >
             <MessageSquareText className="size-3.5" aria-hidden />
-            <span aria-hidden>{comments.toLocaleString()}</span>
+            <span aria-hidden>{formatCompactCount(comments)}</span>
           </span>
         )}
-        {size > 0 && <span>{formatBytes(size)}</span>}
+        {size > 0 && <span className="shrink-0">{formatBytes(size)}</span>}
       </p>
     </Link>
   );
