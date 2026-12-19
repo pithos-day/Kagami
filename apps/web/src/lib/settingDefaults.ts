@@ -11,6 +11,7 @@ type SettingValues = {
   'kagami.captions': boolean;
   'kagami.comments': boolean;
   'kagami.showSubChannels': boolean;
+  'kagami.guide.pxPerMinute': number;
   'kagami.player.clock': boolean;
   'kagami.player.beforeProgram': boolean;
   'kagami.player.unrecorded': boolean;
@@ -46,6 +47,8 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   'kagami.theme': 'system',
   'kagami.showSubChannels': false,
   'kagami.experimental.show': false,
+  // 番組表の 1 分あたりの高さ（px）。番組表でピンチや Ctrl+ホイールで変える（このブラウザに覚える）
+  'kagami.guide.pxPerMinute': 3,
 
   // プレイヤー
   'kagami.captions': false,

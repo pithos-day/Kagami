@@ -432,6 +432,8 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    /* ピンチはブラウザの拡大ではなく番組表の縦幅の変更にする（useGuideZoom） */
+    touch-action: pan-x pan-y;
   }
 
   .guide-grid {

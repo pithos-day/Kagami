@@ -20,9 +20,10 @@ import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useChannelFilter } from '../channels/useChannelFilter.ts';
 import { GuideSearch } from './GuideSearch.tsx';
-import { PX_PER_MINUTE, programBlock, timeAt, timeOffset } from './layout.ts';
+import { programBlock, timeAt, timeOffset } from './layout.ts';
 import { reserveMarksByProgram } from './reserveState.ts';
 import { mergeSchedules } from './schedule.ts';
+import { useGuideZoom } from './useGuideZoom.ts';
 
 /** 前の日から 8 日先までの 9 日分。終わった番組は server が残しておいたものを出す */
 const PAST_DAYS = 1;
@@ -49,13 +50,15 @@ export const GuidePage = () => {
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 1 分あたりの高さ。番組表の上でのピンチや Ctrl+ホイールで変わる
+  const pxPerMinute = useGuideZoom(scrollRef);
   // 最初は現在時刻のあたりを取りに行く（前の日の番組表を待たずに出せるように）
   const [view, setView] = useState(() => ({
-    top: Math.max(0, timeOffset(Date.now(), rangeStart) - JUMP_OFFSET_PX),
+    top: Math.max(0, timeOffset(Date.now(), rangeStart, pxPerMinute) - JUMP_OFFSET_PX),
     height: 800,
   }));
-  const viewStart = timeAt(view.top, rangeStart);
-  const viewEnd = timeAt(view.top + view.height, rangeStart);
+  const viewStart = timeAt(view.top, rangeStart, pxPerMinute);
+  const viewEnd = timeAt(view.top + view.height, rangeStart, pxPerMinute);
 
   // 一度表示した日は取り続ける（スクロールで戻ったときに消えないように）
   const [wantedDays, setWantedDays] = useState<ReadonlySet<number>>(new Set());
@@ -105,7 +108,7 @@ export const GuidePage = () => {
   useEffect(() => {
     const el = scrollRef.current;
     if (!jump || !el || !hasData) return;
-    el.scrollTop = Math.max(0, timeOffset(jump.time, rangeStart) - JUMP_OFFSET_PX);
+    el.scrollTop = Math.max(0, timeOffset(jump.time, rangeStart, pxPerMinute) - JUMP_OFFSET_PX);
     if (jump.channelId !== undefined) {
       const column = el.querySelector<HTMLElement>(`[data-channel-id="${jump.channelId}"]`);
       const hours = el.querySelector<HTMLElement>('.guide-hours');
@@ -115,7 +118,7 @@ export const GuidePage = () => {
     }
     setView({ top: el.scrollTop, height: el.clientHeight });
     setJump(undefined);
-  }, [jump, hasData, rangeStart]);
+  }, [jump, hasData, rangeStart, pxPerMinute]);
 
   const jumpToProgram = (program: Program) => {
     if (!isShown(program.channelId)) setShowSub(true);
@@ -132,8 +135,9 @@ export const GuidePage = () => {
 
   // 画面の上端が入っている日を選択中として表示する
   const currentDay = guideDayStart(viewStart + 1);
-  const totalHeight = timeOffset(rangeEnd, rangeStart);
-  const nowTop = now >= rangeStart && now < rangeEnd ? timeOffset(now, rangeStart) : null;
+  const totalHeight = timeOffset(rangeEnd, rangeStart, pxPerMinute);
+  const nowTop =
+    now >= rangeStart && now < rangeEnd ? timeOffset(now, rangeStart, pxPerMinute) : null;
   const renderFrom = viewStart - RENDER_MARGIN_MS;
   const renderTo = viewEnd + RENDER_MARGIN_MS;
 
@@ -145,7 +149,7 @@ export const GuidePage = () => {
           first={days[0]}
           last={days[days.length - 1]}
           // ジャンプは JUMP_OFFSET_PX だけ上を空けるので、そのぶん先の時刻を渡して日の始まりを上端に合わせる
-          onJump={(day) => setJump({ time: timeAt(JUMP_OFFSET_PX, day) })}
+          onJump={(day) => setJump({ time: timeAt(JUMP_OFFSET_PX, day, pxPerMinute) })}
         />
         <label className="guide-sub-toggle">
           <input type="checkbox" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} />
@@ -196,7 +200,7 @@ export const GuidePage = () => {
                   key={at}
                   className="guide-hour"
                   data-day-start={i % 24 === 0 || undefined}
-                  style={{ height: 60 * PX_PER_MINUTE }}
+                  style={{ height: 60 * pxPerMinute }}
                 >
                   {i % 24 === 0 && <span className="guide-hour-date">{formatDate(at)}</span>}
                   {hour}
@@ -214,7 +218,7 @@ export const GuidePage = () => {
             >
               {[...(programsByChannel.get(channel.id)?.values() ?? [])].map((program) => {
                 if (program.endAt <= renderFrom || program.startAt >= renderTo) return null;
-                const block = programBlock(program, rangeStart, rangeEnd);
+                const block = programBlock(program, rangeStart, rangeEnd, pxPerMinute);
                 if (!block) return null;
                 const mark = marks.get(program.id);
                 const rawSegments =
@@ -270,7 +274,9 @@ export const GuidePage = () => {
             <div
               key={day}
               className="guide-day-line"
-              style={{ top: `calc(var(--guide-header) + ${timeOffset(day, rangeStart)}px)` }}
+              style={{
+                top: `calc(var(--guide-header) + ${timeOffset(day, rangeStart, pxPerMinute)}px)`,
+              }}
             />
           ))}
           {nowTop !== null && (
