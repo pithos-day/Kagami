@@ -57,8 +57,9 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   'kagami.player.unrecorded': true,
   // CM の区間を使うか（再生バーの印、「CM をスキップ」、自動スキップ、CM の間の音量と明るさ）
   'kagami.player.cmDetection': true,
-  // CM の区間を再生している間の音量と明るさ（%）。100 なら変えない
-  'kagami.player.cmEffect': { volume: 100, brightness: 100 },
+  // CM の区間を再生している間の音量と明るさ（%）。100 なら変えない。
+  // 明るさは控えめに下げる（暗くしすぎると、機能を知らない人に故障に見え、本編を CM と取り違えたときにも目立つ）
+  'kagami.player.cmEffect': { volume: 30, brightness: 70 },
   // 録画やタイムシフトで、CM の区間に入ったら終わりまで自動で飛ばすか
   'kagami.player.autoSkipCm': false,
   // スクリーンショットに重ねるもの（どれもプレイヤーで表示しているときだけ重ねる）

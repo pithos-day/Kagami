@@ -9,18 +9,18 @@ import {
 } from './cmEffect.ts';
 
 describe('parseCmEffect', () => {
-  it('保存されていなければ、どちらも 100 %', () => {
-    expect(parseCmEffect(null)).toEqual({ volume: 100, brightness: 100 });
+  it('保存されていなければ、既定（音量 30 %・明るさ 70 %）', () => {
+    expect(parseCmEffect(null)).toEqual({ volume: 30, brightness: 70 });
   });
 
   it('範囲の外は 0〜100 に収め、壊れた項目は既定にする', () => {
     expect(parseCmEffect('{"volume":-5,"brightness":30.4}')).toEqual({ volume: 0, brightness: 30 });
     expect(parseCmEffect('{"volume":250,"brightness":"x"}')).toEqual({
       volume: 100,
-      brightness: 100,
+      brightness: 70,
     });
-    expect(parseCmEffect('[1]')).toEqual({ volume: 100, brightness: 100 });
-    expect(parseCmEffect('{')).toEqual({ volume: 100, brightness: 100 });
+    expect(parseCmEffect('[1]')).toEqual({ volume: 30, brightness: 70 });
+    expect(parseCmEffect('{')).toEqual({ volume: 30, brightness: 70 });
   });
 });
 
