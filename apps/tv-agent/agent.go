@@ -40,6 +40,8 @@ type agent struct {
 
 	// tokenChanged は視聴用ページで登録し直したとき（SSE をつなぎ直す）
 	tokenChanged chan struct{}
+	// pulseRetryCard は、PipeWire で HDMI の出力が見つからず、画面が出たあとに探し直す ALSA のカード（なければ空）
+	pulseRetryCard string
 	// versionMu は版の確認を同時にしないようにする。pageVersion は最後に見た視聴用ページの版
 	versionMu   sync.Mutex
 	pageVersion string
@@ -128,6 +130,10 @@ func (a *agent) session(parent context.Context) error {
 		return err
 	}
 	defer page.Close()
+	// ページにつながったので、画面は出ている
+	if card := a.pulseRetryCard; card != "" {
+		go a.retryPulseSink(ctx, card)
+	}
 	if err := a.openTVPage(ctx, page); err != nil {
 		return err
 	}

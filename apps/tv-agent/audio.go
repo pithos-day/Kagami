@@ -93,6 +93,7 @@ func (a *agent) audioArgs(ctx context.Context) []string {
 		a.log.Info("音を出す先", "device", a.cfg.AudioDevice)
 		return []string{"--alsa-output-device=" + a.cfg.AudioDevice}
 	}
+	a.pulseRetryCard = ""
 	card := hdmiCard("/")
 	if card == "" {
 		return nil
@@ -102,6 +103,8 @@ func (a *agent) audioArgs(ctx context.Context) []string {
 			a.log.Info("音を出す先", "sink", sink)
 			return nil
 		}
+		// 画面が出たあとに探し直す（retryPulseSink）
+		a.pulseRetryCard = card
 		a.log.Warn("PipeWire で HDMI の出力が見つかりません。ALSA に直接出します（効果音は鳴りません）", "card", card)
 	}
 	device := alsaDevice(card)
@@ -144,4 +147,30 @@ func (a *agent) trySetPulseSink(ctx context.Context, card string) (string, bool)
 	}
 	_, _ = pactl(ctx, "set-sink-mute", sink, "0")
 	return sink, true
+}
+
+// retryPulseSink は、Chromium を起動する前に PipeWire で HDMI の出力が見つからなかったとき、画面が出たあとに探し直す。
+//
+// WirePlumber は起動したときに一度だけ HDMI のデバイスを開けるか試し、開けなければ出力を作らない。
+// vc4 の HDMI は画面を出す（cage がモードを設定する）まで開けないので、端末の起動では WirePlumber が先になり、
+// HDMI の出力がないままになる。PipeWire が動いていると Chromium は --alsa-output-device を見ずに
+// 既定の出力（イヤホン端子）に音を出すので、TV から音が出ない。
+// WirePlumber を起動し直して出力を作らせ、既定にする（Chromium の音は既定の出力に付いてくる）
+func (a *agent) retryPulseSink(ctx context.Context, card string) {
+	if sink, ok := a.trySetPulseSink(ctx, card); ok {
+		a.log.Info("音を出す先", "sink", sink)
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	out, err := exec.CommandContext(rctx, "systemctl", "--user", "restart", "wireplumber.service").CombinedOutput()
+	cancel()
+	if err != nil {
+		a.log.Warn("WirePlumber を起動し直せません", "err", err, "output", strings.TrimSpace(string(out)))
+		return
+	}
+	if sink, ok := a.usePulseSink(ctx, card); ok {
+		a.log.Info("WirePlumber を起動し直して、音を出す先を HDMI にしました", "sink", sink)
+		return
+	}
+	a.log.Warn("WirePlumber を起動し直しても、HDMI の出力が見つかりません", "card", card)
 }
