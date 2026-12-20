@@ -40,6 +40,7 @@ import {
   LiveButton,
   VolumeControl,
 } from '../player/controlButtons.tsx';
+import { useControlsVisibility } from '../player/controlsVisibility.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { type Bar, SeekBarView } from '../player/SeekBar.tsx';
 import { SettingsMenu, type ToggleSetting } from '../player/SettingsMenu.tsx';
@@ -79,7 +80,9 @@ export const useTvPlayback = (
 /**
  * TV の画面に見立てた 16:9 の枠と、プレイヤーと同じ操作部（再生バー・再生と一時停止・10 秒戻る・進む・音量・
  * ライブに戻る・字幕・実況コメント）。操作はどれも TV に送る。
- * children は枠の中の映像（TV と同じ場面を流すプレビュー）。receivedAt は TV の状態を受け取った時刻
+ * children は枠の中の映像（TV と同じ場面を流すプレビュー）で、操作部を出しているかを受け取る。
+ * 手元に映像を出しているあいだは、プレイヤーと同じく映像を押すと操作部を出し入れし、TV が流していれば
+ * しばらくで隠す。receivedAt は TV の状態を受け取った時刻
  */
 export const TvControlBar = ({
   tv,
@@ -98,7 +101,7 @@ export const TvControlBar = ({
   /** ライブで放送中の番組の開始。時間をそこからの時間で出す */
   programStart?: number;
   send: (c: TvControl) => void;
-  children?: ReactNode;
+  children?: (controlsShown: boolean) => ReactNode;
   /** 手元に TV と同じ場面の映像（children）を出すかの切り替え */
   preview?: { on: boolean; onToggle: () => void };
   /** TV が流しているものの CM の区間（放送時刻）。再生バーに出し、CM の中にいれば「CM をスキップ」を出す */
@@ -138,6 +141,19 @@ export const TvControlBar = ({
   const atLive = live && transport?.atLive === true && !transport.paused && pending === undefined;
   const paused = transport?.paused ?? false;
   const controlsDisabled = disabled || !transport;
+  // 操作部を隠せるのは、手元に映像を出しているときだけ。TV が止めている・まだ流れていないあいだは出したままにする
+  const autoHide = preview?.on === true && tv.power;
+  const { visible, show, hide } = useControlsVisibility(
+    !autoHide || !transport || paused || !playing,
+  );
+  // 設定メニューを開いているあいだと、音量のつまみを動かしているあいだは隠さない
+  const controlsShown = !autoHide || visible || menuOpen || volume !== undefined;
+  // 隠した操作部は押せなくする（見えないボタンを押して、TV に操作を送らないように）
+  const hiddenClass = cn(
+    'transition-opacity duration-200',
+    controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0',
+  );
+  const tapAreaRef = useRef<HTMLButtonElement>(null);
 
   const bar: Bar | undefined =
     transport && wall !== undefined
@@ -226,6 +242,7 @@ export const TvControlBar = ({
     // 押し続けたときは、操作のたびに TV へ送らないよう、最初の 1 回だけにする（スクロールはさせない）
     if (e.repeat) return;
     action();
+    show();
   };
   // ページのどこにフォーカスがあっても（何も選んでいなくても）受ける
   useEffect(() => {
@@ -235,8 +252,38 @@ export const TvControlBar = ({
   }, []);
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black text-white select-none [container-type:size]">
-      {children}
+    <div
+      className={cn(
+        'relative aspect-video w-full overflow-hidden rounded-lg bg-black text-white select-none [container-type:size]',
+        !controlsShown && 'cursor-none',
+      )}
+      // タッチでは指が少し動いただけでも pointermove が来るので、操作部を出すのはマウスのときだけにする
+      onPointerMove={(e) => {
+        if (e.pointerType === 'mouse') show();
+      }}
+      onPointerDown={(e) => {
+        // 操作部のボタンなどに触れている間は隠さない
+        if (e.pointerType !== 'mouse' && e.target !== tapAreaRef.current) show();
+      }}
+    >
+      {children?.(controlsShown)}
+      {/*
+       * 映像の部分。押すと操作部を出し入れする。マウスで押しても、プレイヤーのように再生・一時停止はしない
+       * （TV に送ることになるので、中央のボタンで行う）
+       */}
+      {autoHide && (
+        <button
+          ref={tapAreaRef}
+          type="button"
+          aria-label={visible ? t('tv.preview.hideControls') : t('tv.preview.showControls')}
+          className="absolute inset-0 cursor-[inherit] border-0 bg-transparent p-0"
+          onClick={() => {
+            if (menuOpen) return setMenuOpen(false);
+            if (visible) hide();
+            else show();
+          }}
+        />
+      )}
       {!tv.power && (
         <p className="absolute inset-0 m-0 flex items-center justify-center text-sm text-white/70">
           {t('tv.status.off')}
@@ -244,7 +291,7 @@ export const TvControlBar = ({
       )}
       {tv.power && !transport && (
         <p
-          className="absolute inset-x-0 top-1/3 m-0 text-center text-sm text-white/70"
+          className="pointer-events-none absolute inset-x-0 top-1/3 m-0 text-center text-sm text-white/70"
           role="status"
         >
           {t('tv.transport.waiting')}
@@ -253,7 +300,7 @@ export const TvControlBar = ({
       {transport && (
         <CenterControls
           paused={paused}
-          shown
+          shown={controlsShown}
           touchOnly={false}
           forwardBlocked={atLive}
           disabled={disabled}
@@ -264,7 +311,7 @@ export const TvControlBar = ({
       )}
       {/* 手元の映像の出し入れは、操作部の列が狭いので右上に置く */}
       {preview && (
-        <div className="absolute top-1 right-1 z-[1]">
+        <div className={cn('absolute top-1 right-1 z-[1]', hiddenClass)}>
           <IconButton
             label={preview.on ? t('tv.preview.hide') : t('tv.preview.show')}
             pressed={preview.on}
@@ -274,7 +321,7 @@ export const TvControlBar = ({
           </IconButton>
         </div>
       )}
-      {/* 中央の大きなボタンや操作部と重ならないよう、左上に出す */}
+      {/* 中央の大きなボタンや操作部と重ならないよう、左上に出す。プレイヤーと同じく、操作部を隠していても出す */}
       {cmSkip !== undefined && (
         <button
           type="button"
@@ -287,12 +334,17 @@ export const TvControlBar = ({
         </button>
       )}
       {notice && (
-        <p className="absolute top-12 left-1/2 m-0 max-w-[min(24rem,70%)] -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-sm">
+        <p className="pointer-events-none absolute top-12 left-1/2 m-0 max-w-[min(24rem,70%)] -translate-x-1/2 rounded bg-black/80 px-2 py-1 text-sm">
           {notice}
         </p>
       )}
-      <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-8 pb-2">
-        <SeekBarView bar={bar} disabled={controlsDisabled} />
+      <div
+        className={cn(
+          'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/80 via-black/40 to-transparent px-3 pt-8 pb-2',
+          hiddenClass,
+        )}
+      >
+        <SeekBarView bar={bar} disabled={controlsDisabled} onActivity={show} />
         <div className="mt-1 flex items-center gap-1">
           {/* 再生・一時停止は中央の大きなボタンで行う（狭いスマホの画面で、時間と音量を出す幅を空ける） */}
           <VolumeControl
@@ -301,7 +353,10 @@ export const TvControlBar = ({
             expanded
             disabled={disabled}
             onMute={toggleMute}
-            onChange={setVolume}
+            onChange={(v) => {
+              setVolume(v);
+              show();
+            }}
             onCommit={commitVolume}
           />
           {transport && wall !== undefined && (

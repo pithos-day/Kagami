@@ -242,9 +242,17 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         cm={cm}
         cmDetection={cmDetection}
       >
-        {preview && tv.power && (
-          <TvPreview tv={tv} programStart={program?.startAt} programEnd={program?.endAt} />
-        )}
+        {(controlsShown) =>
+          preview &&
+          tv.power && (
+            <TvPreview
+              tv={tv}
+              programStart={program?.startAt}
+              programEnd={program?.endAt}
+              controlsShown={controlsShown}
+            />
+          )
+        }
       </TvControlBar>
 
       {tv.power && tv.channelId !== undefined && (

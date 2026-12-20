@@ -591,6 +591,8 @@ export const ja = {
   'tv.preview.hide': '手元の TV の映像を消す',
   'tv.preview.unmute': '手元でも音を出す',
   'tv.preview.mute': '手元の音を消す',
+  'tv.preview.showControls': '操作部を出す',
+  'tv.preview.hideControls': '操作部を隠す',
   'tv.preview.syncing': 'TV に合わせています…',
   'tv.preview.tsUnavailable':
     'TS の録画は手元に映像を出せません。mp4 にエンコードした録画なら出せます',

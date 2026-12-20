@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRecorded, useVideoDuration } from '../../api/epgstation/queries.ts';
@@ -22,20 +23,28 @@ const CLOCK_RETRY_MS = 5000;
 /**
  * リモコンの枠に出す、TV と同じ場面の映像（音は消して始める）。
  * ライブは TV と同じチャンネル・画質で開くので、transcoder の同じ変換を見る（チューナーも増えない）。
- * TV が知らせた再生位置（server の時計の時刻つき）に、再生の速さを少し変えて寄せ続ける
+ * TV が知らせた再生位置（server の時計の時刻つき）に、再生の速さを少し変えて寄せ続ける。
+ * 手元の音のボタンは、リモコンの操作部と一緒に出し入れする（controlsShown）
  */
 export const TvPreview = ({
   tv,
   programStart,
   programEnd,
+  controlsShown,
 }: {
   tv: Tv;
   programStart?: number;
   programEnd?: number;
+  controlsShown: boolean;
 }) => {
   const [muted, setMuted] = useState(true);
   const sound = (
-    <div className="absolute top-1 right-11 z-[1]">
+    <div
+      className={cn(
+        'absolute top-1 right-11 z-[1] transition-opacity duration-200',
+        controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0',
+      )}
+    >
       <IconButton
         label={muted ? t('tv.preview.unmute') : t('tv.preview.mute')}
         onClick={() => setMuted((m) => !m)}
@@ -301,12 +310,14 @@ const FollowTv = ({
   }, [video]);
 
   return waiting ? (
-    <p className="absolute top-12 left-1/2 m-0 -translate-x-1/2 rounded bg-black/70 px-2 py-0.5 text-xs whitespace-nowrap text-white/80">
+    <p className="pointer-events-none absolute top-12 left-1/2 m-0 -translate-x-1/2 rounded bg-black/70 px-2 py-0.5 text-xs whitespace-nowrap text-white/80">
       {t('tv.preview.syncing')}
     </p>
   ) : null;
 };
 
 const PreviewStatus = ({ text }: { text: string }) => (
-  <p className="absolute inset-x-0 top-1/4 m-0 px-4 text-center text-sm text-white/70">{text}</p>
+  <p className="pointer-events-none absolute inset-x-0 top-1/4 m-0 px-4 text-center text-sm text-white/70">
+    {text}
+  </p>
 );

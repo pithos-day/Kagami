@@ -250,7 +250,7 @@ export const PlayerControls = ({
   /** いま映っている場面の放送時刻（録画で、放送時刻が分かるときだけ） */
   const wallClock =
     broadcastStart === undefined ? undefined : () => broadcastStart + position() * 1000;
-  const { visible, show, hide } = useControlsVisibility(video, playback.paused);
+  const { visible, show, hide } = useControlsVisibility(playback.paused, () => video.paused);
   const [menuOpen, setMenuOpen] = useState(false);
   const controlsShown = visible || menuOpen;
   const fullscreen = useIsFullscreen();
