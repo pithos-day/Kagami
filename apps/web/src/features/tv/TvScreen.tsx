@@ -33,6 +33,7 @@ import {
   TvBanner,
   TvMedia,
   TvTransportSync,
+  useAutoplayBlock,
   useCmUsed,
   useRetry,
   withTransportAge,
@@ -102,6 +103,7 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   }, [channelId, attempt, quality]);
 
   const sourceKey = `tv:${channelId}:${attempt}`;
+  const autoplay = useAutoplayBlock(sourceKey);
   // 画質の一覧は一度取れたら取り直さないので、取れないあいだ（transcoder が起動中など）は聞き直す
   const client = useQueryClient();
   useEffect(() => {
@@ -129,6 +131,7 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
             // アンテナの本数か色が変わったときだけ知らせる（リモコンにはそれしか出さない）
             if (!sameLevel(reported.current?.signal, signal)) update({ signal });
           }}
+          onAutoplayBlocked={autoplay.onBlocked}
           onStallChange={(stalled) => {
             // 再生を始めたあとで止まったときだけ知らせる（開き始めや失敗の報告は上書きしない）
             const status = reported.current?.status;
@@ -182,6 +185,7 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
                 retry.succeeded();
                 update({ status: 'playing', error: undefined });
               }}
+              autoplay={autoplay}
               history={
                 program && {
                   kind: 'live',

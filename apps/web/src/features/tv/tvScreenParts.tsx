@@ -80,7 +80,25 @@ export const RetryStatus = ({ retry }: { retry: ReturnType<typeof useRetry> }) =
     </p>
   );
 
-/** 再生が始まってからの処理。音量、視聴履歴、実況コメント、音ありの自動再生が止められたときの対処 */
+/**
+ * 音ありの自動再生をブラウザに止められたか。キオスクの Chromium は音ありで自動再生できるようにして起動するので、
+ * 普通のブラウザで開いたときだけ止められる。プレイヤーは音を消して再生し（onBlocked）、TvMedia が音を出すボタンを出す。
+ * sourceKey（再生し直すたびに変わる）が変わったら戻す
+ */
+export const useAutoplayBlock = (sourceKey: string) => {
+  const [blockedKey, setBlockedKey] = useState<string>();
+  return {
+    blocked: blockedKey === sourceKey,
+    onBlocked: () => setBlockedKey(sourceKey),
+    clear: () => setBlockedKey(undefined),
+  };
+};
+type AutoplayBlock = ReturnType<typeof useAutoplayBlock>;
+
+/**
+ * 再生が始まってからの処理。音量、視聴履歴、実況コメント、音ありの自動再生が止められたときに音を出すボタン。
+ * 再生はプレイヤー（HlsVideo・TvFileVideo）が始める。ここで始めると、ライブが最新から遅れるのを待たずに流れてしまう
+ */
 export const TvMedia = ({
   media,
   volume,
@@ -90,6 +108,7 @@ export const TvMedia = ({
   transport,
   onPlaying,
   onEnded,
+  autoplay,
   history,
 }: {
   media: Media;
@@ -103,6 +122,8 @@ export const TvMedia = ({
   onPlaying: () => void;
   /** 終わりまで流したとき（録画だけ） */
   onEnded?: () => void;
+  /** 音ありの自動再生を止められたか（useAutoplayBlock） */
+  autoplay: AutoplayBlock;
   history: Parameters<typeof useWatchHistory>[1];
 }) => {
   const { video } = media;
@@ -110,8 +131,6 @@ export const TvMedia = ({
   onPlayingRef.current = onPlaying;
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-
   // CM の間は音量に倍率を掛けて下げるので、リモコンの音量は倍率を掛ける前の音量にする
   const sound = media.sound ?? video;
   const scaled = useMemo(() => new ScaledVolume(sound), [sound]);
@@ -130,21 +149,6 @@ export const TvMedia = ({
     };
   }, [video]);
 
-  // キオスクの Chromium は音ありで自動再生できるようにして起動する。
-  // 普通のブラウザで開いて音ありの再生を止められたとき（NotAllowedError）だけ、音を消して再生する
-  useEffect(() => {
-    let cancelled = false;
-    video.play().catch((e: unknown) => {
-      if (cancelled || !(e instanceof DOMException) || e.name !== 'NotAllowedError') return;
-      video.muted = true;
-      void video.play().catch(() => {});
-      setAutoplayBlocked(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [video]);
-
   useWatchHistory(video, history);
 
   return (
@@ -153,13 +157,13 @@ export const TvMedia = ({
       {transport}
       {cm && <TvCm video={video} scaled={scaled} source={cm} />}
       {comments && <LiveComments media={media} comments={comments} />}
-      {autoplayBlocked && (
+      {autoplay.blocked && (
         <button
           type="button"
           className="tv-status tv-unmute"
           onClick={() => {
             video.muted = false;
-            setAutoplayBlocked(false);
+            autoplay.clear();
           }}
         >
           {t('tv.screen.autoplayBlocked')}

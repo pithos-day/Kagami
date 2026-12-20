@@ -23,6 +23,7 @@ import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { clockSetting } from '../player/playerPrefs.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { seekRecorded } from '../player/seek.ts';
+import { startPlayback } from '../player/startPlayback.ts';
 import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
 import { useWatchProgress } from '../recorded/watchProgress.ts';
 import {
@@ -30,6 +31,7 @@ import {
   TvBanner,
   TvMedia,
   TvTransportSync,
+  useAutoplayBlock,
   useCmUsed,
   useRetry,
   withTransportAge,
@@ -190,6 +192,8 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
     );
   };
 
+  const sourceKey = `tv-recorded:${recorded.videoFileId}:${attempt}`;
+  const autoplay = useAutoplayBlock(sourceKey);
   const controls = (media: Media, position: () => number, startPosition?: number) => {
     const handle = playbackHandle(media, position, startPosition);
     /** いま映っている場面の放送時刻（ファイルの先頭の放送時刻が分かるときだけ） */
@@ -228,6 +232,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
               report({ status: 'playing', error: undefined });
             }}
             onEnded={() => report({ status: 'ended' })}
+            autoplay={autoplay}
             history={{
               kind: 'recorded',
               recordedId: item.id,
@@ -242,7 +247,6 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
     );
   };
 
-  const sourceKey = `tv-recorded:${recorded.videoFileId}:${attempt}`;
   return (
     <>
       {file?.type === 'encoded' && (
@@ -259,6 +263,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
           muted={tv.settings.muted ?? false}
           onTimeUpdate={onPosition}
           onError={fail}
+          onAutoplayBlocked={autoplay.onBlocked}
           render={(media) => controls(media, () => media.video.currentTime)}
         />
       )}
@@ -273,6 +278,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
           disableRemotePlayback
           onTimeUpdate={onPosition}
           onStallChange={onStallChange}
+          onAutoplayBlocked={autoplay.onBlocked}
           onError={(e) => fail(e.message)}
           renderControls={(media, startPosition) =>
             controls(media, () => startPosition + media.video.currentTime, startPosition)
@@ -308,6 +314,7 @@ const TvFileVideo = ({
   muted,
   onTimeUpdate,
   onError,
+  onAutoplayBlocked,
   render,
 }: {
   src: string;
@@ -318,6 +325,8 @@ const TvFileVideo = ({
   muted: boolean;
   onTimeUpdate: (position: number) => void;
   onError: (message: string) => void;
+  /** 音ありの自動再生を止められて、音を消して再生したとき */
+  onAutoplayBlocked: () => void;
   render: (media: Media) => React.ReactNode;
 }) => {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -332,6 +341,12 @@ const TvFileVideo = ({
   useEffect(() => {
     if (video) video.muted = muted;
   }, [video, muted]);
+  // 再生はここで始める（TvMedia は始めない）
+  const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
+  onAutoplayBlockedRef.current = onAutoplayBlocked;
+  useEffect(() => {
+    if (video) void startPlayback(video, () => onAutoplayBlockedRef.current());
+  }, [video]);
   const media = useMemo<Media | undefined>(
     () => (video ? { video, hls: undefined } : undefined),
     [video],

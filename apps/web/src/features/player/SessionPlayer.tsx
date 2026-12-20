@@ -25,6 +25,8 @@ type Props = {
   onError?: (error: Error) => void;
   /** 再生が進まなくなったとき（true）と、また進み始めたとき（false） */
   onStallChange?: (stalled: boolean) => void;
+  /** 音ありの自動再生を止められて、音を消して再生したとき（渡さなければ音は消さず、止まったままにする） */
+  onAutoplayBlocked?: () => void;
   /** プレイヤーの枠。全画面にするときに使う */
   ref?: Ref<HTMLDivElement>;
 };
@@ -42,6 +44,7 @@ export const SessionPlayer = ({
   renderControls,
   onError,
   onStallChange,
+  onAutoplayBlocked,
   ref,
 }: Props) => {
   const session = usePlaybackSession(source, sourceKey, quality, onSignal);
@@ -63,6 +66,7 @@ export const SessionPlayer = ({
           disableRemotePlayback={disableRemotePlayback}
           onMedia={setMedia}
           onStallChange={onStallChange}
+          onAutoplayBlocked={onAutoplayBlocked}
           onTimeUpdate={(currentTime) => onTimeUpdate?.(session.startPosition + currentTime)}
         />
       ) : (
