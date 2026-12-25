@@ -44,6 +44,25 @@ const connect = (url: string, stream: Stream) => {
 };
 
 /**
+ * ページを離れるときは SSE を閉じ、ブラウザの「戻る」でそのまま戻ってきたらつなぎ直す。
+ * 閉じないと、ブラウザが離れたページを取っておく間（bfcache）つながったままになり、
+ * 再読み込みを繰り返すと HTTP/1.1 の同じサイトへの接続の上限（6 本）を使い切って、何も読み込めなくなる
+ */
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    for (const stream of streams.values()) {
+      clearTimeout(stream.timer);
+      stream.source?.close();
+      setOpen(stream, false);
+    }
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    for (const [url, stream] of streams) connect(url, stream);
+  });
+}
+
+/**
  * url の SSE を受け、届くたびに onData を呼ぶ。onOpenChange はつながった・切れたときに呼ぶ
  * （切れている間は、呼び出し側が問い合わせで補う）。返した関数で受けるのをやめる
  */
