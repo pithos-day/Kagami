@@ -7,6 +7,10 @@ import { t } from '../i18n/index.ts';
 
 type TvLike = { connected: boolean; power: boolean };
 
+/** ついている TV（つながっていて電源がオン）。どの画面からでもリモコンへ移れるバーに出す */
+export const tvsOn = <T extends TvLike>(tvs: readonly T[]) =>
+  tvs.filter((tv) => tv.connected && tv.power);
+
 /** TV を操作できない理由。操作できれば undefined */
 export const remoteUnavailableReason = (tv: TvLike) =>
   tv.connected ? undefined : t('tv.remote.offline');

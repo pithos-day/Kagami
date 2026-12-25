@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
+import { TvRemoteBar } from '../features/tv/TvRemoteBar.tsx';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
 import { startPreferenceSync, usePreferenceSyncError } from '../lib/preferenceSync.ts';
@@ -77,6 +78,7 @@ const AppShell = () => {
         </div>
         {footer && <AppFooter />}
       </main>
+      <TvRemoteBar />
     </div>
   );
 };

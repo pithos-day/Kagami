@@ -18,7 +18,19 @@ import {
   tvStartPosition,
   tvStreamChoices,
   tvSubAudioUrl,
+  tvsOn,
 } from './tvRemote.ts';
+
+describe('tvsOn', () => {
+  it('つながっていて電源がオンの TV だけを、並びを変えずに返す', () => {
+    const on1 = { id: 'a', connected: true, power: true };
+    const off = { id: 'b', connected: true, power: false };
+    const offline = { id: 'c', connected: false, power: true };
+    const on2 = { id: 'd', connected: true, power: true };
+    expect(tvsOn([on1, off, offline, on2])).toEqual([on1, on2]);
+    expect(tvsOn([off, offline])).toEqual([]);
+  });
+});
 
 describe('remoteUnavailableReason', () => {
   it('つながっていない TV は操作できない', () => {

@@ -570,6 +570,9 @@ export const ja = {
   'tv.playOn.noFile': '再生できる録画のファイルがありません',
   'tv.card.label': '{name} を操作する',
   'tv.card.open': '操作',
+  'tv.bar.label': '{name} のリモコンを開く',
+  'tv.bar.others': '{name} ほか {count} 台',
+  'tv.bar.open': 'リモコン',
   'tv.remote.title': 'TV のリモコン',
   'tv.remote.empty':
     'TV はまだ登録されていません。TV につないだ端末で {url} を開くと、登録用のコードが出ます。管理者がこのページの「＋」からそのコードを入力すると登録できます',

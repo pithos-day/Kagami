@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useState } from 'react';
 
-/** これより狭い画面（スマホ）だけヘッダーを隠す */
-const NARROW_QUERY = '(max-width: 40rem)';
+/** スマホとみなす画面の幅。これより狭い画面だけ、ヘッダーを隠し、リモコンへのバーを出す（index.css の 40rem と同じ） */
+export const NARROW_QUERY = '(max-width: 40rem)';
 /** これだけ続けて動いたら、隠す・出す */
 const THRESHOLD = 8;
 /** 隠す・出すの切り替えの間（CSS の transition と同じ）。この間のスクロールは数えない */
