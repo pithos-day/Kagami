@@ -69,10 +69,26 @@ func (f fakeTimeshift) Hold(key string, from, to time.Time, dir string) ([]HeldS
 	return out, nil
 }
 
-// fakeStream は、流し込まれたセグメントの区間の録画の手がかりを返す（時刻はセグメントの先頭から）
+// fakeStream は、流し込まれたセグメントの区間ごとに、録画の手がかりを返す（時刻は区間の先頭から）
 type fakeStream map[int64]recording
 
-func (f fakeStream) AnalyzeStream(_ context.Context, ts io.Reader, _ int64, _ int) (cmsignal.Signals, error) {
+func (f fakeStream) AnalyzeStreams(_ context.Context, parts []func() (io.ReadCloser, error), _ int64, _ int) ([]cmsignal.Signals, error) {
+	var out []cmsignal.Signals
+	for _, open := range parts {
+		ts, err := open()
+		if err != nil {
+			return nil, err
+		}
+		s := f.analyze(ts)
+		if err := ts.Close(); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (f fakeStream) analyze(ts io.Reader) cmsignal.Signals {
 	b, _ := io.ReadAll(ts)
 	names := strings.Fields(string(b))
 	id, from := segmentOf(names[0])
@@ -86,7 +102,7 @@ func (f fakeStream) AnalyzeStream(_ context.Context, ts io.Reader, _ int64, _ in
 		}
 	}
 	out.Logo = r.logo[int(from):min(len(r.logo), int(to))]
-	return out, nil
+	return out
 }
 
 // segmentOf はセグメントのファイル名から、録画の番号と、録画の先頭からの秒数

@@ -17,10 +17,10 @@ import (
 
 // ライブを見た区間（巻き戻し用のセグメント）からも、録画と同じく CM を集める。
 // 番組が終わってから、その番組の時間に残っているセグメントを確保し（Hold）、つながっている区間ごとに
-// TS をつなげて見分け方 E で解析する。どの番組を集めるか（録画している番組を除くなど）は server が決める
+// TS をつなげて見分け方 E で解析する（局ロゴの型は番組の全部の区間から 1 つ覚える）。どの番組を集めるか（録画している番組を除くなど）は server が決める
 
 const (
-	// つながっている区間がこれより短ければ集めない（局ロゴの型を作るのにも、CM を見分けるのにも足りない）
+	// つながっている区間がこれより短ければ集めない（CM を見分けるのに足りない）
 	liveMinRun = 5 * time.Minute
 	// 前のセグメントとこれより離れていたら、つながっていないとみなす（セグメントを残す側がつながっていないとみなす隙間と同じ）
 	liveGap = 1500 * time.Millisecond
@@ -47,9 +47,10 @@ type Timeshift interface {
 	Hold(key string, from, to time.Time, dir string) ([]HeldSegment, error)
 }
 
-// StreamAnalyzer は TS を流し込んで、録画と同じく手がかりを取り出す（cmsignal.Recorded）
+// StreamAnalyzer は番組のつながっている区間ごとの TS を流し込んで、録画と同じく手がかりを取り出す（cmsignal.Recorded）。
+// 局ロゴの型は全部の区間から 1 つ覚える
 type StreamAnalyzer interface {
-	AnalyzeStream(ctx context.Context, ts io.Reader, channelID int64, threads int) (cmsignal.Signals, error)
+	AnalyzeStreams(ctx context.Context, parts []func() (io.ReadCloser, error), channelID int64, threads int) ([]cmsignal.Signals, error)
 }
 
 // SegmentMedia は TS のセグメントをつなげて読む（FFmpeg）。時刻は 1 本目のセグメントの先頭からの秒数
@@ -257,14 +258,29 @@ func (h *Harvester) harvestLive(ctx context.Context, req LiveRequest) (Harvested
 	for i, s := range held {
 		segs[i] = s.Segment
 	}
-	result := Harvested{}
-	analyzed := false
+	var runs []liveRun
+	var parts []func() (io.ReadCloser, error)
 	for _, b := range runBounds(segs) {
 		r := newLiveRun(held[b[0]:b[1]])
 		if time.Duration(r.duration*float64(time.Second)) < liveMinRun {
 			continue
 		}
-		part, ok, err := h.harvestRun(ctx, req, r)
+		runs = append(runs, r)
+		parts = append(parts, r.open)
+	}
+	if len(runs) == 0 {
+		return Harvested{Skipped: "局ロゴを見分けられるほど続けて見ていない番組です"}, nil
+	}
+	// 変換は番組の途中で何度も切れることがある。区間ごとに局ロゴの型を覚えると、CM のない区間では
+	// 話題のテロップをロゴと取り違えて本編を CM にするので、番組の全部の区間をまとめて渡す
+	signals, err := h.live.analyzer.AnalyzeStreams(ctx, parts, req.ChannelID, req.Threads)
+	if err != nil {
+		return Harvested{}, fmt.Errorf("CM の手がかりを解析できません: %w", err)
+	}
+	result := Harvested{}
+	analyzed := false
+	for i, r := range runs {
+		part, ok, err := h.harvestRun(ctx, req, r, signals[i])
 		if err != nil {
 			return result, err
 		}
@@ -310,21 +326,28 @@ func (r liveRun) slice(from, seconds float64) ([]string, float64) {
 	return r.paths[first : last+1], from - r.offsets[first]
 }
 
-// harvestRun はつながっている区間 1 つから集める。局ロゴを見分けられなければ ok が false
-func (h *Harvester) harvestRun(ctx context.Context, req LiveRequest, r liveRun) (Harvested, bool, error) {
-	files := make([]io.Reader, 0, len(r.paths))
-	for _, p := range r.paths {
-		f, err := os.Open(p)
-		if err != nil {
-			return Harvested{}, false, err
-		}
-		defer f.Close()
-		files = append(files, f)
-	}
-	signals, err := h.live.analyzer.AnalyzeStream(ctx, io.MultiReader(files...), req.ChannelID, req.Threads)
+// open は区間のセグメントをつなげた TS を開く
+func (r liveRun) open() (io.ReadCloser, error) {
+	in, closeAll, err := segments(r.paths)
 	if err != nil {
-		return Harvested{}, false, fmt.Errorf("CM の手がかりを解析できません: %w", err)
+		return nil, err
 	}
+	return segmentStream{in, closeAll}, nil
+}
+
+// segmentStream はつなげたセグメント（segments）を、閉じられる 1 本の TS にしたもの
+type segmentStream struct {
+	io.Reader
+	closeAll func()
+}
+
+func (s segmentStream) Close() error {
+	s.closeAll()
+	return nil
+}
+
+// harvestRun はつながっている区間 1 つから、その手がかり（signals）で集める。局ロゴを見分けられなければ ok が false
+func (h *Harvester) harvestRun(ctx context.Context, req LiveRequest, r liveRun, signals cmsignal.Signals) (Harvested, bool, error) {
 	if float64(len(signals.Logo)) < r.duration*minLogoCoverage {
 		return Harvested{}, false, nil
 	}
