@@ -18,7 +18,6 @@ import { type DatacastStatus, datacastDisabledReason } from '../datacast/availab
 import type { Remote } from '../datacast/DataBroadcast.tsx';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
-import { useQualities } from '../player/backend.ts';
 import { useLiveCm } from '../player/cmMarks.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { LivePlaybackHandle, type PlaybackHandle } from '../player/playbackHandle.tsx';
@@ -38,6 +37,7 @@ import {
   useRetry,
   withTransportAge,
 } from './tvScreenParts.tsx';
+import { useTvQuality } from './useTvStream.ts';
 
 // web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
 const DataBroadcast = lazy(() =>
@@ -48,7 +48,6 @@ const DataBroadcast = lazy(() =>
 export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   const channels = useChannels();
   const broadcasting = useBroadcasting();
-  const qualities = useQualities();
   const channel = channels.data?.find((c) => c.id === channelId);
   const schedule = broadcasting.data?.find((s) => s.channel.id === channelId);
   const program = schedule?.programs[0];
@@ -63,10 +62,11 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
       : undefined,
   );
   // CM の区間（CM の自動スキップと、CM の間の音量・明るさに使う）。NHK と、どちらも使わない設定では頼まない
-  const quality = qualities.defaultName;
+  const quality = useTvQuality(tv).value;
+  const audio = tv.settings.audio ?? 'main';
   const cmUsed = useCmUsed();
   const cm = useLiveCm(
-    quality !== undefined ? { channelId, quality, audio: 'main' } : undefined,
+    quality !== undefined ? { channelId, quality, audio } : undefined,
     hasNoCm(channel) || !cmUsed,
   );
   // 再生位置を放送時刻で読む・動かす（リモコンの再生バーと CM の処理で使う）
@@ -79,9 +79,11 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   // 失敗したら少し待って開き直す（TV の前で再読み込みする人はいない）
   const retry = useRetry();
   const { attempt } = retry;
-  const [channelOfAttempt, setChannelOfAttempt] = useState(channelId);
-  if (channelOfAttempt !== channelId) {
-    setChannelOfAttempt(channelId);
+  // 流しているもの。リモコンで画質や音声を選んだときも、セッションを開き直す
+  const stream = `${channelId}:${quality}:${audio}`;
+  const [streamOfAttempt, setStreamOfAttempt] = useState(stream);
+  if (streamOfAttempt !== stream) {
+    setStreamOfAttempt(stream);
     retry.reset();
   }
   // server に知らせた再生の状態。受信状況とデータ放送の状態も一緒に送り直す（リモコンに出す）
@@ -97,12 +99,12 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   const update = (patch: Partial<TvPlayback>) => {
     if (reported.current?.channelId === channelId) report({ ...reported.current, ...patch });
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）も知らせる。画質は手元の画面が同じ変換を開くのに使う
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）も知らせる。画質と音声は手元の画面が同じ変換を開くのに使う
   useEffect(() => {
-    report({ status: 'starting', channelId, quality });
-  }, [channelId, attempt, quality]);
+    report({ status: 'starting', channelId, quality, audio });
+  }, [stream, attempt]);
 
-  const sourceKey = `tv:${channelId}:${attempt}`;
+  const sourceKey = `tv:${stream}:${attempt}`;
   const autoplay = useAutoplayBlock(sourceKey);
   // 画質の一覧は一度取れたら取り直さないので、取れないあいだ（transcoder が起動中など）は聞き直す
   const client = useQueryClient();
@@ -120,7 +122,7 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
       {quality !== undefined && (
         <SessionPlayer
           key={sourceKey}
-          source={{ kind: 'live', channelId, audio: 'main' }}
+          source={{ kind: 'live', channelId, audio }}
           sourceKey={sourceKey}
           quality={quality}
           captions={tv.settings.captions ?? false}

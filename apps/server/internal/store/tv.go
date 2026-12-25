@@ -61,7 +61,19 @@ type TVSettings struct {
 	Muted    bool `json:"muted,omitempty"`
 	Captions bool `json:"captions,omitempty"`
 	Comments bool `json:"comments,omitempty"`
+	// Audio は聞く音声。空なら主音声、TVSubAudio なら副音声。
+	// 流すものに合わせて選ぶので、チャンネルか録画を変えたときとオフにしたときに主音声へ戻す（SetTVState）
+	Audio string `json:"audio,omitempty"`
+	// Quality は変換して流すときの画質の名前（720p など）。空なら既定の画質。
+	// 選べる画質は変えられるので、なくなった名前なら視聴用ページが既定の画質にする
+	Quality string `json:"quality,omitempty"`
 }
+
+// TVSubAudio は副音声を聞くときの TVSettings.Audio
+const TVSubAudio = "sub"
+
+// MaxTVQualityLen は画質の名前の長さの上限
+const MaxTVQualityLen = 64
 
 // TVState は電源・チャンネルか録画・操作した人
 type TVState struct {
@@ -77,7 +89,19 @@ func validTVName(name string) bool {
 	return n >= 1 && n <= maxNameLen && strings.TrimSpace(name) == name && !strings.ContainsAny(name, "\n\r")
 }
 
-func (v TVSettings) valid() bool { return v.Volume >= 0 && v.Volume <= MaxTVVolume }
+// check は保存してよい設定でなければ、その理由を返す
+func (v TVSettings) check() error {
+	if v.Volume < 0 || v.Volume > MaxTVVolume {
+		return fmt.Errorf("音量は 0〜%d にしてください", MaxTVVolume)
+	}
+	if v.Audio != "" && v.Audio != TVSubAudio {
+		return errors.New("音声が正しくありません")
+	}
+	if len(v.Quality) > MaxTVQualityLen {
+		return errors.New("画質が正しくありません")
+	}
+	return nil
+}
 
 // TVs は登録した順の TV
 func (s *Store) TVs() []TV {
@@ -220,13 +244,14 @@ func (s *Store) DeleteTVPreference(id, key string) error {
 }
 
 func (s *Store) SetTVSettings(id string, v TVSettings) error {
-	if !v.valid() {
-		return fmt.Errorf("音量は 0〜%d にしてください", MaxTVVolume)
+	if err := v.check(); err != nil {
+		return err
 	}
 	return s.updateTV(id, func(tv *TV) { tv.Settings = v })
 }
 
-// SetTVState は電源・チャンネルか録画・操作した人を変える。オフにしたらチャンネル・録画・操作した人も消す
+// SetTVState は電源・チャンネルか録画・操作した人を変える。オフにしたらチャンネル・録画・操作した人も消す。
+// 流すものが変わったら、音声は主音声に戻す
 func (s *Store) SetTVState(id string, st TVState) error {
 	if !st.Power {
 		st = TVState{}
@@ -236,8 +261,18 @@ func (s *Store) SetTVState(id string, st TVState) error {
 		st.Recorded, st.ChannelID = &r, 0
 	}
 	return s.updateTV(id, func(tv *TV) {
+		if tv.ChannelID != st.ChannelID || !sameTVRecorded(tv.Recorded, st.Recorded) {
+			tv.Settings.Audio = ""
+		}
 		tv.Power, tv.ChannelID, tv.Recorded, tv.OperatorID = st.Power, st.ChannelID, st.Recorded, st.OperatorID
 	})
+}
+
+func sameTVRecorded(a, b *TVRecorded) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (s *Store) updateTV(id string, f func(*TV)) error {

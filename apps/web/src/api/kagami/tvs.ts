@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import type { AudioTrack } from '../../features/player/session.ts';
 import type { Person } from './auth.ts';
 import { subscribeEvents } from './events.ts';
 import type { RecordedArchive } from './recorded.ts';
@@ -16,6 +17,10 @@ export type TvSettings = {
   muted?: boolean;
   captions?: boolean;
   comments?: boolean;
+  /** 聞く音声。なければ主音声。チャンネルか録画を変えると主音声に戻る */
+  audio?: AudioTrack;
+  /** 変換して流すときの画質の名前。なければ既定の画質 */
+  quality?: string;
 };
 
 /** チューナーの受信状況（直近 10 秒。プレイヤーの Signal と同じ形） */
@@ -44,6 +49,8 @@ export type TvPlayback = {
   recordedId?: number;
   /** ライブを流している画質。手元の画面は同じ画質で開き、transcoder の同じ変換を見る */
   quality?: string;
+  /** ライブを流している音声。画質と同じく、手元の画面が同じ変換を見るのに使う */
+  audio?: AudioTrack;
   signal?: TvSignal;
   datacast?: TvDatacast;
   /** 再生位置と一時停止。リモコンの再生バーに出す */
@@ -92,13 +99,14 @@ export type TvRecorded = {
   requestedAt: number;
   /** 選んだ人がどこまで見たか（秒）。TV はここから流す */
   position: number;
-  /** 保存用のエンコードの記録（字幕・途切れた区間・ファイルの先頭の放送時刻） */
+  /** 保存用のエンコードの記録（字幕・副音声・途切れた区間・ファイルの先頭の放送時刻） */
   archive?: Pick<
     RecordedArchive,
     | 'state'
     | 'tsVideoFileId'
     | 'encodedVideoFileId'
     | 'captions'
+    | 'subAudio'
     | 'tsStartAt'
     | 'encodedStartAt'
     | 'gaps'
@@ -144,6 +152,10 @@ export type TvControl = Partial<{
   muted: boolean;
   captions: boolean;
   comments: boolean;
+  /** 聞く音声。いま流しているものに対して選ぶ */
+  audio: AudioTrack;
+  /** 変換して流すときの画質の名前。空なら既定の画質に戻す */
+  quality: string;
   /** データ放送を出すか */
   datacast: boolean;
   /** データ放送のキーを押す（RemoteKey） */

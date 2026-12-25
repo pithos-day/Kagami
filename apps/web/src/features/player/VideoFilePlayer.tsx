@@ -1,9 +1,10 @@
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 import { attachStoredCaptions } from './captions.ts';
 import type { Media } from './HlsVideo.tsx';
 import { PlayerControls, type ProgramSpan } from './PlayerControls.tsx';
 import { PlayerFrame } from './pip.tsx';
 import type { AudioTrack } from './session.ts';
+import { useSyncedAudio } from './subAudio.ts';
 import type { Range } from './timeline.ts';
 import { useCaptionsLayer } from './useCaptionsLayer.ts';
 import { useCaptionsSetting } from './useCaptionsSetting.ts';
@@ -35,9 +36,6 @@ type Props = {
   gaps?: readonly Range[];
   clip?: ComponentProps<typeof PlayerControls>['clip'];
 };
-
-/** 副音声と映像の再生位置がこれ以上ずれたら合わせ直す（秒） */
-const SUB_AUDIO_DRIFT = 0.3;
 
 /** エンコード済みの動画ファイルを、自前の操作部で再生する */
 export const VideoFilePlayer = ({
@@ -142,40 +140,4 @@ export const VideoFilePlayer = ({
       )}
     </PlayerFrame>
   );
-};
-
-/** 副音声の audio を video の再生・一時停止・シーク・速度に合わせる */
-const useSyncedAudio = (video: HTMLVideoElement | null, audio: HTMLAudioElement | null) => {
-  useEffect(() => {
-    if (!video || !audio) return;
-    const align = () => {
-      if (Math.abs(audio.currentTime - video.currentTime) > SUB_AUDIO_DRIFT) {
-        audio.currentTime = video.currentTime;
-      }
-    };
-    const play = () => {
-      align();
-      void audio.play().catch(() => {});
-    };
-    const pause = () => audio.pause();
-    const rate = () => {
-      audio.playbackRate = video.playbackRate;
-    };
-    const handlers: [string, () => void][] = [
-      ['play', play],
-      ['playing', play],
-      ['pause', pause],
-      ['waiting', pause],
-      ['seeked', align],
-      ['timeupdate', align],
-      ['ratechange', rate],
-    ];
-    for (const [name, handler] of handlers) video.addEventListener(name, handler);
-    rate();
-    if (!video.paused) play();
-    return () => {
-      for (const [name, handler] of handlers) video.removeEventListener(name, handler);
-      audio.pause();
-    };
-  }, [video, audio]);
 };

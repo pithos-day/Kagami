@@ -4,30 +4,22 @@ import type { Tv, TvRecorded } from '../../api/kagami/tvs.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
 import { cmTargetFile } from '../../lib/recordedCm.ts';
 import type { Span } from '../../lib/span.ts';
-import { useQualities } from '../player/backend.ts';
 import { useLiveCm, useRecordedCm } from '../player/cmMarks.ts';
 import { fileStartAt } from '../recorded/recordingStart.ts';
+import { useTvLiveStream } from './useTvStream.ts';
 
 /**
  * TV が流しているものの CM の区間（放送時刻のミリ秒）。リモコンの再生バーと「CM をスキップ」に使う。
- * ライブは TV と同じ画質の CM の区間、録画は mp4 にエンコードして検出したものを、その mp4 を流しているときだけ。
+ * ライブは TV と同じ画質・音声の CM の区間、録画は mp4 にエンコードして検出したものを、その mp4 を流しているときだけ。
  * NHK や、CM の区間がまだ分からないとき、TV の「CM 検出」がオフ（enabled が false）のときは undefined
  */
 export const useTvCm = (tv: Tv, enabled = true): readonly Span[] | undefined => {
   const recorded = tv.power ? tv.recorded : undefined;
   const channelId = tv.power && !recorded ? tv.channelId : undefined;
   const channels = useChannels();
-  const fallback = useQualities().defaultName;
-  const playback = tv.playback;
-  const reportedQuality =
-    playback && !playback.recordedId && playback.channelId === channelId
-      ? playback.quality
-      : undefined;
-  const quality = reportedQuality ?? fallback;
+  const { quality, audio } = useTvLiveStream(tv, channelId);
   const live = useLiveCm(
-    channelId !== undefined && quality !== undefined
-      ? { channelId, quality, audio: 'main' }
-      : undefined,
+    channelId !== undefined && quality !== undefined ? { channelId, quality, audio } : undefined,
     !enabled || hasNoCm(channels.data?.find((c) => c.id === channelId)),
   );
 

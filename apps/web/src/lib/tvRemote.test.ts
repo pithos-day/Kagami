@@ -6,14 +6,18 @@ import {
   pendingSettings,
   playOnTvUnavailableReason,
   powerUnavailableReason,
+  qualityControl,
   reachedRecordedEnd,
   recordedControl,
   remoteUnavailableReason,
   retryDelay,
   settlePending,
   tvDatacastReport,
+  tvQuality,
   tvRemoteState,
   tvStartPosition,
+  tvStreamChoices,
+  tvSubAudioUrl,
 } from './tvRemote.ts';
 
 describe('remoteUnavailableReason', () => {
@@ -137,6 +141,67 @@ describe('tvStartPosition', () => {
     expect(tvStartPosition(5, 100, 3600)).toBe(0);
     expect(tvStartPosition(3590, undefined, 3600)).toBe(0);
     expect(tvStartPosition(undefined, undefined, 3600)).toBe(0);
+  });
+});
+
+describe('tvQuality / qualityControl', () => {
+  const names = ['1080p', '720p'];
+
+  it('TV の設定の画質で流し、なければ既定の画質にする', () => {
+    expect(tvQuality('720p', names, '1080p')).toBe('720p');
+    expect(tvQuality(undefined, names, '1080p')).toBe('1080p');
+  });
+
+  it('選べなくなった画質なら既定の画質にする', () => {
+    expect(tvQuality('480p', names, '1080p')).toBe('1080p');
+    expect(tvQuality('720p', [], undefined)).toBeUndefined();
+  });
+
+  it('既定の画質を選んだら、設定を消す', () => {
+    expect(qualityControl('720p', '1080p')).toEqual({ quality: '720p' });
+    expect(qualityControl('1080p', '1080p')).toEqual({ quality: '' });
+  });
+});
+
+describe('tvSubAudioUrl / tvStreamChoices', () => {
+  const archive = {
+    state: 'done' as const,
+    tsVideoFileId: 30,
+    encodedVideoFileId: 31,
+    subAudio: true,
+  };
+  const recorded = { id: 3, videoFileId: 31, name: '映画', requestedAt: 0, position: 0, archive };
+  const on = { connected: true, power: true };
+
+  it('副音声は、それを保存した mp4 を流しているときだけ', () => {
+    expect(tvSubAudioUrl(recorded)).toBe('/api/kagami/recorded/3/sub-audio');
+    expect(tvSubAudioUrl({ ...recorded, videoFileId: 32 })).toBeUndefined();
+    expect(
+      tvSubAudioUrl({ ...recorded, archive: { ...archive, subAudio: false } }),
+    ).toBeUndefined();
+    expect(tvSubAudioUrl({ ...recorded, archive: undefined })).toBeUndefined();
+  });
+
+  it('ライブと TS の録画では、音声も画質も選べる', () => {
+    expect(tvStreamChoices(on, undefined)).toEqual({ audio: true, quality: true });
+    expect(tvStreamChoices({ ...on, recorded }, 'ts')).toEqual({ audio: true, quality: true });
+  });
+
+  it('mp4 の録画では、副音声があるときに音声だけを選べる', () => {
+    expect(tvStreamChoices({ ...on, recorded }, 'encoded')).toEqual({
+      audio: true,
+      quality: false,
+    });
+    expect(
+      tvStreamChoices({ ...on, recorded: { ...recorded, archive: undefined } }, 'encoded'),
+    ).toEqual({ audio: false, quality: false });
+  });
+
+  it('オフ・つながっていない・ファイルの種類がまだ分からないときは選べない', () => {
+    const none = { audio: false, quality: false };
+    expect(tvStreamChoices({ connected: true, power: false }, undefined)).toEqual(none);
+    expect(tvStreamChoices({ connected: false, power: true }, undefined)).toEqual(none);
+    expect(tvStreamChoices({ ...on, recorded }, undefined)).toEqual(none);
   });
 });
 

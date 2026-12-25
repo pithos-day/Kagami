@@ -1,7 +1,7 @@
 import { Palette, Plus, Power } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
+import { useBroadcasting, useChannels, useRecorded } from '../../api/epgstation/queries.ts';
 import {
   type Tv,
   type TvControl,
@@ -23,9 +23,11 @@ import {
   type PendingSettings,
   pendingSettings,
   powerUnavailableReason,
+  qualityControl,
   remoteUnavailableReason,
   settlePending,
   tvRemoteState,
+  tvStreamChoices,
 } from '../../lib/tvRemote.ts';
 import { useStoredFlag } from '../../lib/useStoredFlag.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
@@ -40,6 +42,7 @@ import { TvControlBar, useTvPlayback } from './TvControlBar.tsx';
 import { TvPreview } from './TvPreview.tsx';
 import { useTvCmDetection } from './tvPreferences.ts';
 import { useTvCm } from './useTvCm.ts';
+import { useTvQuality } from './useTvStream.ts';
 
 /**
  * スマホから TV を操作するページ。電源、チャンネル、音量、字幕と実況コメントの表示を変える。
@@ -160,6 +163,13 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
   // TV の「CM 検出」。オフなら CM の区間を頼まず、再生バーの印と「CM をスキップ」も出さない
   const cmDetection = useTvCmDetection(tv);
   const cm = useTvCm(tv, cmDetection.value);
+  // 音声と画質は、流しているもので選べるものだけを設定メニューに出す
+  const recordedInfo = useRecorded(tv.recorded?.id ?? 0, tv.recorded !== undefined);
+  const choices = tvStreamChoices(
+    tv,
+    recordedInfo.data?.videoFiles?.find((f) => f.id === tv.recorded?.videoFileId)?.type,
+  );
+  const quality = useTvQuality(tv);
 
   return (
     <div className="flex flex-col gap-4">
@@ -241,6 +251,20 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         preview={{ on: preview, onToggle: () => setPreview(!preview) }}
         cm={cm}
         cmDetection={cmDetection}
+        audio={
+          choices.audio
+            ? { value: tv.settings.audio ?? 'main', onChange: (audio) => send({ audio }) }
+            : undefined
+        }
+        quality={
+          choices.quality && quality.value !== undefined
+            ? {
+                names: quality.names,
+                value: quality.value,
+                onChange: (name) => send(qualityControl(name, quality.defaultName)),
+              }
+            : undefined
+        }
       >
         {(controlsShown) =>
           preview &&

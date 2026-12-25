@@ -43,7 +43,12 @@ import {
 import { useControlsVisibility } from '../player/controlsVisibility.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { type Bar, SeekBarView } from '../player/SeekBar.tsx';
-import { SettingsMenu, type ToggleSetting } from '../player/SettingsMenu.tsx';
+import {
+  type AudioSetting,
+  type QualitySetting,
+  SettingsMenu,
+  type ToggleSetting,
+} from '../player/SettingsMenu.tsx';
 
 /** 押せないボタンを押したときの理由を出しておく時間 */
 const NOTICE_MS = 3000;
@@ -94,6 +99,8 @@ export const TvControlBar = ({
   preview,
   cm,
   cmDetection,
+  audio,
+  quality,
 }: {
   tv: Tv;
   receivedAt: number;
@@ -108,6 +115,10 @@ export const TvControlBar = ({
   cm?: readonly Span[];
   /** TV の「CM 検出」の切り替え（TV の外観設定）。渡すと、プレイヤーと同じ設定メニューに出す */
   cmDetection?: ToggleSetting;
+  /** TV で聞く音声。流しているもので選べなければ渡さない */
+  audio?: AudioSetting;
+  /** TV が変換して流す画質。流しているもので選べなければ渡さない */
+  quality?: QualitySetting;
 }) => {
   const now = useNow(250);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -404,7 +415,7 @@ export const TvControlBar = ({
               <MessageSquareOff className="size-5" />
             )}
           </IconButton>
-          {cmDetection && (
+          {(cmDetection || audio || quality) && (
             // メニューは操作部の枠（右端）に合わせて出すので、ここでは位置の基準を作らない
             <div>
               <IconButton
@@ -416,8 +427,8 @@ export const TvControlBar = ({
               </IconButton>
               {menuOpen && (
                 <SettingsMenu
-                  audio={undefined}
-                  quality={undefined}
+                  audio={audio}
+                  quality={quality}
                   speed={undefined}
                   clock={undefined}
                   cmDetection={cmDetection}

@@ -200,10 +200,10 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("GET /api/kagami/recorded-meta", srv.requireUser(http.HandlerFunc(srv.recordedMeta)))
 	mux.Handle("PUT /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(true))))
 	mux.Handle("DELETE /api/kagami/recorded/{id}/favorite", srv.requireUser(http.HandlerFunc(srv.setFavorite(false))))
-	// TV が録画を流しているあいだは、その録画の視聴位置・字幕・実況コメントを TV からも使える（tv.go）
+	// TV が録画を流しているあいだは、その録画の視聴位置・字幕・副音声・実況コメントを TV からも使える（tv.go）
 	mux.Handle("PUT /api/kagami/recorded/{id}/progress", srv.requireViewer(srv.tvRecordedAllowed, http.HandlerFunc(srv.putProgress)))
 	mux.Handle("GET /api/kagami/recorded/{id}/captions", srv.requireViewer(srv.tvRecordedAllowed, srv.serveArchiveFile(captionsFile)))
-	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireUser(srv.serveArchiveFile(subAudioFile)))
+	mux.Handle("GET /api/kagami/recorded/{id}/sub-audio", srv.requireViewer(srv.tvRecordedAllowed, srv.serveArchiveFile(subAudioFile)))
 	mux.Handle("POST /api/kagami/recorded/{id}/archive/retry", srv.requireAdmin(http.HandlerFunc(srv.retryArchive)))
 
 	mux.Handle("GET /api/kagami/rawts", srv.requireUser(http.HandlerFunc(srv.rawCoverage)))

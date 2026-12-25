@@ -591,6 +591,9 @@ func TestTVRecorded(t *testing.T) {
 		{"GET", "/api/epg/videos/31", "", 200},
 		{"GET", "/api/epg/videos/31/duration", "", 200},
 		{"PUT", "/api/kagami/recorded/3/progress", `{"position":130}`, 204},
+		// 副音声は保存していないので 404（TV から読むこと自体はできる）
+		{"GET", "/api/kagami/recorded/3/sub-audio", "", 404},
+		{"GET", "/api/kagami/recorded/4/sub-audio", "", 401},
 		{"GET", "/api/epg/recorded/4", "", 401},
 		{"GET", "/api/epg/videos/30", "", 401},
 		{"GET", "/api/epg/recorded", "", 401},
@@ -724,6 +727,68 @@ func TestTVTransport(t *testing.T) {
 	}
 	if code, _ := e.control(e.member, `{"transport":{"action":"play"}}`); code != 200 {
 		t.Fatalf("録画でも再生できる: %d", code)
+	}
+}
+
+// 音声と画質。音声は流しているものに対して選び、流すものが変わったら主音声に戻す。画質は TV の設定として残す
+func TestTVAudioAndQuality(t *testing.T) {
+	e := newTVEnv(t)
+	e.connect()
+	ok := func(body string) {
+		t.Helper()
+		if code, res := e.control(e.member, body); code != 200 {
+			t.Fatalf("%s: %d %s", body, code, res)
+		}
+	}
+	want := func(what, audio, quality string) {
+		t.Helper()
+		if s := e.view().Settings; s.Audio != audio || s.Quality != quality {
+			t.Fatalf("%s: %+v", what, s)
+		}
+	}
+	if code, _ := e.control(e.member, `{"audio":"sub"}`); code != 409 {
+		t.Fatalf("オフのときは音声を選べない: %d", code)
+	}
+	ok(`{"power":true,"channelId":5}`)
+	for _, bad := range []string{
+		`{"audio":"third"}`,
+		`{"audio":"sub","channelId":9}`,
+		`{"quality":"` + strings.Repeat("a", 65) + `"}`,
+	} {
+		if code, _ := e.control(e.member, bad); code != 400 {
+			t.Fatalf("正しくない操作は断る %s: %d", bad, code)
+		}
+	}
+	ok(`{"audio":"sub","quality":"720p"}`)
+	want("音声と画質を選ぶ", "sub", "720p")
+	if v := e.view(); v.Operator == nil || v.Operator.DisplayName != "家族" {
+		t.Fatalf("視聴者は変わらない: %+v", v.Operator)
+	}
+	ok(`{"channelId":5}`)
+	want("同じチャンネルなら音声はそのまま", "sub", "720p")
+	ok(`{"audio":"main"}`)
+	want("主音声に戻す", "", "720p")
+	ok(`{"audio":"sub"}`)
+	ok(`{"channelId":9}`)
+	want("チャンネルを変えたら主音声に戻す", "", "720p")
+	ok(`{"audio":"sub"}`)
+	ok(`{"recorded":{"id":3,"videoFileId":31,"position":0}}`)
+	want("録画に切り替えたら主音声に戻す", "", "720p")
+	ok(`{"audio":"sub"}`)
+	ok(`{"power":false}`)
+	want("消したら主音声に戻し、画質は残す", "", "720p")
+	ok(`{"quality":""}`)
+	want("既定の画質に戻す", "", "")
+
+	ok(`{"power":true,"channelId":5}`)
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"quality":"720p","audio":"sub"}`); code != 204 {
+		t.Fatalf("報告: %d", code)
+	}
+	if p := e.view().Playback; p == nil || p.Audio != "sub" || p.Quality != "720p" {
+		t.Fatalf("流している音声と画質をリモコンに渡す: %+v", p)
+	}
+	if code, _ := e.do(e.tv, "POST", "/api/tv/report", `{"status":"playing","channelId":5,"audio":"x"}`); code != 400 {
+		t.Fatalf("知らない音声の報告は断る: %d", code)
 	}
 }
 

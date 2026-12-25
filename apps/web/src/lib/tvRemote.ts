@@ -1,4 +1,4 @@
-import type { TvControl, TvDatacast, TvKey, TvSettings } from '../api/kagami/tvs.ts';
+import type { TvControl, TvDatacast, TvKey, TvRecorded, TvSettings } from '../api/kagami/tvs.ts';
 import type { KeyGroup, RemoteState } from '../features/datacast/remote.ts';
 import { resumePosition } from '../features/recorded/watchProgress.ts';
 import { t } from '../i18n/index.ts';
@@ -43,6 +43,43 @@ export const tvStartPosition = (
   saved: number | undefined,
   durationSec: number | undefined,
 ) => resumePosition(current ?? saved, durationSec);
+
+/** TV が変換して流す画質。TV の設定（saved）が、選べる画質（names）になければ既定の画質にする */
+export const tvQuality = (
+  saved: string | undefined,
+  names: readonly string[],
+  defaultName: string | undefined,
+) => (saved !== undefined && names.includes(saved) ? saved : defaultName);
+
+/** 画質を選んだときに送る値。既定の画質なら空にして、あとで既定を変えたときに TV も付いていくようにする */
+export const qualityControl = (name: string, defaultName: string | undefined) => ({
+  quality: name === defaultName ? '' : name,
+});
+
+/** TV が流している録画の、別に保存した副音声の URL。副音声がないか、流しているのがその mp4 でなければ undefined */
+export const tvSubAudioUrl = ({ id, videoFileId, archive }: TvRecorded) =>
+  archive?.state === 'done' && archive.subAudio && archive.encodedVideoFileId === videoFileId
+    ? `/api/kagami/recorded/${id}/sub-audio`
+    : undefined;
+
+/**
+ * TV が流しているもので選べる設定。ライブと TS の録画は変換して流すので、音声も画質も選べる。
+ * mp4 の録画はそのまま流すので画質は選べず、音声は副音声を別に保存したときだけ選べる。
+ * fileType は流している録画のファイルの種類（まだ分からなければ undefined で、選べない）
+ */
+export const tvStreamChoices = (
+  tv: { power: boolean; connected: boolean; recorded?: TvRecorded },
+  fileType: string | undefined,
+): { audio: boolean; quality: boolean } => {
+  if (!tv.power || !tv.connected) return { audio: false, quality: false };
+  const transcoded = !tv.recorded || fileType === 'ts';
+  return {
+    audio:
+      transcoded ||
+      (fileType === 'encoded' && !!tv.recorded && tvSubAudioUrl(tv.recorded) !== undefined),
+    quality: transcoded,
+  };
+};
 
 /** 録画の終わりからこの秒数までで止まったら、終わりまで流したとみなす */
 const RECORDED_END_MARGIN_SEC = 5;

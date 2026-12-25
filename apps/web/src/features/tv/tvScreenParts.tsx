@@ -162,7 +162,9 @@ export const TvMedia = ({
           type="button"
           className="tv-status tv-unmute"
           onClick={() => {
-            video.muted = false;
+            // 副音声を別のファイルで鳴らしているときは、映像の音は消したままにする
+            sound.muted = false;
+            if (sound !== video && !video.paused) void sound.play().catch(() => {});
             autoplay.clear();
           }}
         >

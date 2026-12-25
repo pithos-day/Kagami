@@ -10,12 +10,11 @@ import { t } from '../../i18n/index.ts';
 import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
 import { clamp } from '../../lib/clamp.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
-import { reachedRecordedEnd } from '../../lib/tvRemote.ts';
+import { reachedRecordedEnd, tvSubAudioUrl } from '../../lib/tvRemote.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { BroadcastClock } from '../player/BroadcastClock.tsx';
-import { useQualities } from '../player/backend.ts';
 import { attachStoredCaptions } from '../player/captions.ts';
 import type { Media } from '../player/HlsVideo.tsx';
 import { PlayerFrame } from '../player/pip.tsx';
@@ -24,6 +23,7 @@ import { clockSetting } from '../player/playerPrefs.ts';
 import { SessionPlayer } from '../player/SessionPlayer.tsx';
 import { seekRecorded } from '../player/seek.ts';
 import { startPlayback } from '../player/startPlayback.ts';
+import { useSubAudio } from '../player/subAudio.ts';
 import { useCaptionsLayer } from '../player/useCaptionsLayer.ts';
 import { useWatchProgress } from '../recorded/watchProgress.ts';
 import {
@@ -37,6 +37,7 @@ import {
   withTransportAge,
 } from './tvScreenParts.tsx';
 import { useRecordedCmWall } from './useTvCm.ts';
+import { useTvQuality } from './useTvStream.ts';
 
 /**
  * 録画を流す画面。スマホの録画のページで選んだ位置から流し、選んだ人の視聴位置を進める。
@@ -46,7 +47,8 @@ import { useRecordedCmWall } from './useTvCm.ts';
 export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorded }) => {
   const info = useRecorded(recorded.id);
   const channels = useChannels();
-  const qualities = useQualities();
+  const quality = useTvQuality(tv).value;
+  const audio = tv.settings.audio ?? 'main';
   const duration = useVideoDuration(recorded.videoFileId);
   const saved = useRecordedComments(recorded.id);
   const saveProgress = useWatchProgress(recorded.id);
@@ -59,6 +61,14 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
   const [from, setFrom] = useState(recorded.position);
   const retry = useRetry(() => setFrom(positionRef.current));
   const { attempt } = retry;
+  // TS は変換しながら流すので、リモコンで画質や音声を選んだら、いまの位置から変換し直す（mp4 はそのまま流し続ける）
+  const stream = file?.type === 'ts' ? `${quality}:${audio}` : undefined;
+  const [streamOfAttempt, setStreamOfAttempt] = useState(stream);
+  if (streamOfAttempt !== stream) {
+    setStreamOfAttempt(stream);
+    setFrom(positionRef.current);
+    retry.reset();
+  }
   const reported = useRef<TvPlayback>(undefined);
   // 最後に動かしたリモコンの再生の操作。開いたときにあった操作はしない
   const seenCommand = useRef(tv.command?.seq ?? 0);
@@ -91,10 +101,10 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
     retry.fail(message);
     report({ status: 'error', error: message });
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt）に知らせる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 開き直したとき（attempt・stream）に知らせる
   useEffect(() => {
     report({ status: 'starting' });
-  }, [attempt]);
+  }, [attempt, stream]);
   // 録画かファイルが消されていたら、開き直しても流せないので知らせるだけにする
   let missing = info.error?.message;
   if (!info.error && item && !file) missing = t('tv.playOn.noFile');
@@ -130,7 +140,6 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
   const archived =
     recorded.archive?.state === 'done' &&
     recorded.archive.encodedVideoFileId === recorded.videoFileId;
-  const quality = qualities.defaultName;
 
   /**
    * 再生バーの操作。録画の先頭からの秒（position）と放送時刻を fileStart で読み替える。
@@ -192,7 +201,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
     );
   };
 
-  const sourceKey = `tv-recorded:${recorded.videoFileId}:${attempt}`;
+  const sourceKey = `tv-recorded:${recorded.videoFileId}:${stream ?? 'file'}:${attempt}`;
   const autoplay = useAutoplayBlock(sourceKey);
   const controls = (media: Media, position: () => number, startPosition?: number) => {
     const handle = playbackHandle(media, position, startPosition);
@@ -259,6 +268,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
               ? `/api/kagami/recorded/${recorded.id}/captions`
               : undefined
           }
+          subAudioUrl={audio === 'sub' ? tvSubAudioUrl(recorded) : undefined}
           captions={tv.settings.captions ?? false}
           muted={tv.settings.muted ?? false}
           onTimeUpdate={onPosition}
@@ -270,7 +280,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
       {file?.type === 'ts' && quality !== undefined && (
         <SessionPlayer
           key={sourceKey}
-          source={{ kind: 'recorded', videoFileId: file.id, position: from, audio: 'main' }}
+          source={{ kind: 'recorded', videoFileId: file.id, position: from, audio }}
           sourceKey={sourceKey}
           quality={quality}
           captions={tv.settings.captions ?? false}
@@ -305,11 +315,12 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
   );
 };
 
-/** エンコード済みの mp4 をそのまま流す。別に保存した字幕があれば重ねる */
+/** エンコード済みの mp4 をそのまま流す。別に保存した字幕があれば重ね、副音声を選んだら映像の音の代わりに鳴らす */
 const TvFileVideo = ({
   src,
   start,
   captionsUrl,
+  subAudioUrl,
   captions,
   muted,
   onTimeUpdate,
@@ -321,6 +332,8 @@ const TvFileVideo = ({
   /** 流し始める位置（秒） */
   start: number;
   captionsUrl: string | undefined;
+  /** 鳴らす副音声。主音声なら undefined */
+  subAudioUrl: string | undefined;
   captions: boolean;
   muted: boolean;
   onTimeUpdate: (position: number) => void;
@@ -330,6 +343,7 @@ const TvFileVideo = ({
   render: (media: Media) => React.ReactNode;
 }) => {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [sub, setSub] = useState<HTMLAudioElement | null>(null);
   // 1440×1080 の放送の mp4 は、TV の Chromium では 4:3 で出て左右に黒帯が出るので、16:9 の画面いっぱいに広げる
   const [wide, setWide] = useState(false);
   useCaptionsLayer({
@@ -337,10 +351,7 @@ const TvFileVideo = ({
     deps: [video, captionsUrl],
     visible: captions,
   });
-  // React は muted を属性に反映しないので、要素に直接設定する
-  useEffect(() => {
-    if (video) video.muted = muted;
-  }, [video, muted]);
+  useSubAudio(video, sub, muted);
   // 再生はここで始める（TvMedia は始めない）
   const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
   onAutoplayBlockedRef.current = onAutoplayBlocked;
@@ -348,8 +359,8 @@ const TvFileVideo = ({
     if (video) void startPlayback(video, () => onAutoplayBlockedRef.current());
   }, [video]);
   const media = useMemo<Media | undefined>(
-    () => (video ? { video, hls: undefined } : undefined),
-    [video],
+    () => (video ? { video, hls: undefined, sound: sub ?? undefined } : undefined),
+    [video, sub],
   );
 
   return (
@@ -373,6 +384,11 @@ const TvFileVideo = ({
       >
         <track kind="captions" />
       </video>
+      {subAudioUrl && (
+        <audio ref={setSub} src={subAudioUrl} preload="auto">
+          <track kind="captions" />
+        </audio>
+      )}
       {media && render(media)}
     </PlayerFrame>
   );

@@ -69,6 +69,8 @@ type tvPlayback struct {
 	RecordedID int64 `json:"recordedId,omitempty"`
 	// Quality はライブを流している画質。手元の画面は同じ画質で開き、transcoder の同じ変換を見る
 	Quality string `json:"quality,omitempty"`
+	// Audio はライブを流している音声（main か sub）。画質と同じく、手元の画面が同じ変換を開くのに使う
+	Audio string `json:"audio,omitempty"`
 	// Signal はチューナーの受信状況（直近 10 秒）。リモコンにアンテナの本数で出す
 	Signal *tvSignal `json:"signal,omitempty"`
 	// Datacast はデータ放送の状態。リモコンのデータ放送のボタンを押せるかを決める
@@ -146,7 +148,10 @@ func (p tvPlayback) valid() bool {
 	if p.ChannelID < 0 || p.RecordedID < 0 || !p.Transport.valid() {
 		return false
 	}
-	if len(p.Error) > 1024 || len(p.Quality) > 64 {
+	if len(p.Error) > 1024 || len(p.Quality) > store.MaxTVQualityLen {
+		return false
+	}
+	if p.Audio != "" && !validTVAudio(p.Audio) {
 		return false
 	}
 	if s := p.Signal; s != nil && (s.Packets < 0 || s.Errors < 0 || s.IdleSeconds < 0) {
@@ -164,6 +169,11 @@ func (p tvPlayback) valid() bool {
 	}
 	return true
 }
+
+// tvMainAudio は主音声。store では空にする
+const tvMainAudio = "main"
+
+func validTVAudio(audio string) bool { return audio == tvMainAudio || audio == store.TVSubAudio }
 
 // tvKey はリモコンで押したデータ放送のキー。Seq は押すたびに増え、視聴用ページは増えたときだけ押す
 type tvKey struct {
@@ -230,6 +240,7 @@ type tvArchiveView struct {
 	TSVideoFileID      int64              `json:"tsVideoFileId"`
 	EncodedVideoFileID int64              `json:"encodedVideoFileId,omitempty"`
 	Captions           bool               `json:"captions,omitempty"`
+	SubAudio           bool               `json:"subAudio,omitempty"`
 	TSStartAt          int64              `json:"tsStartAt,omitempty"`
 	EncodedStartAt     int64              `json:"encodedStartAt,omitempty"`
 	Gaps               [][2]float64       `json:"gaps,omitempty"`
@@ -718,7 +729,7 @@ func (srv *Server) tvView(tv store.TV) tvView {
 		if a, ok := srv.store.Archive(r.ID); ok {
 			v.Recorded.Archive = &tvArchiveView{
 				State: a.State, TSVideoFileID: a.TSVideoFileID, EncodedVideoFileID: a.EncodedVideoFileID,
-				Captions: a.Captions, TSStartAt: a.TSStartAt, EncodedStartAt: a.EncodedStartAt, Gaps: a.Gaps,
+				Captions: a.Captions, SubAudio: a.SubAudio, TSStartAt: a.TSStartAt, EncodedStartAt: a.EncodedStartAt, Gaps: a.Gaps,
 			}
 		}
 	}
@@ -919,6 +930,10 @@ type tvControl struct {
 	Muted     *bool  `json:"muted"`
 	Captions  *bool  `json:"captions"`
 	Comments  *bool  `json:"comments"`
+	// Audio は聞く音声（main か sub）。いま流しているものに対して選ぶ
+	Audio *string `json:"audio"`
+	// Quality は変換して流すときの画質の名前。空なら既定の画質に戻す
+	Quality *string `json:"quality"`
 	// Datacast はデータ放送を出すか。DatacastKey はデータ放送のキーを押す
 	Datacast    *bool `json:"datacast"`
 	DatacastKey *int  `json:"datacastKey"`
@@ -990,6 +1005,13 @@ func (c tvControl) invalidReason() string {
 	if c.Transport != nil && (c.ChannelID != nil || c.Recorded != nil || c.Power != nil) {
 		return "再生の操作は、チャンネルや電源と一緒には送れません"
 	}
+	if c.Audio != nil && !validTVAudio(*c.Audio) {
+		return "音声が正しくありません"
+	}
+	// 流すものを変えると主音声に戻すので、一緒には選べない
+	if c.Audio != nil && (c.ChannelID != nil || c.Recorded != nil || c.Power != nil) {
+		return "音声は、チャンネルや電源と一緒には送れません"
+	}
 	if c.Recorded != nil && c.ChannelID != nil {
 		return "チャンネルと録画は一緒に選べません"
 	}
@@ -1016,7 +1038,7 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, reason)
 		return
 	}
-	if c.Transport != nil && !tv.Power {
+	if (c.Transport != nil || c.Audio != nil) && !tv.Power {
 		writeError(w, http.StatusConflict, errTVPowerOff.Error())
 		return
 	}
@@ -1084,6 +1106,15 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Comments != nil {
 		settings.Comments = *c.Comments
+	}
+	if c.Audio != nil {
+		settings.Audio = ""
+		if *c.Audio == store.TVSubAudio {
+			settings.Audio = store.TVSubAudio
+		}
+	}
+	if c.Quality != nil {
+		settings.Quality = *c.Quality
 	}
 	if settings != tv.Settings {
 		if err := srv.store.SetTVSettings(tv.ID, settings); err != nil {
