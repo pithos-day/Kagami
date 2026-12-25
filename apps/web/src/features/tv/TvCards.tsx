@@ -12,7 +12,8 @@ export const TvCards = () => {
   const tvs = useTvs(usePageVisible());
   if (!tvs.data || tvs.data.length === 0) return null;
   return (
-    <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+    // 暗黙の auto 列だと長い番組名（truncate）の幅まで列が広がり、スマホで画面からはみ出す
+    <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2 p-0 sm:grid-cols-2">
       {tvs.data.map((tv) => (
         <li key={tv.id}>
           <TvCard tv={tv} />
