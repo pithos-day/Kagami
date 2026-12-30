@@ -55,6 +55,12 @@ var preferenceValidators = map[string]func(string) bool{
 		"comments": isBool,
 		"clock":    isBool,
 	}),
+	// 受け取る通知の種類（server の notify.go の notifyKinds と同じ）
+	"kagami.notifications": jsonObject(map[string]func(any) bool{
+		"recordFailed": isBool,
+		"conflict":     isBool,
+		"storage":      isBool,
+	}),
 	// キーボードのショートカットのうち、既定から変えた分（操作ごとのキーの一覧）
 	"kagami.shortcuts": shortcutOverrides,
 }

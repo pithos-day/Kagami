@@ -32,6 +32,7 @@ import { AppearancePage } from './features/settings/AppearancePage.tsx';
 import { ChannelsPage } from './features/settings/ChannelsPage.tsx';
 import { ExperimentalPage } from './features/settings/ExperimentalPage.tsx';
 import { KeyboardPage } from './features/settings/KeyboardPage.tsx';
+import { NotificationsPage } from './features/settings/NotificationsPage.tsx';
 import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
 import { RemotePage } from './features/tv/RemotePage.tsx';
 import { TvAppearancePage } from './features/tv/TvAppearancePage.tsx';
@@ -98,6 +99,7 @@ export const router = createBrowserRouter([
           { path: 'account', element: <AccountPage /> },
           { path: 'appearance', element: <AppearancePage /> },
           { path: 'channels', element: <ChannelsPage /> },
+          { path: 'notifications', element: <NotificationsPage /> },
           { path: 'keyboard', element: <KeyboardPage /> },
           {
             path: 'storage',

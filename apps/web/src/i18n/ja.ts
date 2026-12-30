@@ -335,12 +335,44 @@ export const ja = {
   'channels.showAll': 'すべて出す',
   'channels.hideAll': 'すべて隠す',
 
+  'notifications.title': '通知',
+  'notifications.device': 'この端末',
+  'notifications.device.on': 'この端末で通知を受け取ります。アプリを閉じていても届きます。',
+  'notifications.device.off':
+    'この端末では通知を受け取りません。受け取りたい端末ごとにオンにします。',
+  'notifications.enable': '通知をオンにする',
+  'notifications.disable': '通知をオフにする',
+  'notifications.test': '試しに送る',
+  'notifications.test.sent': '送りました。届かないときは、OS の通知の設定を確かめてください。',
+  'notifications.unavailable.insecure':
+    '通知は HTTPS で開いているときだけ使えます。いまは HTTP で開いています。',
+  'notifications.unavailable.ios':
+    'iPhone・iPad では、共有メニューの「ホーム画面に追加」で追加し、そのアイコンから開くと使えます。',
+  'notifications.unavailable.browser': 'このブラウザは通知に対応していません。',
+  'notifications.unavailable.denied':
+    'ブラウザでこのサイトの通知がブロックされています。ブラウザの設定で許可してから、開き直してください。',
+  'notifications.error.permission': '通知が許可されなかったので、オンにできませんでした。',
+  'notifications.error.subscribe':
+    'ブラウザの通知サービスに登録できませんでした。時間をおいてやり直してください。（{reason}）',
+  'notifications.kinds': '受け取る通知',
+  'notifications.kinds.admin': 'すべての予約と録画について知らせます。',
+  'notifications.kinds.member': '自分が入れた予約について知らせます。',
+  'notifications.recordFailed': '録画の失敗',
+  'notifications.recordFailed.description':
+    '録画が始まらなかったときと、途中で途切れたときに知らせます。',
+  'notifications.conflict': '予約の競合',
+  'notifications.conflict.description':
+    '時間が重なってチューナーが足りず、録画できない予約があるときに知らせます。',
+  'notifications.storage': '録画の容量',
+  'notifications.storage.description': '録画の容量が、設定した上限を超えたときに知らせます。',
+
   'settings.nav': '設定の項目',
   'settings.personal': '個人',
   'settings.admin': '管理',
   'settings.account': 'アカウント',
   'settings.appearance': '外観',
   'settings.channels': 'チャンネル',
+  'settings.notifications': '通知',
   'settings.keyboard': 'キーボード',
   'settings.antenna': 'アンテナ',
   'settings.experimental': '試験的な機能',

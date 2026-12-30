@@ -15,6 +15,8 @@ import (
 const (
 	// 録画の合計は EPGStation に全件を問い合わせて数えるので、しばらく使い回す
 	usageTTL = 30 * time.Second
+	// 上限を超えても知らせるだけの設定のとき、合計を使い回す時間
+	warnUsageTTL = 5 * time.Minute
 	// 上限を見張る間隔
 	storageInterval = 30 * time.Second
 	// block のとき、この時間内に始まる予約を止める（始まってしまうと止められないため、早めに見る）
@@ -142,34 +144,40 @@ func KeepStorageLimit(ctx context.Context, cfg Config, s *store.Store) {
 
 func (srv *Server) enforceStorageLimit(ctx context.Context, now time.Time) error {
 	limit := srv.store.StorageLimit()
-	if limit.Bytes == 0 || limit.Action == store.LimitWarn {
-		return nil
+	if limit.Bytes == 0 {
+		return srv.store.ForgetNotified("storage")
 	}
-	usage, err := srv.recordedUsage(ctx, 0)
+	// warn は知らせるだけなので、数えるのはときどきでよい
+	maxAge := time.Duration(0)
+	if limit.Action == store.LimitWarn {
+		maxAge = warnUsageTTL
+	}
+	usage, err := srv.recordedUsage(ctx, maxAge)
 	if err != nil {
 		return err
 	}
-	if !over(limit, usage.Used) {
-		return nil
+	isOver := over(limit, usage.Used)
+	var notifyErr error
+	// remove は上限に合わせて消し続ける設定なので、超えても知らせない
+	if limit.Action != store.LimitRemove {
+		notifyErr = srv.notifyStorageLimit(ctx, limit.Action, isOver)
+	}
+	if !isOver {
+		return notifyErr
 	}
 	switch limit.Action {
 	case store.LimitBlock:
-		return srv.blockUpcoming(ctx, now)
+		return errors.Join(notifyErr, srv.blockUpcoming(ctx, now))
 	case store.LimitRemove:
 		return srv.removeOldest(ctx, usage, limit.Bytes, now)
 	}
-	return nil
+	return notifyErr
 }
 
 // blockUpcoming はもうすぐ始まる予約を止める。ルールの予約は除外になり、手動の予約は取り消される
 func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 	var reserves struct {
-		Reserves []struct {
-			ID      int64  `json:"id"`
-			RuleID  *int64 `json:"ruleId"`
-			Name    string `json:"name"`
-			StartAt int64  `json:"startAt"`
-		} `json:"reserves"`
+		Reserves []notifyReserve `json:"reserves"`
 	}
 	u := srv.cfg.EPGStationURL.JoinPath("/api/reserves")
 	u.RawQuery = "type=normal&isHalfWidth=true&limit=1000"
@@ -177,6 +185,7 @@ func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 		return err
 	}
 	var errs []error
+	var stopped []notifyReserve
 	for _, r := range reserves.Reserves {
 		start := time.UnixMilli(r.StartAt)
 		if start.Before(now) || start.After(now.Add(blockAhead)) {
@@ -190,8 +199,17 @@ func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 		if r.RuleID != nil {
 			kind = store.StorageEventSkipped
 		}
+		srv.cfg.CanceledReserves.add(r.ID, now)
+		stopped = append(stopped, r)
 		srv.cfg.Logger.Info("録画の容量が上限を超えているので予約を止めました", "reserveId", r.ID, "name", r.Name)
 		errs = append(errs, srv.store.AddStorageEvent(store.StorageEvent{At: now.UnixMilli(), Kind: kind, Name: r.Name}))
+	}
+	// 知らせるのは、始まる前に全部を止めてから（送るのに時間がかかることがある）
+	owners := srv.store.Owners()
+	for _, r := range stopped {
+		srv.notify(ctx, notifyRecordFailed, notification{
+			Title: "容量の上限を超えているので、録画しません", Body: r.describe(), URL: "/recorded", Tag: r.key("record"),
+		}, r.owner(owners))
 	}
 	return errors.Join(errs...)
 }

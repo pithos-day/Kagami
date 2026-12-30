@@ -3,6 +3,7 @@ import type { CommentAppearance } from '../features/jikkyo/commentStyle.ts';
 import type { ScreenshotOverlay } from '../features/player/playerPrefs.ts';
 import type { Wave } from './channels.ts';
 import type { CmEffect } from './cmEffect.ts';
+import type { NotificationKinds } from './notificationSetting.ts';
 import type { ShortcutOverrides } from './shortcuts.ts';
 import type { ThemeSetting } from './theme.ts';
 
@@ -31,6 +32,7 @@ type SettingValues = {
   'kagami.tv.syncDelay': number;
   'kagami.tv.preview': boolean;
   'kagami.shortcuts': ShortcutOverrides;
+  'kagami.notifications': NotificationKinds;
 };
 
 export type SettingKey = keyof SettingValues;
@@ -80,6 +82,10 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   // キーボード
   // ショートカットのうち、既定から変えた分（既定のキーは lib/shortcuts.ts）
   'kagami.shortcuts': {},
+
+  // 通知
+  // 受け取る通知の種類。保存していない種類は、server も受け取るものとして扱う（push.go の wantsNotification）
+  'kagami.notifications': { recordFailed: true, conflict: true, storage: true },
 
   // TV
   // TV の映像が、再生している位置より遅れて画面に出る時間（ミリ秒。TV の外観設定。手元の画面で TV と同じ場面を流すときに引く）

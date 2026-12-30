@@ -5,7 +5,7 @@
   "workspaces": {
     ".": {},
     "apps/web": {
-      "entry": ["src/components/ui/*.tsx"]
+      "entry": ["src/components/ui/*.tsx", "public/sw.js"]
     }
   }
 }

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { syncPush } from './push.ts';
 import { authKey, json, request } from './request.ts';
 
 /** Kagami の server の API（ログイン・初期設定・パスワード・プロフィール・アイコン） */
@@ -53,11 +54,18 @@ export const useSetup = () =>
 export const useLogout = () =>
   useAuthMutation(() => request('/api/auth/logout', { method: 'POST' }));
 
-export const useChangePassword = () =>
-  useMutation({
+export const useChangePassword = () => {
+  const client = useQueryClient();
+  return useMutation({
     mutationFn: (body: { currentPassword: string; newPassword: string }) =>
       request('/api/auth/password', json('PUT', body)),
+    // server はほかの端末のログインと一緒に通知の登録も全部消すので、この端末の分は入れ直す
+    onSuccess: () => {
+      const user = client.getQueryData<AuthStatus>(authKey)?.user;
+      if (user) syncPush(user.id).catch(() => {});
+    },
   });
+};
 
 /** 自分の表示名・アイコンを変えたら、ログイン中のユーザーと一覧を更新する */
 const useProfileMutation = <V>(fn: (vars: V) => Promise<{ user: User }>) => {

@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEpgEvents } from '../api/epgstation/useEpgEvents.ts';
+import { syncPush } from '../api/kagami/push.ts';
 import { AuthGate } from '../features/auth/AuthGate.tsx';
+import { useCurrentUser } from '../features/auth/currentUser.ts';
 import { TvRemoteBar } from '../features/tv/TvRemoteBar.tsx';
 import { t } from '../i18n/index.ts';
 import { useBranding } from '../lib/branding.ts';
@@ -22,6 +24,11 @@ const AppShell = () => {
   useEpgEvents();
   // 表示の設定をアカウントと同期する（ログインしている間だけ）
   useEffect(() => startPreferenceSync(), []);
+  // この端末で通知を受け取る設定なら、登録が残っているか確かめる。直せなければ、通知の設定のページで分かる
+  const user = useCurrentUser();
+  useEffect(() => {
+    syncPush(user.id).catch(() => {});
+  }, [user.id]);
   const [syncError, clearSyncError] = usePreferenceSyncError();
   // 視聴画面はトップページから開くので、ホームを選ばれた状態にする
   const { pathname } = useLocation();

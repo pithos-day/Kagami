@@ -1,4 +1,5 @@
 import {
+  Bell,
   Clapperboard,
   FlaskConical,
   HardDrive,
@@ -28,6 +29,7 @@ const GROUPS: Group[] = [
       { to: '/settings/account', label: 'settings.account', icon: UserRound },
       { to: '/settings/appearance', label: 'settings.appearance', icon: Palette },
       { to: '/settings/channels', label: 'settings.channels', icon: ListVideo },
+      { to: '/settings/notifications', label: 'settings.notifications', icon: Bell },
       { to: '/settings/keyboard', label: 'settings.keyboard', icon: Keyboard },
     ],
   },

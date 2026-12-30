@@ -130,6 +130,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour)),
 		Programs:           programs,
 		LiveThumbnails:     server.NewLiveThumbnails(),
+		CanceledReserves:   &server.CanceledReserves{},
 		Logger:             logger,
 	}
 	server.FailUnfinishedClips(cfg, s)
@@ -156,6 +157,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	go server.KeepPrograms(ctx, cfg)
 	go server.KeepCMLibrary(ctx, cfg, s)
 	go server.KeepLiveThumbnails(ctx, cfg, s)
+	go server.KeepNotifications(ctx, cfg, s)
 	// 終了時は流しておいた変換を止めてから抜ける
 	defer func() {
 		stop()

@@ -71,7 +71,11 @@ type Config struct {
 	Programs *ProgramArchive
 	// LiveThumbnails は集めた放送中の番組のサムネイル（nil なら集めず、何も配らない）
 	LiveThumbnails *LiveThumbnails
-	Logger         *slog.Logger
+	// CanceledReserves は Kagami から取り消した予約（nil なら覚えない）
+	CanceledReserves *CanceledReserves
+	// PushClient は通知を push サービスに送るクライアント（nil なら既定。テストで差し替える）
+	PushClient *http.Client
+	Logger     *slog.Logger
 	// TVAgentDir は配る kagami-tv のバイナリ（kagami-tv-linux-arm64 など）の置き場所（空なら /usr/local/share/kagami-tv）
 	TVAgentDir string
 	// TVOfflineGrace は視聴用ページとの接続が切れてから TV をオフにするまでの時間（0 なら 90 秒）
@@ -219,6 +223,10 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.Handle("PUT /api/kagami/history/{id}/thumbnail", srv.requireViewer(nil, http.HandlerFunc(srv.putHistoryThumbnail)))
 	mux.Handle("GET /api/kagami/preferences", srv.requireUser(http.HandlerFunc(srv.preferences)))
 	mux.Handle("PUT /api/kagami/preferences/{key}", srv.requireUser(http.HandlerFunc(srv.putPreference)))
+	mux.Handle("GET /api/kagami/push", srv.requireUser(http.HandlerFunc(srv.pushInfo)))
+	mux.Handle("PUT /api/kagami/push/subscription", srv.requireUser(http.HandlerFunc(srv.putPushSubscription)))
+	mux.Handle("DELETE /api/kagami/push/subscription", srv.requireUser(http.HandlerFunc(srv.deletePushSubscription)))
+	mux.Handle("POST /api/kagami/push/test", srv.requireUser(http.HandlerFunc(srv.testPush)))
 	mux.Handle("GET /api/kagami/history-settings", srv.requireUser(http.HandlerFunc(srv.historySettings)))
 	mux.Handle("PUT /api/kagami/history-settings", srv.requireAdmin(http.HandlerFunc(srv.updateHistorySettings)))
 	mux.Handle("GET /api/kagami/live-thumbnails", srv.requireUser(http.HandlerFunc(srv.liveThumbnails)))
@@ -350,6 +358,8 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 				writeError(w, code, reason)
 				return
 			}
+			// 録画中に取り消すと録画が止まるので、失敗として知らせない
+			srv.cfg.CanceledReserves.add(id, time.Now())
 		}
 		// 録画一覧はゴミ箱の録画を除いてからページに切り出す
 		if r.Method == http.MethodGet && p == "/api/recorded" {

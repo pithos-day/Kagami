@@ -116,6 +116,8 @@ type data struct {
 	Clips map[string]Clip `json:"clips,omitempty"`
 	// テレビにつないだ視聴用の端末（登録した順）
 	TVs []TV `json:"tvs,omitempty"`
+	// 通知の購読と、もう知らせたことの記録
+	Push push `json:"push,omitzero"`
 }
 
 var (
@@ -331,13 +333,14 @@ func (s *Store) SetPassword(id, password string) error {
 	return s.saveLocked()
 }
 
-// deleteSessionsLocked はユーザーのセッションを全部消す（すべての端末でログアウトさせる）
+// deleteSessionsLocked はユーザーのセッションを全部消す（すべての端末でログアウトさせる）。通知の購読も消す
 func (s *Store) deleteSessionsLocked(userID string) {
 	for token, sess := range s.d.Sessions {
 		if sess.UserID == userID {
 			delete(s.d.Sessions, token)
 		}
 	}
+	s.deletePushLocked(func(p PushSubscription) bool { return p.UserID == userID })
 }
 
 // SetPasswordByName はコマンドラインからのパスワードの再設定に使う
@@ -486,7 +489,9 @@ func (s *Store) SessionUser(token string) (User, bool) {
 func (s *Store) DeleteSession(token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.d.Sessions, tokenKey(token))
+	key := tokenKey(token)
+	delete(s.d.Sessions, key)
+	s.deletePushLocked(func(p PushSubscription) bool { return p.Session == key })
 	return s.saveLocked()
 }
 
