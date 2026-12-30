@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,6 +42,93 @@ func TestParsePhysAddr(t *testing.T) {
 	}
 	if got := parsePhysAddr("\tPhysical Address           : f.f.f.f\n"); got != "" {
 		t.Fatalf("つながっていない口は空: %q", got)
+	}
+}
+
+const (
+	cecOff     = "\tPhysical Address           : f.f.f.f\n\tLogical Address Mask       : 0x0000\n"
+	cecNoClaim = "\tPhysical Address           : 3.0.0.0\n\tLogical Address Mask       : 0x0000\n"
+	cecOn      = "\tPhysical Address           : 3.0.0.0\n\tLogical Address Mask       : 0x0010\n"
+)
+
+// fakeCEC は cec-ctl の代わり。cec1 の状態は確かめるたびに states を順に返し（最後のものを続ける）、cec0 はいつも切れている
+func fakeCEC(states []string, rawDenied bool) (*cec, *[]string) {
+	sent := &[]string{}
+	c := &cec{
+		devices: []string{"/dev/cec0", "/dev/cec1"},
+		log:     func(string, ...any) {},
+		sleep:   func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+	}
+	c.exec = func(_ context.Context, bin string, args ...string) (string, error) {
+		dev, rest := args[1], args[2:]
+		if len(rest) > 0 {
+			*sent = append(*sent, strings.Join(append([]string{filepath.Base(filepath.Dir(bin)), dev}, rest...), " "))
+			if bin == rawCECCtl && rawDenied {
+				// 本物も、断られても終了コードは 0
+				return "Transmit from Playback Device 1 to TV (4 to 0):\n", nil
+			}
+			return "\tSequence: 1 Tx Timestamp: 1.000000s\n", nil
+		}
+		if dev == "/dev/cec0" {
+			return cecOff, nil
+		}
+		out := states[0]
+		if len(states) > 1 {
+			states = states[1:]
+		}
+		return out, nil
+	}
+	return c, sent
+}
+
+func TestCECPowerOn(t *testing.T) {
+	const (
+		raw0   = "kagami-tv /dev/cec0 --raw-msg --from 4 --to 0 --image-view-on"
+		raw1   = "kagami-tv /dev/cec1 --raw-msg --from 4 --to 0 --image-view-on"
+		plain0 = ". /dev/cec0 --to 0 --image-view-on"
+		plain1 = ". /dev/cec1 --to 0 --image-view-on"
+		active = ". /dev/cec1 --to 15 --active-source phys-addr=3.0.0.0"
+	)
+	cases := []struct {
+		name   string
+		states []string
+		denied bool
+		want   []string
+	}{
+		{"つながっていれば、つながっている口にだけ普通に送る", []string{cecOn}, false, []string{plain1, active}},
+		{"切れていれば再生機器として送り、論理アドレスが取れてから入力を 2 回切り替える",
+			[]string{cecOff, cecOff, cecNoClaim, cecOn}, false, []string{raw0, raw1, active, active}},
+		{"権限がなければ未登録の機器として送る",
+			[]string{cecOff, cecOn}, true, []string{raw0, plain0, raw1, plain1, active, active}},
+		{"つながらなければ入力は切り替えない", []string{cecOff}, false, []string{raw0, raw1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, sent := fakeCEC(tc.states, tc.denied)
+			c.powerOn(t.Context())
+			if !slices.Equal(*sent, tc.want) {
+				t.Fatalf("送ったもの:\n%s\n期待:\n%s", strings.Join(*sent, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
+func TestCECPowerOffCancelsWake(t *testing.T) {
+	c, _ := fakeCEC([]string{cecOff}, false)
+	waiting, stopped := make(chan struct{}), make(chan struct{})
+	c.sleep = func(ctx context.Context, _ time.Duration) error {
+		close(waiting)
+		<-ctx.Done()
+		close(stopped)
+		return ctx.Err()
+	}
+	c.setPower(t.Context(), true)
+	<-waiting
+	c.setPower(t.Context(), false)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("TV を消したら、つながるのを待つのをやめる")
 	}
 }
 

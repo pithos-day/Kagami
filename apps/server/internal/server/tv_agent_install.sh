@@ -28,10 +28,10 @@ echo "==> 必要なパッケージを入れます"
 apt-get update -q
 # cage: Chromium だけを全画面で出す Wayland のコンポジタ。v4l-utils: CEC（cec-ctl）。fonts-noto-cjk: 日本語の文字。
 # pipewire: 映像の音とデータ放送の効果音を混ぜる（Pi の HDMI の ALSA デバイスは同時に 1 つしか開けない）。
-# pulseaudio-utils: 音を出す HDMI の口を選ぶ（pactl）
+# pulseaudio-utils: 音を出す HDMI の口を選ぶ（pactl）。libcap2-bin: cec-ctl に権限を付ける（setcap）
 DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
 	cage chromium v4l-utils fonts-noto-cjk ca-certificates curl libpam-systemd dbus \
-	pipewire pipewire-pulse wireplumber pulseaudio-utils
+	pipewire pipewire-pulse wireplumber pulseaudio-utils libcap2-bin
 
 echo "==> ユーザー $USER_NAME を用意します"
 if ! id "$USER_NAME" >/dev/null 2>&1; then
@@ -42,6 +42,15 @@ for group in video render audio input; do
 	if getent group "$group" >/dev/null; then usermod -aG "$group" "$USER_NAME"; fi
 done
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$STATE_DIR" "$STATE_DIR/bin"
+
+echo "==> TV の電源を入れるための cec-ctl を用意します"
+# 電源を切ると HDMI の接続も切る TV には、再生機器を名乗って電源オンを送る必要があり、CAP_SYS_RAWIO が要る。
+# 強い権限なので kagami-tv や Chromium には付けず、kagami-tv のユーザーだけが動かせる cec-ctl の写しに付ける
+CEC_DIR=/usr/local/libexec/kagami-tv
+install -d -m 0755 "$CEC_DIR"
+install -o root -g "$USER_NAME" -m 0750 "$(command -v cec-ctl)" "$CEC_DIR/cec-ctl"
+setcap cap_sys_rawio+ep "$CEC_DIR/cec-ctl" ||
+	echo "cec-ctl に権限を付けられません。TV によっては、スマホから電源を入れられません" >&2
 
 echo "==> kagami-tv（linux-$ARCH）を取ってきます"
 tmp="$(mktemp)"

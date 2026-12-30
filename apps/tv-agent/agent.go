@@ -347,8 +347,8 @@ func (a *agent) follow(ctx context.Context, page *cdp) error {
 			}
 			known, power := false, false
 			err := a.k.events(ctx, token, a.upd.sha, func(tv tvState) {
-				if known && !power && tv.Power && a.cec != nil {
-					a.cec.powerOn(ctx)
+				if known && power != tv.Power && a.cec != nil {
+					a.cec.setPower(ctx, tv.Power)
 				}
 				known, power = true, tv.Power
 			})
