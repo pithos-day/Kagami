@@ -326,6 +326,7 @@ func TestCMLibraryLive(t *testing.T) {
 	var mu sync.Mutex
 	var order []string
 	harvestedLive := map[string]any{"103": map[string]int{"units": 1}}
+	harvested := map[string]any{}
 	backend := http.NewServeMux()
 	backend.HandleFunc("GET /cm/library/live", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
@@ -347,7 +348,12 @@ func TestCMLibraryLive(t *testing.T) {
 		_, _ = w.Write([]byte(`{"total":1,"records":[{"id":9,"channelId":1,"programId":104,"name":"録画した","startAt":1,"videoFiles":[{"id":90,"type":"encoded"}]}]}`))
 	})
 	backend.HandleFunc("GET /cm/library/harvested", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"records":{}}`))
+		mu.Lock()
+		defer mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"records": harvested})
+	})
+	backend.HandleFunc("GET /cm/recorded/{id}/ranges", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"state":"done"}`))
 	})
 	backend.HandleFunc("POST /cm/library/harvest-live", func(w http.ResponseWriter, r *http.Request) {
 		var req cmLiveRequest
@@ -363,6 +369,7 @@ func TestCMLibraryLive(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		mu.Lock()
 		order = append(order, "recorded:"+strconv.FormatInt(req.RecordedID, 10))
+		harvested[strconv.FormatInt(req.RecordedID, 10)] = map[string]int{"units": 1}
 		mu.Unlock()
 		_, _ = w.Write([]byte(`{"units":1,"new":1}`))
 	})

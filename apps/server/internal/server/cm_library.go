@@ -142,13 +142,15 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 	if err := srv.getJSON(ctx, srv.cfg.TranscoderURL.JoinPath("/cm/library/harvested"), &harvested); err != nil {
 		return err
 	}
+	// harvested は読んだときのものなので、すぐに終わった録画を同じ回でもう一度渡さないように覚えておく
+	started := map[int64]bool{}
 	for free() {
 		// 集め終えた録画でも、CM の検出の結果がなければ（前の版で集めたもの）もう一度頼む（transcoder は解析だけする）
 		next, err := srv.nextCMHarvest(ctx, func(id, videoFileID int64) bool {
 			state.mu.Lock()
 			skip := state.running[id] || now.Before(state.backoff[id])
 			state.mu.Unlock()
-			if skip {
+			if skip || started[id] {
 				return true
 			}
 			_, ok := harvested.Records[strconv.FormatInt(id, 10)]
@@ -158,6 +160,7 @@ func (srv *Server) stepCMLibrary(ctx context.Context, state *cmHarvestState, now
 			return err
 		}
 		next.Threads = settings.HarvestThreads
+		started[next.RecordedID] = true
 		srv.startCMHarvest(ctx, state, state.running, state.backoff, next.RecordedID, now, func(ctx context.Context) error {
 			return srv.postCMHarvest(ctx, "/cm/library/harvest", *next)
 		}, "recordedId")
