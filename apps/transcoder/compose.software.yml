@@ -1,0 +1,3 @@
+# TRANSCODER_HWACCEL=software のときに compose.yml に重ねる（リポジトリのルートの compose.yml）。GPU をつながない
+services:
+  transcoder: {}

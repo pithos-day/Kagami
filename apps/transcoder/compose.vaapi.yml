@@ -1,0 +1,7 @@
+# TRANSCODER_HWACCEL=vaapi のときに compose.yml に重ねる（リポジトリのルートの compose.yml）。GPU をつなぐ
+services:
+  transcoder:
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - ${RENDER_GID:-video}

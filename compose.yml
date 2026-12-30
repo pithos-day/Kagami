@@ -3,6 +3,9 @@ name: kagami
 include:
   - proxy/compose.yml
   - apps/web/compose.yml
-  - apps/transcoder/compose.yml
+  # GPU を使うときだけ、/dev/dri をつなぐ設定を重ねる（.env の TRANSCODER_HWACCEL が vaapi か software か）
+  - path:
+      - apps/transcoder/compose.yml
+      - apps/transcoder/compose.${TRANSCODER_HWACCEL:-vaapi}.yml
   - apps/server/compose.yml
   - apps/tuner-signal/compose.yml

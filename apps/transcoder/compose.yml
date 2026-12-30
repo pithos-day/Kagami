@@ -36,11 +36,6 @@ services:
       - ../../data/transcoder-watermarks:/watermarks
       - ../../data/transcoder-cmlibrary:/cmlibrary
       - ../../data/transcoder-cmsignals:/cmsignals
-    # VAAPI を使わない環境（TRANSCODER_HWACCEL=software）では devices と group_add を消す
-    devices:
-      - /dev/dri/renderD128:/dev/dri/renderD128
-    group_add:
-      - ${RENDER_GID:-video}
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8082/healthz"]
       interval: 30s
