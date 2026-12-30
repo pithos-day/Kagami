@@ -8,7 +8,7 @@ import (
 )
 
 // epgRule は EPGStation の API のうち、Kagami から通してよいもの。ここにないものは全部断る。
-// 方針: 見ることと予約することは誰でもできる。削除とルールの操作は管理者だけ。
+// 方針: 見ることと予約すること、自分の予約を取り消すことは誰でもできる。ほかの削除とルールの操作は管理者だけ。
 type epgRule struct {
 	method string
 	path   *regexp.Regexp
@@ -46,9 +46,12 @@ var epgRules = []epgRule{
 	rule(http.MethodPut, `/recorded`+id+`/protect`, store.Admin),
 	rule(http.MethodPut, `/recorded`+id+`/unprotect`, store.Admin),
 
-	// 削除（予約の取り消し・除外とその取り消しを含む）は管理者だけ
-	rule(http.MethodDelete, `/reserves`+id, store.Admin),
+	// 予約の取り消し。一般ユーザーは自分で入れた手動の予約だけ（checkCancelReserve で確かめる）
+	rule(http.MethodDelete, `/reserves`+id, store.Member),
+
+	// ルールの予約の除外と重複の解除、録画の削除は管理者だけ
 	rule(http.MethodDelete, `/reserves`+id+`/skip`, store.Admin),
+	rule(http.MethodDelete, `/reserves`+id+`/overlap`, store.Admin),
 	rule(http.MethodDelete, `/recorded`+id, store.Admin),
 
 	// ルールは管理者だけ（一覧を見ることも含む）

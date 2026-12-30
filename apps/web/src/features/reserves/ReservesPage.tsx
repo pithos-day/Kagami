@@ -1,26 +1,24 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import {
-  useChannelNames,
-  useDeleteReserve,
-  useReserves,
-  useUnskipReserve,
-} from '../../api/epgstation/queries.ts';
+import { useChannelNames, useReserves } from '../../api/epgstation/queries.ts';
 import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/owners.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
 import { t } from '../../i18n/index.ts';
+import { reserveAction } from '../../lib/reserveAction.ts';
 import { formatRange } from '../../lib/time.ts';
-import { useIsAdmin } from '../auth/currentUser.ts';
+import { useCurrentUser } from '../auth/currentUser.ts';
+import { ReserveActionButton, useReserveActions } from './ReserveActionButton.tsx';
 import { ReservesTabs } from './ReservesTabs.tsx';
+import { TimeReserveDialog } from './TimeReserveDialog.tsx';
 
 export const ReservesPage = () => {
   const reserves = useReserves();
   const owners = useOwners();
   const ownersPending = useOwnersPending();
-  const isAdmin = useIsAdmin();
-  const deleteReserve = useDeleteReserve();
-  const unskipReserve = useUnskipReserve();
-  const pending = deleteReserve.isPending || unskipReserve.isPending;
-  const mutationError = deleteReserve.error ?? unskipReserve.error;
+  const user = useCurrentUser();
+  const isAdmin = user.role === 'admin';
+  const actions = useReserveActions();
+  const [adding, setAdding] = useState(false);
 
   const channelNames = useChannelNames();
 
@@ -34,69 +32,69 @@ export const ReservesPage = () => {
       <ReservesTabs />
       <div className="page-header">
         <h1>{t('reserves.title', { count: reserves.data.total })}</h1>
+        <button type="button" className="primary" onClick={() => setAdding(true)}>
+          {t('reserves.addTime')}
+        </button>
       </div>
-      {mutationError && <p className="error">{mutationError.message}</p>}
+      {adding && <TimeReserveDialog onClose={() => setAdding(false)} />}
+      {actions.error && <p className="error">{actions.error.message}</p>}
       {items.length === 0 ? (
         <p className="muted">{t('reserves.empty')}</p>
       ) : (
         <ul className="list">
-          {items.map((reserve) => (
-            <li key={reserve.id} className="list-row" data-disabled={reserve.isSkip || undefined}>
-              <div>
-                <p className="list-meta">
-                  {formatRange(reserve.startAt, reserve.endAt)}
-                  {'　'}
-                  {channelNames.get(reserve.channelId) ?? reserve.channelId}
-                  {reserve.ruleId !== undefined &&
-                    (isAdmin ? (
-                      <Link
-                        to={`/reserves/rules/${reserve.ruleId}`}
-                        className="badge text-inherit no-underline hover:bg-muted"
-                        title={t('reserves.editRule')}
-                      >
-                        {t('reserves.rule')}
-                      </Link>
-                    ) : (
-                      <span className="badge">{t('reserves.rule')}</span>
-                    ))}
-                  {reserve.isConflict && (
-                    <span className="badge badge-danger">{t('program.mark.conflict')}</span>
-                  )}
-                  {reserve.isOverlap && <span className="badge">{t('program.mark.overlap')}</span>}
-                  {reserve.isSkip && <span className="badge">{t('program.mark.skip')}</span>}
-                </p>
-                <p className="list-title">{reserve.name}</p>
-                {/* アイコンが行の高さより大きいので、行ごと中央にそろえる（上下の行に被らないように） */}
-                <p className="list-meta mt-0.5 flex items-center">
-                  {t(reserve.ruleId !== undefined ? 'program.reservedByRule' : 'program.reserved')}
-                  <PersonLabel
-                    userId={reserveOwner(owners.data, reserve)}
-                    pending={ownersPending}
+          {items.map((reserve) => {
+            const owner = reserveOwner(owners.data, reserve);
+            const action = reserveAction(reserve, user, owner);
+            return (
+              <li key={reserve.id} className="list-row" data-disabled={reserve.isSkip || undefined}>
+                <div>
+                  <p className="list-meta">
+                    {formatRange(reserve.startAt, reserve.endAt)}
+                    {'　'}
+                    {channelNames.get(reserve.channelId) ?? reserve.channelId}
+                    {reserve.ruleId !== undefined &&
+                      (isAdmin ? (
+                        <Link
+                          to={`/reserves/rules/${reserve.ruleId}`}
+                          className="badge text-inherit no-underline hover:bg-muted"
+                          title={t('reserves.editRule')}
+                        >
+                          {t('reserves.rule')}
+                        </Link>
+                      ) : (
+                        <span className="badge">{t('reserves.rule')}</span>
+                      ))}
+                    {reserve.isTimeSpecified && (
+                      <span className="badge">{t('reserves.timeSpecified')}</span>
+                    )}
+                    {reserve.isConflict && (
+                      <span className="badge badge-danger">{t('program.mark.conflict')}</span>
+                    )}
+                    {reserve.isOverlap && (
+                      <span className="badge">{t('program.mark.overlap')}</span>
+                    )}
+                    {reserve.isSkip && <span className="badge">{t('program.mark.skip')}</span>}
+                  </p>
+                  <p className="list-title">{reserve.name}</p>
+                  {/* アイコンが行の高さより大きいので、行ごと中央にそろえる（上下の行に被らないように） */}
+                  <p className="list-meta mt-0.5 flex items-center">
+                    {t(
+                      reserve.ruleId !== undefined ? 'program.reservedByRule' : 'program.reserved',
+                    )}
+                    <PersonLabel userId={owner} pending={ownersPending} />
+                  </p>
+                </div>
+                {action && (
+                  <ReserveActionButton
+                    action={action}
+                    short
+                    disabled={actions.pending}
+                    onClick={() => actions.run(action, reserve.id)}
                   />
-                </p>
-              </div>
-              {isAdmin &&
-                (reserve.isSkip ? (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => unskipReserve.mutate(reserve.id)}
-                  >
-                    {t('program.unskip')}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={pending}
-                    title={reserve.ruleId !== undefined ? t('reserves.skip.hint') : undefined}
-                    onClick={() => deleteReserve.mutate(reserve.id)}
-                  >
-                    {reserve.ruleId !== undefined ? t('reserves.skip') : t('reserves.cancel')}
-                  </button>
-                ))}
-            </li>
-          ))}
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

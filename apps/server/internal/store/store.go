@@ -497,6 +497,14 @@ func (s *Store) SetReserveOwner(reserveID int64, userID string) error {
 	return s.saveLocked()
 }
 
+// ReserveOwner は予約を入れたユーザーの ID。Kagami を通さずに入れた予約は false
+func (s *Store) ReserveOwner(reserveID int64) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	owner, ok := s.d.ReserveOwners[strconv.FormatInt(reserveID, 10)]
+	return owner, ok
+}
+
 func (s *Store) SetRuleOwner(ruleID int64, userID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

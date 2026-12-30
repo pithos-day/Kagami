@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -335,6 +336,17 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && p == "/api/reserves" {
 			if reason := srv.reserveBlocked(r.Context()); reason != "" {
 				writeError(w, http.StatusConflict, reason)
+				return
+			}
+			reason, err := checkNewReserve(r, time.Now())
+			if err != nil || reason != "" {
+				writeError(w, http.StatusBadRequest, cmp.Or(reason, "予約の指定を読めません"))
+				return
+			}
+		}
+		if id, ok := reservePathID(p); ok && r.Method == http.MethodDelete {
+			if code, reason := srv.checkCancelReserve(r.Context(), id, userFrom(r.Context())); code != 0 {
+				writeError(w, code, reason)
 				return
 			}
 		}

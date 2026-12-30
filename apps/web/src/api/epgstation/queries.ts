@@ -18,6 +18,7 @@ import type { components } from './schema';
 type RuleOption = components['schemas']['AddRuleOption'];
 type SearchOption = components['schemas']['RuleSearchOption'];
 /** 有効な放送波（config から取る） */
+type ManualReserveOption = components['schemas']['ManualReserveOption'];
 type Broadcast = components['schemas']['Config']['broadcast'];
 
 /** 一覧 API の既定の件数は 24 件なので、まとめて取る件数を明示する */
@@ -148,12 +149,17 @@ const useInvalidateReserves = () => {
     ]);
 };
 
+/** 予約するもの。番組か、チャンネルと時刻（番組表にない放送や、番組の前後も録るとき） */
+type ReserveTarget = Required<
+  Pick<ManualReserveOption, 'programId'> | Pick<ManualReserveOption, 'timeSpecifiedOption'>
+>;
+
 export const useAddReserve = () => {
   const invalidate = useInvalidateReserves();
   return useMutation({
     mutationKey: createReserveKey,
-    mutationFn: async (programId: number) =>
-      unwrap(await epg.POST('/reserves', { body: { programId, allowEndLack: true } })),
+    mutationFn: async (target: ReserveTarget) =>
+      unwrap(await epg.POST('/reserves', { body: { ...target, allowEndLack: true } })),
     onSuccess: ({ reserveId }) => rememberOwner('reserves', reserveId),
     onSettled: invalidate,
   });
@@ -199,6 +205,20 @@ export const useUnskipReserve = () => {
   return useMutation({
     mutationFn: async (reserveId: number) => {
       const result = await epg.DELETE('/reserves/{reserveId}/skip', {
+        params: { path: { reserveId } },
+      });
+      ensureOk(result);
+    },
+    onSettled: invalidate,
+  });
+};
+
+/** 重複（ルールが同じ番組を録画済みとみなしたもの）を解除して、録画する */
+export const useUnoverlapReserve = () => {
+  const invalidate = useInvalidateReserves();
+  return useMutation({
+    mutationFn: async (reserveId: number) => {
+      const result = await epg.DELETE('/reserves/{reserveId}/overlap', {
         params: { path: { reserveId } },
       });
       ensureOk(result);

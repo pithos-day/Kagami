@@ -286,6 +286,7 @@ export const ja = {
   'rawts.blocked.storage': '録画の容量が上限を超えているので、保存できません。',
   'program.reserve': '予約する',
   'program.unskip': '除外を解除',
+  'program.unoverlap': '重複を解除',
   'program.skip': 'ルールの予約から除外する',
   'program.cancel': '予約を取り消す',
   'program.createRule': 'この番組名でルールを作る',
@@ -824,15 +825,40 @@ export const ja = {
 
   // 予約の一覧
   'reserves.none': '予約はありません。',
-  'reserves.empty': '予約はありません。番組表から番組を選んで予約できます。',
+  'reserves.empty': '予約はありません。番組表から番組を選ぶか、時刻を指定して予約できます。',
   'reserves.editRule': 'このルールを編集',
   'reserves.rule': 'ルール',
   'reserves.skip.hint': 'ルールが同じ番組を予約し直さないように除外します',
+  'reserves.unoverlap.hint':
+    '同じ番組を録画済みとみなして、録画しない予約です。解除すると録画します',
+  'reserves.addTime': '時刻を指定して予約',
+  'reserves.timeSpecified': '時刻指定',
   'reserves.skip': '除外する',
   'reserves.cancel': '取り消す',
   'reserves.tabs': '予約の表示',
   'reserves.tabs.list': '予約一覧',
   'reserves.title': '予約 {count} 件',
+
+  // 時刻を指定した予約
+  'timeReserve.title': '時刻を指定して予約',
+  'timeReserve.name': '名前',
+  'timeReserve.name.placeholder': '録画一覧に出す名前',
+  'timeReserve.channel': 'チャンネル',
+  'timeReserve.channel.none': '選んでください',
+  'timeReserve.date': '日付',
+  'timeReserve.start': '始まり',
+  'timeReserve.end': '終わり',
+  'timeReserve.length': '{length}録画します。',
+  'timeReserve.length.nextDay': '翌日まで、{length}録画します。',
+  'timeReserve.note':
+    '放送時間が変わっても追いかけません。時刻はあとから変えられないので、直すときは取り消して入れ直してください。',
+  'timeReserve.problem.channel': 'チャンネルを選んでください。',
+  'timeReserve.problem.time':
+    '日付と、始まりと終わりの時刻を入れてください（同じ時刻にはできません）。',
+  'timeReserve.problem.past': 'もう過ぎた時間は予約できません。',
+  'timeReserve.problem.name': '名前を入れてください。',
+  'timeReserve.problem.nameLong': '名前は {max} 文字までにしてください。',
+  'timeReserve.problem.taken': 'チャンネルと時刻が同じ予約がもうあります。',
 
   // ルールの一覧
   'rules.order.recording':
