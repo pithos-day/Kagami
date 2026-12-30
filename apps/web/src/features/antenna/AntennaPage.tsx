@@ -7,7 +7,7 @@ import { type ReceptionSample, useReceptionSamples } from '../../api/kagami/live
 import { useTunerUsage } from '../../api/kagami/tuner.ts';
 import { SettingsPage, SettingsPanel } from '../../components/SettingsPanel.tsx';
 import { t } from '../../i18n/index.ts';
-import { mainChannelIds } from '../../lib/channels.ts';
+import { physicalChannelIds } from '../../lib/channels.ts';
 import { formatTime } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -79,8 +79,9 @@ export const AntennaPage = () => {
   const tuners = useTuners(5000);
   const tunerUsage = useTunerUsage();
   const list = useMemo(() => {
-    const main = mainChannelIds(channels.data ?? []);
-    return (channels.data ?? []).filter((c) => main.has(c.id));
+    // 電波は物理チャンネルごとに同じなので、BS/CS で同居している局は 1 つだけ出す
+    const ids = physicalChannelIds(channels.data ?? []);
+    return (channels.data ?? []).filter((c) => ids.has(c.id));
   }, [channels.data]);
   const channelNames = useChannelNames();
   const channelName = (id: number) => channelNames.get(id) ?? String(id);

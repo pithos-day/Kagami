@@ -29,6 +29,7 @@ import {
   UsersPage,
 } from './features/settings/AdminSettingsPages.tsx';
 import { AppearancePage } from './features/settings/AppearancePage.tsx';
+import { ChannelsPage } from './features/settings/ChannelsPage.tsx';
 import { ExperimentalPage } from './features/settings/ExperimentalPage.tsx';
 import { KeyboardPage } from './features/settings/KeyboardPage.tsx';
 import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
@@ -96,6 +97,7 @@ export const router = createBrowserRouter([
           { index: true, element: <SettingsIndex /> },
           { path: 'account', element: <AccountPage /> },
           { path: 'appearance', element: <AppearancePage /> },
+          { path: 'channels', element: <ChannelsPage /> },
           { path: 'keyboard', element: <KeyboardPage /> },
           {
             path: 'storage',

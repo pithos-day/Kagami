@@ -1,4 +1,4 @@
-type Channel = { id: number; name: string; hasLogoData: boolean };
+type Channel = { id: number; name: string; hasLogoData: boolean; channelType: string };
 type DaySchedule<P> = readonly { channel: Channel; programs: readonly P[] }[];
 
 /**
@@ -16,7 +16,12 @@ export const mergeSchedules = <P extends { id: number }>(
       if (!byId) {
         byId = new Map();
         programsByChannel.set(channel.id, byId);
-        channels.push({ id: channel.id, name: channel.name, hasLogoData: channel.hasLogoData });
+        channels.push({
+          id: channel.id,
+          name: channel.name,
+          hasLogoData: channel.hasLogoData,
+          channelType: channel.channelType,
+        });
       }
       // 日をまたぐ番組は両方の日に入っているので、ID でまとめる
       for (const program of programs) byId.set(program.id, program);

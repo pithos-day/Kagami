@@ -16,10 +16,12 @@ var ErrInvalidPreference = errors.New("設定の値が正しくありません")
 
 // preferenceValidators は保存してよい項目と、値の確かめ方（キーは画面のブラウザの保存先と同じ）
 var preferenceValidators = map[string]func(string) bool{
-	"kagami.theme":                oneOf("system", "light", "dark"),
-	"kagami.captions":             oneOf("on", "off"),
-	"kagami.comments":             oneOf("on", "off"),
-	"kagami.showSubChannels":      oneOf("on", "off"),
+	"kagami.theme":           oneOf("system", "light", "dark"),
+	"kagami.captions":        oneOf("on", "off"),
+	"kagami.comments":        oneOf("on", "off"),
+	"kagami.showSubChannels": oneOf("on", "off"),
+	// 番組表や放送中の一覧に出さないチャンネルの ID
+	"kagami.hiddenChannels":       channelIDs,
 	"kagami.player.clock":         oneOf("on", "off"),
 	"kagami.player.beforeProgram": oneOf("on", "off"),
 	"kagami.player.unrecorded":    oneOf("on", "off"),
@@ -125,11 +127,28 @@ func shortcutOverrides(v string) bool {
 	return true
 }
 
+// channelIDs はチャンネルの ID（正の整数）の配列か
+func channelIDs(v string) bool {
+	var ids []int64
+	dec := json.NewDecoder(bytes.NewReader([]byte(v)))
+	if err := dec.Decode(&ids); err != nil || ids == nil || dec.More() {
+		return false
+	}
+	for _, id := range ids {
+		if id <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
 const maxPreferenceLen = 1024
 
 // preferenceMaxLen は maxPreferenceLen より長くてよい項目（ショートカットはすべての操作のキーを変えると長くなる）
 var preferenceMaxLen = map[string]int{
 	"kagami.shortcuts": 8192,
+	// BS/CS まであると 100 を超えるチャンネルを隠すことがある（ID は 10 桁まで）
+	"kagami.hiddenChannels": 8192,
 }
 
 func oneOf(values ...string) func(string) bool {

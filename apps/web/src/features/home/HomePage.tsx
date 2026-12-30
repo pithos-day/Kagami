@@ -65,7 +65,7 @@ const HomeHero = () => {
   const home = useHomeChannel();
   const channels = useChannels();
   const broadcasting = useBroadcasting();
-  const { isMain } = useChannelFilter();
+  const { isMain, isShown } = useChannelFilter();
   const qualities = useQualities();
   const visible = usePageVisible();
   const [muted, setMuted] = useState(true);
@@ -74,8 +74,8 @@ const HomeHero = () => {
 
   // だれも見ていない・録画もない・まだ一度も見られていないときは、最初の本チャンネルを流す
   const fallback = useMemo(
-    () => channels.data?.find((c) => c.type === 1 && isMain(c.id))?.id,
-    [channels.data, isMain],
+    () => channels.data?.find((c) => c.type === 1 && isMain(c.id) && isShown(c.id))?.id,
+    [channels.data, isMain, isShown],
   );
   const channelId = home.data && home.data.channelId > 0 ? home.data.channelId : fallback;
   const channel = channels.data?.find((c) => c.id === channelId);

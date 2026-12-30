@@ -76,6 +76,14 @@ describe('onAirItems', () => {
     expect(items).toEqual([{ channel: hbc }]);
   });
 
+  it('隠した本チャンネルは、放送休止中としても入れない', () => {
+    const items = onAirItems([], [hbc, tvh], at(10), {
+      isShown: (id) => id !== hbc.id,
+      isMain: () => true,
+    });
+    expect(items).toEqual([{ channel: tvh }]);
+  });
+
   it('チャンネル一覧がまだなければ放送中のものだけ', () => {
     expect(onAirItems([{ channel: tvh, programs: [news] }], undefined, at(10), filter)).toEqual([
       { channel: tvh, program: news },

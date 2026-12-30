@@ -261,6 +261,9 @@ export const ja = {
   'program.watch': '視聴する',
   'guide.raw': '視聴したときの映像が残っています（番組を開くと保存できます）',
   'guide.subChannels': 'サブチャンネル',
+  'guide.wave': '放送波',
+  'guide.noChannels': '出すチャンネルがありません。',
+  'guide.noChannels.settings': 'チャンネルの設定を開く',
   'guide.watchLive': 'ライブで見る',
   'guide.prevDay': '前の日',
   'guide.dayStart': 'この日の始まりへ',
@@ -318,11 +321,26 @@ export const ja = {
   'preferences.syncError':
     '設定をアカウントに保存できませんでした（{error}）。\nこの端末では変えた設定のまま使えますが、次に開いたときはアカウントの設定に戻ります。',
   'preferences.syncError.close': '閉じる',
+  'wave.gr': '地デジ',
+  'wave.bs': 'BS',
+  'wave.cs': 'CS',
+  'wave.sky': 'スカパー！',
+
+  'channels.title': 'チャンネル',
+  'channels.description':
+    'チェックを外したチャンネルは、番組表・放送中の一覧・ホームに出しません。予約や録画には影響しません。',
+  'channels.sub': 'サブチャンネルも出す',
+  'channels.sub.description':
+    '同じ局の 2 つ目以降のチャンネルです。番組表の切り替えと同じ設定です。',
+  'channels.showAll': 'すべて出す',
+  'channels.hideAll': 'すべて隠す',
+
   'settings.nav': '設定の項目',
   'settings.personal': '個人',
   'settings.admin': '管理',
   'settings.account': 'アカウント',
   'settings.appearance': '外観',
+  'settings.channels': 'チャンネル',
   'settings.keyboard': 'キーボード',
   'settings.antenna': 'アンテナ',
   'settings.experimental': '試験的な機能',

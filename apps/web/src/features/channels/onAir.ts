@@ -81,7 +81,7 @@ type Channel = { id: number };
 
 /**
  * サイドパネルに並べるチャンネルと、いま放送中の番組。
- * 放送中の番組表にないチャンネルも、本チャンネルなら放送休止中（program なし）として出す。
+ * 放送中の番組表にないチャンネルも、本チャンネルなら（隠していなければ）放送休止中（program なし）として出す。
  * 並びはチャンネル一覧の順。チャンネル一覧がまだ取れていなければ放送中の番組表だけで並べる
  */
 export const onAirItems = <C extends Channel, P extends Program>(
@@ -100,6 +100,6 @@ export const onAirItems = <C extends Channel, P extends Program>(
   return channels.flatMap((channel) => {
     const item = onAir.get(channel.id);
     if (item) return filter.isShown(channel.id) ? [item] : [];
-    return filter.isMain(channel.id) ? [{ channel }] : [];
+    return filter.isMain(channel.id) && filter.isShown(channel.id) ? [{ channel }] : [];
   });
 };

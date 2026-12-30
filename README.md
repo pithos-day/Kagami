@@ -56,6 +56,8 @@ docker compose up -d --build
 
 HTTPS で開けるようにするには、ドメインの A レコードをサーバーの LAN の IP に向け、`.env` に `KAGAMI_DOMAIN` などを書きます（`.env.example` の「HTTPS で公開する」）。証明書は Let's Encrypt の DNS-01 で取るので、サーバーをインターネットに公開する必要はありません。DNS は Cloudflare に対応しています。
 
+BS/CS の表示（放送波の切り替えと、チャンネルを隠す設定）は、開発環境にアンテナがないため、実際の放送では確かめていません。
+
 更新するときも同じく `git pull && docker compose up -d --build` で、web と proxy（Caddyfile）の変更が反映されます。
 
 ## 開発

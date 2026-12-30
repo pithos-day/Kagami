@@ -390,23 +390,22 @@ type epgChannel struct {
 	Type int `json:"type"`
 }
 
-// mainChannelIDs は本チャンネルの ID（一覧の順）。同じ物理チャンネルのテレビサービスのうち、サービス ID が一番小さいもの。
+// mainChannelIDs は本チャンネルの ID（一覧の順）。地上波は、同じ物理チャンネルのテレビサービスのうちサービス ID が一番小さいもの。
+// BS/CS は 1 つの物理チャンネルに別々の局が同居するので、テレビのサービスすべて。
 // 画面の lib/channels.ts の mainChannelIds と同じ
 func mainChannelIDs(channels []epgChannel) []int64 {
-	type key struct{ typ, ch string }
-	main := map[key]epgChannel{}
+	main := map[string]epgChannel{}
 	for _, c := range channels {
-		if c.Type != 1 {
+		if c.Type != 1 || c.ChannelType != "GR" {
 			continue
 		}
-		k := key{c.ChannelType, c.Channel}
-		if cur, ok := main[k]; !ok || c.ServiceID < cur.ServiceID {
-			main[k] = c
+		if cur, ok := main[c.Channel]; !ok || c.ServiceID < cur.ServiceID {
+			main[c.Channel] = c
 		}
 	}
 	ids := []int64{}
 	for _, c := range channels {
-		if main[key{c.ChannelType, c.Channel}].ID == c.ID && c.Type == 1 {
+		if c.Type == 1 && (c.ChannelType != "GR" || main[c.Channel].ID == c.ID) {
 			ids = append(ids, c.ID)
 		}
 	}

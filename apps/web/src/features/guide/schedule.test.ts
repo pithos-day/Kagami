@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mergeSchedules } from './schedule.ts';
 
-const nhk = { id: 1, name: 'NHK', hasLogoData: true };
-const etv = { id: 2, name: 'Eテレ', hasLogoData: false };
+const nhk = { id: 1, name: 'NHK', hasLogoData: true, channelType: 'GR' };
+const etv = { id: 2, name: 'Eテレ', hasLogoData: false, channelType: 'GR' };
 
 describe('mergeSchedules', () => {
   it('日をまたぐ番組は 1 つにまとめる', () => {
@@ -25,7 +25,7 @@ describe('mergeSchedules', () => {
     expect(channels.map((channel) => channel.id)).toEqual([2, 1]);
   });
 
-  it('チャンネルは ID・名前・ロゴの有無だけを持つ', () => {
+  it('チャンネルは ID・名前・ロゴの有無・放送波だけを持つ', () => {
     const nhkWithService = { ...nhk, serviceId: 1024 };
     const { channels } = mergeSchedules([[{ channel: nhkWithService, programs: [] }]]);
     expect(channels).toEqual([nhk]);

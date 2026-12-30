@@ -1,6 +1,7 @@
 import type { CommentColumns } from '../features/jikkyo/commentList.ts';
 import type { CommentAppearance } from '../features/jikkyo/commentStyle.ts';
 import type { ScreenshotOverlay } from '../features/player/playerPrefs.ts';
+import type { Wave } from './channels.ts';
 import type { CmEffect } from './cmEffect.ts';
 import type { ShortcutOverrides } from './shortcuts.ts';
 import type { ThemeSetting } from './theme.ts';
@@ -11,7 +12,9 @@ type SettingValues = {
   'kagami.captions': boolean;
   'kagami.comments': boolean;
   'kagami.showSubChannels': boolean;
+  'kagami.hiddenChannels': readonly number[];
   'kagami.guide.pxPerMinute': number;
+  'kagami.guide.wave': Wave;
   'kagami.player.clock': boolean;
   'kagami.player.beforeProgram': boolean;
   'kagami.player.unrecorded': boolean;
@@ -46,9 +49,13 @@ export const settingDefaults: { readonly [K in SettingKey]: Readonly<SettingValu
   // 外観
   'kagami.theme': 'system',
   'kagami.showSubChannels': false,
+  // 番組表や放送中の一覧に出さないチャンネルの ID
+  'kagami.hiddenChannels': [],
   'kagami.experimental.show': false,
   // 番組表の 1 分あたりの高さ（px）。番組表でピンチや Ctrl+ホイールで変える（このブラウザに覚える）
   'kagami.guide.pxPerMinute': 3,
+  // 番組表に出す放送波（このブラウザに覚える）。その放送波のチャンネルがなければ、あるものを出す
+  'kagami.guide.wave': 'GR',
 
   // プレイヤー
   'kagami.captions': false,

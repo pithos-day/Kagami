@@ -6,7 +6,9 @@ import { useReserveLists, useScheduleDays } from '../../api/epgstation/queries.t
 import { useRawCoverage } from '../../api/kagami/rawts.ts';
 import { ProgramDialog } from '../../components/ProgramDialog.tsx';
 import { t } from '../../i18n/index.ts';
+import { parseWave, wavesOf } from '../../lib/channels.ts';
 import { programCoverage } from '../../lib/rawCoverage.ts';
+import { createStoredStore } from '../../lib/storedStore.ts';
 import {
   addDays,
   DAY_MS,
@@ -19,6 +21,7 @@ import {
 import { useNow } from '../../lib/useNow.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { useChannelFilter } from '../channels/useChannelFilter.ts';
+import { WAVE_LABEL } from '../channels/waveLabel.ts';
 import { GuideSearch } from './GuideSearch.tsx';
 import { programBlock, timeAt, timeOffset } from './layout.ts';
 import { reserveMarksByProgram } from './reserveState.ts';
@@ -37,6 +40,9 @@ const JUMP_OFFSET_PX = 60;
 
 /** 色を付けるジャンル（ARIB の大分類）。スポーツ・ドラマ・音楽・アニメだけ */
 const GENRE_COLORED = new Set([1, 3, 4, 7]);
+
+/** 番組表に出す放送波（このブラウザに覚える） */
+const waveSetting = createStoredStore('kagami.guide.wave', parseWave, String);
 
 /** 前の日からの 9 日分を一続きに縦に並べた番組表。日付ボタンはその日の始まりまでスクロールする */
 export const GuidePage = () => {
@@ -77,9 +83,20 @@ export const GuidePage = () => {
   }, [days, viewStart, viewEnd]);
   const { data: schedules, error } = useScheduleDays(days, DAY_MS, (day) => wantedDays.has(day));
 
-  const { showSub, setShowSub, isShown } = useChannelFilter();
+  const { showSub, setShowSub, isShown, isMain, isHidden } = useChannelFilter();
   const { channels, programsByChannel } = useMemo(() => mergeSchedules(schedules), [schedules]);
-  const visibleChannels = channels.filter((channel) => isShown(channel.id));
+  // 検索で選んだ番組のチャンネルは、隠していてもこのページにいる間は出す
+  const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
+  const shownChannels = channels.filter((c) => isShown(c.id) || revealed.has(c.id));
+  // 放送波ごとに分けて出す（BS/CS まで一度に並べると、列が多すぎて探せない）
+  const waves = wavesOf(shownChannels);
+  const savedWave = waveSetting.use();
+  const wave = waves.includes(savedWave) ? savedWave : waves[0];
+  const visibleChannels = shownChannels.filter((c) => c.channelType === wave);
+  // サブチャンネルのない放送波では、切り替えても何も変わらないので出さない
+  const hasSub = channels.some(
+    (c) => (wave === undefined || c.channelType === wave) && !isMain(c.id) && !isHidden(c.id),
+  );
   const channelNames = useMemo(
     () => new Map(channels.map((channel) => [channel.id, channel.name])),
     [channels],
@@ -103,7 +120,7 @@ export const GuidePage = () => {
     if (hasData) setJump({ time: Date.now() });
   }, [hasData]);
 
-  // ジャンプは描画のあとで行う（サブチャンネルを出した直後は、列がまだないため）
+  // ジャンプは描画のあとで行う（サブチャンネルや別の放送波を出した直後は、列がまだないため）
   useEffect(() => {
     const el = scrollRef.current;
     if (!jump || !el || !hasData) return;
@@ -120,7 +137,10 @@ export const GuidePage = () => {
   }, [jump, hasData, rangeStart, pxPerMinute]);
 
   const jumpToProgram = (program: Program) => {
-    if (!isShown(program.channelId)) setShowSub(true);
+    if (isHidden(program.channelId)) setRevealed((prev) => new Set(prev).add(program.channelId));
+    else if (!isShown(program.channelId)) setShowSub(true);
+    const type = channels.find((c) => c.id === program.channelId)?.channelType;
+    if (type !== undefined) waveSetting.set(parseWave(type));
     setHighlight(program.id);
     setJump({ time: program.startAt, channelId: program.channelId });
   };
@@ -150,10 +170,34 @@ export const GuidePage = () => {
           // ジャンプは JUMP_OFFSET_PX だけ上を空けるので、そのぶん先の時刻を渡して日の始まりを上端に合わせる
           onJump={(day) => setJump({ time: timeAt(JUMP_OFFSET_PX, day, pxPerMinute) })}
         />
-        <label className="guide-sub-toggle">
-          <input type="checkbox" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} />
-          {t('guide.subChannels')}
-        </label>
+        {waves.length > 1 && (
+          <fieldset className="guide-waves" aria-label={t('guide.wave')}>
+            {waves.map((w) => (
+              <button
+                key={w}
+                type="button"
+                aria-pressed={w === wave}
+                onClick={() => {
+                  waveSetting.set(w);
+                  // 列が入れ替わるので、左端から見せる（時刻はそのまま）
+                  if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+                }}
+              >
+                {t(WAVE_LABEL[w])}
+              </button>
+            ))}
+          </fieldset>
+        )}
+        {hasSub && (
+          <label className="guide-sub-toggle">
+            <input
+              type="checkbox"
+              checked={showSub}
+              onChange={(e) => setShowSub(e.target.checked)}
+            />
+            {t('guide.subChannels')}
+          </label>
+        )}
         <GuideSearch
           rangeStart={rangeStart}
           rangeEnd={rangeEnd}
@@ -165,7 +209,19 @@ export const GuidePage = () => {
       {error && <p className="error">{error.message}</p>}
       {!hasData && !error && <p className="muted">{t('common.loading')}</p>}
 
-      <div className="guide-scroll" ref={scrollRef} onScroll={syncView} hidden={!hasData}>
+      {hasData && visibleChannels.length === 0 && (
+        <p className="muted px-4">
+          {t('guide.noChannels')}{' '}
+          <Link to="/settings/channels">{t('guide.noChannels.settings')}</Link>
+        </p>
+      )}
+
+      <div
+        className="guide-scroll"
+        ref={scrollRef}
+        onScroll={syncView}
+        hidden={!hasData || visibleChannels.length === 0}
+      >
         <div
           className="guide-grid"
           style={{

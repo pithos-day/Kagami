@@ -320,3 +320,18 @@ func TestLiveThumbnailAPI(t *testing.T) {
 		t.Fatalf("off にする: %d %s", code, body)
 	}
 }
+
+// 地上波のサブチャンネルとワンセグは除き、BS/CS は同じ物理チャンネルに同居する局をどれも残す
+func TestMainChannelIDs(t *testing.T) {
+	got := mainChannelIDs([]epgChannel{
+		{ID: 11, ServiceID: 1025, ChannelType: "GR", Channel: "27", Type: 1},
+		{ID: 10, ServiceID: 1024, ChannelType: "GR", Channel: "27", Type: 1},
+		{ID: 12, ServiceID: 1408, ChannelType: "GR", Channel: "27", Type: 192},
+		{ID: 30, ServiceID: 151, ChannelType: "BS", Channel: "BS01_0", Type: 1},
+		{ID: 31, ServiceID: 161, ChannelType: "BS", Channel: "BS01_0", Type: 1},
+		{ID: 32, ServiceID: 700, ChannelType: "BS", Channel: "BS01_0", Type: 192},
+	})
+	if want := []int64{10, 30, 31}; !slices.Equal(got, want) {
+		t.Fatalf("本チャンネル: %v（期待 %v）", got, want)
+	}
+}

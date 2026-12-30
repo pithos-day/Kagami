@@ -4,6 +4,7 @@ import {
   HardDrive,
   History,
   Keyboard,
+  ListVideo,
   type LucideIcon,
   Megaphone,
   Palette,
@@ -26,6 +27,7 @@ const GROUPS: Group[] = [
     items: [
       { to: '/settings/account', label: 'settings.account', icon: UserRound },
       { to: '/settings/appearance', label: 'settings.appearance', icon: Palette },
+      { to: '/settings/channels', label: 'settings.channels', icon: ListVideo },
       { to: '/settings/keyboard', label: 'settings.keyboard', icon: Keyboard },
     ],
   },
