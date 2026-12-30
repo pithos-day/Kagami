@@ -535,3 +535,42 @@ func TestRetryArchive(t *testing.T) {
 		t.Fatalf("始めたあとの記録: %+v", a)
 	}
 }
+
+// Kagami を入れる前からある録画は、ARCHIVE_EXISTING のときだけエンコードする
+func TestArchiveSkipsRecordingsBeforeInstall(t *testing.T) {
+	f, cfg := newFakeArchiveBackends(t)
+	s := newTestStore(t)
+	if err := s.InitArchiveSince(); err != nil {
+		t.Fatal(err)
+	}
+	since := s.ArchiveSince()
+	if since == 0 {
+		t.Fatal("初めて動かすときは、いまより前に終わった録画を外す")
+	}
+	srv := &Server{cfg: cfg, store: s, client: http.DefaultClient}
+	ts := func(id int64) []archiveVideoFile { return []archiveVideoFile{{ID: id, Type: "ts", Filename: "a.m2ts"}} }
+	f.recorded[1] = &archiveRecorded{ID: 1, StartAt: since - 7200_000, EndAt: since - 3600_000, VideoFiles: ts(11)}
+	step := func(want ...float64) {
+		t.Helper()
+		f.started, f.job = nil, nil
+		if err := srv.stepArchive(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.started) != len(want) || (len(want) == 1 && f.started[0]["recordedId"] != want[0]) {
+			t.Fatalf("始めたジョブ: %+v、%v のはず", f.started, want)
+		}
+	}
+	step()
+	// 入れたときに放送中だった番組は、始まりが前でも対象
+	f.recorded[2] = &archiveRecorded{ID: 2, StartAt: since - 1000, EndAt: since + 1000, VideoFiles: ts(21)}
+	step(2)
+	delete(f.recorded, 2)
+	// 失敗して待っている記録があれば（管理者の再試行など）、前の録画でも続ける
+	_ = s.SetArchive(1, store.Archive{State: store.ArchiveFailed, Attempts: 1})
+	step(1)
+	_ = s.SetArchive(1, store.Archive{State: store.ArchiveDone})
+	f.recorded[3] = &archiveRecorded{ID: 3, EndAt: since - 1, VideoFiles: ts(31)}
+	step()
+	srv.cfg.ArchiveExisting = true
+	step(3)
+}

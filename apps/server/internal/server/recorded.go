@@ -202,12 +202,19 @@ func listRecorded[T any](ctx context.Context, srv *Server, filter string) ([]T, 
 // recordedMeta は録画ごとの予約した人・お気に入りの数と、自分のお気に入り・視聴位置
 // エンコードが終わった録画の TS をいつ消すかを画面に出せるよう、残す時間も返す
 func (srv *Server) recordedMeta(w http.ResponseWriter, r *http.Request) {
+	var since *int64
+	if srv.cfg.Archive {
+		v := srv.archiveSince()
+		since = &v
+	}
 	writeJSON(w, http.StatusOK, struct {
 		store.RecordedMeta
 		// 録画 ID → 保存した実況コメントの数
 		Comments             map[string]int `json:"comments"`
 		ArchiveTSRetentionMs int64          `json:"archiveTsRetentionMs"`
-	}{srv.store.RecordedMeta(userFrom(r.Context()).ID), srv.commentCounts(), srv.cfg.ArchiveTSRetention.Milliseconds()})
+		// これより前に終わった録画は、自動ではエンコードしない（Unix ミリ秒）。エンコードを切っていれば省く
+		ArchiveSince *int64 `json:"archiveSince,omitempty"`
+	}{srv.store.RecordedMeta(userFrom(r.Context()).ID), srv.commentCounts(), srv.cfg.ArchiveTSRetention.Milliseconds(), since})
 }
 
 func recordedID(w http.ResponseWriter, r *http.Request) (int64, bool) {

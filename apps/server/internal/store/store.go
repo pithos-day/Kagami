@@ -87,6 +87,9 @@ type data struct {
 	Progress map[string]map[string]float64 `json:"progress,omitempty"`
 	// 録画 ID → 保存用の mp4 にエンコードした記録
 	Archives map[string]Archive `json:"archives,omitempty"`
+	// ArchiveSince は、これより前に終わった録画は自動でエンコードしない時刻（Unix ミリ秒）。0 は全部エンコードする。
+	// 保存用のエンコードを初めて動かしたときに決める
+	ArchiveSince *int64 `json:"archiveSince,omitempty"`
 	// 録画 ID → ゴミ箱に入れた記録
 	Trash map[string]Trashed `json:"trash,omitempty"`
 	// 録画をまとめるフォルダ

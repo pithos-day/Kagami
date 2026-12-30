@@ -73,3 +73,30 @@ func (s *Store) Archives() map[int64]Archive {
 	}
 	return out
 }
+
+// InitArchiveSince は、自動でエンコードする録画の範囲がまだ決まっていなければ決める。
+// 初めて動かすときは、すでにある録画の TS を勝手に消さないよう、いまより後に終わる録画だけにする。
+// この設定ができる前から使っていたもの（エンコードの記録がある）は、それまでどおり全部にする
+func (s *Store) InitArchiveSince() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.ArchiveSince != nil {
+		return nil
+	}
+	var since int64
+	if len(s.d.Archives) == 0 {
+		since = s.now().UnixMilli()
+	}
+	s.d.ArchiveSince = &since
+	return s.saveLocked()
+}
+
+// ArchiveSince は、これより前に終わった録画は自動でエンコードしない時刻（Unix ミリ秒）。0 は全部エンコードする
+func (s *Store) ArchiveSince() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d.ArchiveSince == nil {
+		return 0
+	}
+	return *s.d.ArchiveSince
+}

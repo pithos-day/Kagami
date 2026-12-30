@@ -41,7 +41,7 @@ import { useRecordedComments } from '../jikkyo/recordedComments.ts';
 import { useRecordedCm } from '../player/cmMarks.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { cmDetectionSetting } from '../player/playerPrefs.ts';
-import { archiveGaveUp, type PendingArchive, pendingArchive } from './archive.ts';
+import { archiveGaveUp, awaitsArchive, type PendingArchive, pendingArchive } from './archive.ts';
 import { RecordedPlayer } from './RecordedPlayer.tsx';
 import { RelatedRecordings } from './RelatedRecordings.tsx';
 import type { TrashedState } from './TrashedNotice.tsx';
@@ -98,8 +98,9 @@ export const RecordedDetailPage = () => {
     recordedId,
     targetFileId: cmTargetFile(files, archive?.encodedVideoFileId)?.id,
     playingFileId: playingFile?.id,
-    // mp4 へのエンコードをあきらめた録画は、検出を待たない
-    awaitingFile: !(archive && archiveGaveUp(archive)),
+    // mp4 ができる見込みのない録画（エンコードをあきらめた、Kagami を入れる前からある）は、検出を待たない
+    awaitingFile:
+      recorded.data !== undefined && awaitsArchive(archive, recorded.data, meta.data?.archiveSince),
     noCm: noCm || !cmDetectionOn,
   });
 
@@ -257,11 +258,9 @@ export const RecordedDetailPage = () => {
                       {archive?.state === 'done' && file.id === archive.encodedVideoFileId && (
                         <>　{archiveExtras(archive)}</>
                       )}
-                      {tsDeleteAt !== undefined && file.id === archive?.tsVideoFileId && (
-                        <>
-                          　{t('recorded.file.deleteAt', { time: formatDateTimeShort(tsDeleteAt) })}
-                        </>
-                      )}
+                      {tsDeleteAt !== undefined &&
+                        file.id === archive?.tsVideoFileId &&
+                        `　${t('recorded.file.deleteAt', { time: formatDateTimeShort(tsDeleteAt) })}`}
                     </p>
                   </div>
                   <div className="list-actions">

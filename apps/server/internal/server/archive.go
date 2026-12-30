@@ -24,7 +24,8 @@ import (
 // 録画を保存用の mp4 にエンコードする。
 //
 // 録画中の番組は、録画と同時に transcoder に録画ファイルを追いかけてエンコードさせる（録画ごとに 1 本、同時にいくつでも）。
-// それが失敗したものや、Kagami を入れる前の録画は、録画が終わってから 1 本ずつ transcoder に頼む。できた mp4 は transcoder が EPGStation にエンコード済みのファイルとして登録する。
+// それが失敗したものは、録画が終わってから 1 本ずつ transcoder に頼む。できた mp4 は transcoder が EPGStation にエンコード済みのファイルとして登録する。
+// Kagami を入れる前に終わっていた録画は、ArchiveExisting のときだけエンコードする（元の TS を消すことになるので）。
 // 字幕のデータと副音声は Kagami の data に保存する。
 // 元の TS は、エンコードが終わってから ArchiveTSRetention たってから消す（保護した録画は消さない）。
 // 機械的に判定できない失敗に備えて、それまでは TS から再生し直せるように残しておく。
@@ -68,6 +69,7 @@ type archiveRecorded struct {
 	ID                 int64              `json:"id"`
 	ChannelID          int64              `json:"channelId"`
 	StartAt            int64              `json:"startAt"`
+	EndAt              int64              `json:"endAt"`
 	IsRecording        bool               `json:"isRecording"`
 	IsEncoding         bool               `json:"isEncoding"`
 	IsProtected        bool               `json:"isProtected"`
@@ -94,6 +96,11 @@ func (r archiveRecorded) ts() (archiveVideoFile, bool) {
 // KeepArchive は ctx が終わるまで、録画を 1 本ずつ保存用の mp4 にエンコードし、期限の過ぎた TS を消す
 func KeepArchive(ctx context.Context, cfg Config, s *store.Store) {
 	if !cfg.Archive || cfg.ArchiveDir == "" {
+		return
+	}
+	// 決められなければ（書き込めないなど）、すでにある録画を消さないように始めない
+	if err := s.InitArchiveSince(); err != nil {
+		cfg.Logger.Error("録画のエンコードを始められません", "err", err)
 		return
 	}
 	srv := &Server{cfg: cfg, store: s, client: &http.Client{Timeout: 30 * time.Second}}
@@ -365,7 +372,8 @@ func (srv *Server) startArchive(ctx context.Context) error {
 		if !ok || rec.IsRecording || rec.IsEncoding || srv.store.IsTrashed(rec.ID) {
 			continue
 		}
-		if a, seen := archives[rec.ID]; seen && !retryable(a) {
+		a, seen := archives[rec.ID]
+		if seen && !retryable(a) || !seen && rec.EndAt < srv.archiveSince() {
 			continue
 		}
 		// 前に途中で止まったときに登録された mp4 が残っていれば消してからやり直す（TS が残っているので録画は消えない）
@@ -379,6 +387,14 @@ func (srv *Server) startArchive(ctx context.Context) error {
 		return srv.requestArchive(ctx, rec, ts, false)
 	}
 	return nil
+}
+
+// archiveSince は、これより前に終わった録画は自動でエンコードしない時刻（Unix ミリ秒）。0 は全部エンコードする
+func (srv *Server) archiveSince() int64 {
+	if srv.cfg.ArchiveExisting {
+		return 0
+	}
+	return srv.store.ArchiveSince()
 }
 
 // mp4Name は TS のファイル名の拡張子を .mp4 にする

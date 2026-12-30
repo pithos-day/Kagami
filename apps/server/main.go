@@ -96,6 +96,10 @@ func run(logger *slog.Logger, dataFile string) error {
 	if archive != "on" && archive != "off" {
 		return fmt.Errorf("ARCHIVE は on / off のどちらか: %s", archive)
 	}
+	archiveExisting := env("ARCHIVE_EXISTING", "off")
+	if archiveExisting != "on" && archiveExisting != "off" {
+		return fmt.Errorf("ARCHIVE_EXISTING は on / off のどちらか: %s", archiveExisting)
+	}
 	retentionHours, err := strconv.ParseFloat(env("ARCHIVE_TS_RETENTION_HOURS", "48"), 64)
 	if err != nil || retentionHours < 0 {
 		return fmt.Errorf("ARCHIVE_TS_RETENTION_HOURS は 0 以上の数: %s", os.Getenv("ARCHIVE_TS_RETENTION_HOURS"))
@@ -121,6 +125,7 @@ func run(logger *slog.Logger, dataFile string) error {
 		AppIcon:            appIcon,
 		HideAbout:          about == "off",
 		Archive:            archive == "on",
+		ArchiveExisting:    archiveExisting == "on",
 		ArchiveDir:         filepath.Join(dataDir, "archive"),
 		ArchiveTSRetention: time.Duration(retentionHours * float64(time.Hour)),
 		Programs:           programs,
@@ -164,7 +169,7 @@ func run(logger *slog.Logger, dataFile string) error {
 	}()
 
 	logger.Info("起動しました", "listen", listen, "setupRequired", s.SetupRequired(), "homeWarm", warm,
-		"archive", archive, "archiveTSRetentionHours", retentionHours)
+		"archive", archive, "archiveExisting", archiveExisting, "archiveTSRetentionHours", retentionHours)
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

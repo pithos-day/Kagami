@@ -17,6 +17,8 @@ export type RecordedMeta = {
   archives: Record<string, RecordedArchive>;
   /** エンコードが終わってから元の TS を消すまでの時間（ミリ秒） */
   archiveTsRetentionMs?: number;
+  /** これより前に終わった録画は、自動ではエンコードしない（ミリ秒）。エンコードを切っていれば入らない */
+  archiveSince?: number;
 };
 
 /** 保存用の mp4 へのエンコードの記録（server の store.Archive） */

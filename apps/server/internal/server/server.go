@@ -61,7 +61,9 @@ type Config struct {
 	HideAbout bool
 	// Archive は録画を保存用の mp4 に自動でエンコードする。ArchiveDir は字幕と副音声の置き場所、
 	// ArchiveTSRetention はエンコードが終わってから元の TS を消すまでの時間
-	Archive            bool
+	Archive bool
+	// ArchiveExisting は、Kagami を入れる前からある録画もエンコードするか
+	ArchiveExisting    bool
 	ArchiveDir         string
 	ArchiveTSRetention time.Duration
 	// Programs は終わった番組を残しておく（nil なら番組表に足さない）

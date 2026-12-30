@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveGaveUp, pendingArchive } from './archive.ts';
+import { archiveGaveUp, awaitsArchive, pendingArchive } from './archive.ts';
 
 describe('archiveGaveUp', () => {
   const failed = { state: 'failed', tsVideoFileId: 1, attempts: 1 } as const;
@@ -15,6 +15,25 @@ describe('archiveGaveUp', () => {
 
   it('失敗していなければ false', () => {
     expect(archiveGaveUp({ ...failed, state: 'done', attempts: 3 })).toBe(false);
+  });
+});
+
+describe('awaitsArchive', () => {
+  const failed = { state: 'failed', tsVideoFileId: 1, attempts: 1 } as const;
+
+  it('記録がなければ、対象の時刻より後に終わった録画だけ待つ', () => {
+    expect(awaitsArchive(undefined, { endAt: 1000 }, 1000)).toBe(true);
+    expect(awaitsArchive(undefined, { endAt: 999 }, 1000)).toBe(false);
+    expect(awaitsArchive(undefined, { endAt: 999 }, 0)).toBe(true);
+  });
+
+  it('エンコードを切っていれば（時刻が届かなければ）待たない', () => {
+    expect(awaitsArchive(undefined, { endAt: 1000 }, undefined)).toBe(false);
+  });
+
+  it('記録があれば、時刻に関係なく、あきらめるまで待つ', () => {
+    expect(awaitsArchive(failed, { endAt: 1 }, 1000)).toBe(true);
+    expect(awaitsArchive({ ...failed, attempts: 3 }, { endAt: 2000 }, 1000)).toBe(false);
   });
 });
 

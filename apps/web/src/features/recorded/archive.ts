@@ -22,9 +22,18 @@ export type PendingArchive =
   | { state: 'failed'; error?: string; blocked?: ArchiveRetryBlock };
 
 /**
- * 保存用のエンコードがまだできていなければ、その状態を返す。できていれば（記録がなければ）undefined。
- * やり直せるかは、録画中でないか、元の TS が残っているかで先に判定する（server でも同じことを確かめる）
+ * まだ mp4 がない録画が、これから自動でエンコードされる見込みがあるか。
+ * 記録がなければ、エンコードを始めた時刻（archiveSince）より前に終わった録画と、エンコードを切っているときは見込みがない
  */
+export const awaitsArchive = (
+  archive: RecordedArchive | undefined,
+  recorded: { endAt: number },
+  archiveSince: number | undefined,
+): boolean => {
+  if (archive) return !archiveGaveUp(archive);
+  return archiveSince !== undefined && recorded.endAt >= archiveSince;
+};
+
 /** エンコードをやり直しても失敗する理由（録画中、元の TS がない）。やり直せるなら undefined */
 const retryBlock = (recorded: {
   isRecording: boolean;
@@ -35,6 +44,10 @@ const retryBlock = (recorded: {
   return undefined;
 };
 
+/**
+ * 保存用のエンコードがまだできていなければ、その状態を返す。できていれば（記録がなければ）undefined。
+ * やり直せるかは、録画中でないか、元の TS が残っているかで先に判定する（server でも同じことを確かめる）
+ */
 export const pendingArchive = (
   archive: RecordedArchive | undefined,
   recorded: { isRecording: boolean; videoFiles?: { type: string }[] },
