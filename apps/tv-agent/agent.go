@@ -42,6 +42,8 @@ type agent struct {
 	tokenChanged chan struct{}
 	// pulseRetryCard は、PipeWire で HDMI の出力が見つからず、画面が出たあとに探し直す ALSA のカード（なければ空）
 	pulseRetryCard string
+	// audioWaitsTV は、起動したときに TV が消えていて、音を出す HDMI の口がまだ決まっていないか
+	audioWaitsTV bool
 	// versionMu は版の確認を同時にしないようにする。pageVersion は最後に見た視聴用ページの版
 	versionMu   sync.Mutex
 	pageVersion string
@@ -93,6 +95,10 @@ func runAgent(ctx context.Context, st state, log *slog.Logger) error {
 		if sleepCtx(ctx, retryDelay) != nil {
 			return nil
 		}
+		// 新しい版は視聴用ページを開いたあとに確かめるので、開けないまま続くときはここで確かめる（直した版に入れ替われるように）
+		if err := a.upd.check(ctx); errors.Is(err, errUpdated) {
+			return err
+		}
 	}
 }
 
@@ -136,6 +142,8 @@ func (a *agent) session(parent context.Context) error {
 	// ページにつながったので、画面は出ている
 	if card := a.pulseRetryCard; card != "" {
 		go a.retryPulseSink(ctx, card)
+	} else if a.audioWaitsTV {
+		go a.waitTVAudio(ctx)
 	}
 	if err := a.openTVPage(ctx, page); err != nil {
 		return err
@@ -159,6 +167,11 @@ func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
 		a.log.Warn("Chromium の翻訳を切れません", "err", err)
 	}
 	argv := append([]string{}, a.cfg.browser()...)
+	var displayEnv []string
+	if noDisplay("/") {
+		a.log.Info("TV が消えているので、仮の画面で起動します。TV がつくと TV に映します")
+		argv, displayEnv = withVirtualDisplay(argv)
+	}
 	cache := filepath.Join(os.TempDir(), "kagami-tv-cache")
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
 		// SD カードに書かないよう、キャッシュはメモリ上（/run/user/...）に置く
@@ -186,7 +199,7 @@ func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
 	argv = append(argv, a.cfg.BrowserArgs...)
 	argv = append(argv, "about:blank")
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), displayEnv...)
 	if env, err := hiddenCursorEnv(a.st.path("cursors")); err != nil {
 		a.log.Warn("マウスカーソルを消せません", "err", err)
 	} else {

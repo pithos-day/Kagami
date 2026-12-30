@@ -93,9 +93,13 @@ func (a *agent) audioArgs(ctx context.Context) []string {
 		a.log.Info("音を出す先", "device", a.cfg.AudioDevice)
 		return []string{"--alsa-output-device=" + a.cfg.AudioDevice}
 	}
-	a.pulseRetryCard = ""
+	a.pulseRetryCard, a.audioWaitsTV = "", false
 	card := hdmiCard("/")
 	if card == "" {
+		// TV が消えていれば、ついたときに決める（waitTVAudio）
+		if _, err := exec.LookPath("pactl"); err == nil {
+			a.audioWaitsTV = noDisplay("/")
+		}
 		return nil
 	}
 	if _, err := exec.LookPath("pactl"); err == nil {
@@ -147,6 +151,20 @@ func (a *agent) trySetPulseSink(ctx context.Context, card string) (string, bool)
 	}
 	_, _ = pactl(ctx, "set-sink-mute", sink, "0")
 	return sink, true
+}
+
+// waitTVAudio は、TV が消えているときに起動したあと、TV がつくのを待って音の出力先を決める。
+// 決めなければ、既定の出力（イヤホン端子）に音が出る
+func (a *agent) waitTVAudio(ctx context.Context) {
+	for {
+		if card := hdmiCard("/"); card != "" {
+			a.retryPulseSink(ctx, card)
+			return
+		}
+		if sleepCtx(ctx, time.Second) != nil {
+			return
+		}
+	}
 }
 
 // retryPulseSink は、Chromium を起動する前に PipeWire で HDMI の出力が見つからなかったとき、画面が出たあとに探し直す。
