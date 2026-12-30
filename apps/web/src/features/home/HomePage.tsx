@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import { useHomeChannel } from '../../api/kagami/home.ts';
+import { type MessageKey, t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { usePageVisible } from '../../lib/usePageVisible.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
@@ -18,12 +19,12 @@ import { UpcomingReservesSection } from './UpcomingReserves.tsx';
 const RETRY_MS = 10 * 1000;
 
 const REASON_LABEL = {
-  viewing: '視聴中のチャンネル',
-  recording: '録画中のチャンネル',
-  last: '最近見たチャンネル',
-  default: '',
-  none: '',
-} as const;
+  viewing: 'home.reason.viewing',
+  recording: 'home.reason.recording',
+  last: 'home.reason.last',
+  default: undefined,
+  none: undefined,
+} as const satisfies Record<string, MessageKey | undefined>;
 
 /**
  * トップページ。いま見られている（録画されている）チャンネルを音を消して流し、その下に録画を並べる。
@@ -37,14 +38,14 @@ export const HomePage = () => (
       <TvCards />
       {/* 狭い画面では、プレーヤーの下に放送中の番組を出す（ここから視聴画面へ移る） */}
       <div className="xl:hidden">
-        <h2 className="mb-2 text-lg font-bold">放送中</h2>
+        <h2 className="mb-2 text-lg font-bold">{t('live.onAir')}</h2>
         <OnAirList />
       </div>
       <div>
         <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="text-lg font-bold">録画</h2>
+          <h2 className="text-lg font-bold">{t('nav.recorded')}</h2>
           <Link to="/recorded" className="text-sm">
-            すべて見る
+            {t('common.seeAll')}
           </Link>
         </div>
         <RecentRecorded />
@@ -52,7 +53,7 @@ export const HomePage = () => (
     </div>
     <aside className="hidden min-w-0 flex-col gap-6 xl:flex">
       <div>
-        <h2 className="mb-2 text-lg font-bold">放送中</h2>
+        <h2 className="mb-2 text-lg font-bold">{t('live.onAir')}</h2>
         <OnAirList />
       </div>
       <UpcomingReservesSection />
@@ -96,6 +97,7 @@ const HomeHero = () => {
     return () => clearTimeout(id);
   }, [failed]);
 
+  const reasonLabel = home.data && REASON_LABEL[home.data.reason];
   const liveLink = channelId !== undefined ? `/live/${channelId}` : '/live';
 
   return (
@@ -119,20 +121,18 @@ const HomeHero = () => {
         <button
           type="button"
           className="absolute inset-0 flex items-end justify-start border-0 bg-transparent p-3"
-          aria-label={muted ? '音を出す' : '音を消す'}
+          aria-label={muted ? t('home.unmute') : t('home.mute')}
           onClick={() => setMuted(!muted)}
         >
           <span className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-sm text-white">
             {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-            {muted ? 'タップで音を出す' : '音を消す'}
+            {muted ? t('home.unmute.tap') : t('home.mute')}
           </span>
         </button>
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">
-        {home.data && REASON_LABEL[home.data.reason] && (
-          <span className="badge self-start">{REASON_LABEL[home.data.reason]}</span>
-        )}
+        {reasonLabel && <span className="badge self-start">{t(reasonLabel)}</span>}
         {channel && (
           <Link to={liveLink} className="flex items-center gap-3 text-inherit no-underline">
             <ChannelLogo channelId={channel.id} name={channel.name} hasLogo={channel.hasLogoData} />

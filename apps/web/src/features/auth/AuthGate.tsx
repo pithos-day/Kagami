@@ -11,6 +11,7 @@ import {
 } from '../../components/ui/card.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
+import { t } from '../../i18n/index.ts';
 import { useApplyBranding, useBranding } from '../../lib/branding.ts';
 import { passwordError } from '../settings/userRules.ts';
 import { CurrentUserContext } from './currentUser.ts';
@@ -21,7 +22,7 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
   useApplyBranding();
 
   if (status.error) return <p className="page error">{status.error.message}</p>;
-  if (status.isPending) return <p className="page muted">読み込み中…</p>;
+  if (status.isPending) return <p className="page muted">{t('common.loading')}</p>;
   if (!status.data.user) return <LoginForm setup={status.data.setupRequired} />;
   return (
     <CurrentUserContext.Provider value={status.data.user}>{children}</CurrentUserContext.Provider>
@@ -51,15 +52,13 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
           <BrandIcon className="mx-auto mb-2 size-10" />
           <CardTitle className="text-xl">{branding.name}</CardTitle>
           <CardDescription>
-            {setup
-              ? '最初の管理者を作ります。ほかの人のアカウントは、あとで管理者が「ユーザー」画面から追加します。'
-              : 'ユーザー名とパスワードでログインしてください。'}
+            {setup ? t('login.setup.description') : t('login.description')}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form className="flex flex-col gap-4" onSubmit={submit}>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="login-name">ユーザー名</Label>
+              <Label htmlFor="login-name">{t('login.name')}</Label>
               <Input
                 id="login-name"
                 autoComplete="username"
@@ -70,7 +69,8 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="login-password">
-                パスワード{setup && <span className="text-muted-foreground">（8 文字以上）</span>}
+                {t('login.password')}
+                {setup && <span className="text-muted-foreground">{t('login.password.rule')}</span>}
               </Label>
               <Input
                 id="login-password"
@@ -90,7 +90,7 @@ const LoginForm = ({ setup }: { setup: boolean }) => {
               className="w-full"
               disabled={mutation.isPending || pwError !== undefined}
             >
-              {setup ? '管理者を作ってログイン' : 'ログイン'}
+              {setup ? t('login.setup.submit') : t('login.submit')}
             </Button>
           </form>
         </CardContent>

@@ -13,6 +13,10 @@ export const ja = {
   'common.cancel': 'やめる',
   'common.prev': '前へ',
   'common.next': '次へ',
+  'common.searching': '検索中…',
+  'common.seeAll': 'すべて見る',
+  'common.save': '保存',
+  'common.saving': '保存しています…',
 
   // ナビゲーション
   'nav.home': 'ホーム',
@@ -207,6 +211,11 @@ export const ja = {
   'folder.notFound': 'フォルダが見つかりません。',
   'folder.label': 'フォルダ',
   'folder.none': 'フォルダなし',
+  'folder.problem.empty': 'フォルダの名前を入れてください。',
+  'folder.problem.newline': 'フォルダの名前に改行は使えません。',
+  'folder.problem.taken': '同じ名前のフォルダがあります。',
+  'folder.problem.noKeyword': 'キーワードがないので、フォルダの名前を入れてください。',
+  'folder.problem.long': 'フォルダの名前は {max} 文字までにしてください。',
 
   // ゴミ箱
   'trash.title': 'ゴミ箱',
@@ -222,6 +231,9 @@ export const ja = {
   'trash.purge.confirm': '「{name}」を完全に削除しますか？',
   'trash.purge.warning': '録画ファイルも削除され、元に戻せません。',
   'trash.moved': '「{name}」をゴミ箱に移しました。',
+  'trash.remaining.soon': 'まもなく削除',
+  'trash.remaining.days': 'あと {days} 日で削除',
+  'trash.remaining.hours': 'あと {hours} 時間で削除',
 
   // 録画の容量
   'storage.used': '録画 {size}',
@@ -237,6 +249,7 @@ export const ja = {
   'storage.event.skipped': '予約を除外',
   'storage.event.canceled': '予約を取り消し',
   'storage.event.removed': '録画を削除',
+  'storage.over.reserveBlocked': '録画の容量が上限を超えているので、新しく予約できません。',
 
   // 番組の詳細・一覧
   'program.reserved': '予約：',
@@ -247,6 +260,16 @@ export const ja = {
   'program.ended': '放送が終わった番組は予約できません。',
   'program.watch': '視聴する',
   'guide.raw': '視聴したときの映像が残っています（番組を開くと保存できます）',
+  'guide.subChannels': 'サブチャンネル',
+  'guide.watchLive': 'ライブで見る',
+  'guide.prevDay': '前の日',
+  'guide.dayStart': 'この日の始まりへ',
+  'guide.nextDay': '次の日',
+  'guide.search': '番組を検索',
+  'guide.search.results': '検索結果',
+  'guide.search.description': '番組の説明も探す',
+  'guide.search.createRule': 'このキーワードでルールを作る',
+  'guide.search.empty': '見つかりませんでした。',
   'rawts.title': '視聴したときの映像から保存',
   'rawts.bar': '番組のうち、視聴したときの映像が残っている部分',
   'rawts.covered': '番組の {percent}%（{duration}）の映像が残っています。',
@@ -445,6 +468,10 @@ export const ja = {
     '{channel}で「{name}」を録画中なので、チューナーが空いていません。録画が終わってから測ってください。',
   'antenna.blocked.viewing':
     '{channel}を視聴中の人がいるので、チューナーが空いていません。視聴が終わってから測ってください。',
+  'antenna.cn.good': '受信良好（C/N {value} dB）',
+  'antenna.cn.fair': '受信がやや弱い（C/N {value} dB）',
+  'antenna.cn.weak': '受信が弱い（C/N {value} dB）',
+  'antenna.cn.poor': '受信が悪い（C/N {value} dB）',
   'keyboard.title': 'キーボード',
   'keyboard.datacast':
     'データ放送のキーは、プレイヤーでデータ放送を出しているあいだだけ使います。そのあいだは、同じキーを割り当てたプレイヤーの操作より先に使います。',
@@ -535,6 +562,9 @@ export const ja = {
   'appearance.player.screenshotOverlay.captions': '字幕',
   'appearance.player.screenshotOverlay.comments': '実況コメント',
   'appearance.player.screenshotOverlay.clock': '放送時刻（録画）',
+  'appearance.comments.sample.1': 'きたああああ',
+  'appearance.comments.sample.2': 'この曲すき',
+  'appearance.comments.sample.3': '神回確定',
   'cmDetection.title': 'CM 検出',
   'cmDetection.label': 'CM の区間を使う',
   'cmDetection.description':
@@ -772,6 +802,168 @@ export const ja = {
   'commentList.jump': 'この時間へ移動',
   'commentList.copied': '本文をコピーしました',
   'commentList.copyFailed': '本文をコピーできませんでした',
+
+  // ログイン
+  'login.setup.description':
+    '最初の管理者を作ります。ほかの人のアカウントは、あとで管理者が「ユーザー」画面から追加します。',
+  'login.description': 'ユーザー名とパスワードでログインしてください。',
+  'login.name': 'ユーザー名',
+  'login.setup.submit': '管理者を作ってログイン',
+  'login.submit': 'ログイン',
+  'login.password': 'パスワード',
+  'login.password.rule': '（8 文字以上）',
+  'adminOnly.page': 'この画面は管理者だけが使えます。',
+
+  // ホーム
+  'home.reason.viewing': '視聴中のチャンネル',
+  'home.reason.recording': '録画中のチャンネル',
+  'home.reason.last': '最近見たチャンネル',
+  'home.unmute': '音を出す',
+  'home.mute': '音を消す',
+  'home.unmute.tap': 'タップで音を出す',
+
+  // 予約の一覧
+  'reserves.none': '予約はありません。',
+  'reserves.empty': '予約はありません。番組表から番組を選んで予約できます。',
+  'reserves.editRule': 'このルールを編集',
+  'reserves.rule': 'ルール',
+  'reserves.skip.hint': 'ルールが同じ番組を予約し直さないように除外します',
+  'reserves.skip': '除外する',
+  'reserves.cancel': '取り消す',
+  'reserves.tabs': '予約の表示',
+  'reserves.tabs.list': '予約一覧',
+  'reserves.title': '予約 {count} 件',
+
+  // ルールの一覧
+  'rules.order.recording':
+    '録画中のルールは、録画が終わるまで位置を変えられません（ほかのルールを、その上下をまたいで動かすこともできません）。',
+  'rules.add': 'ルールを追加',
+  'rules.priority.about': '優先順位について',
+  'rules.priority.description': '時間が重複した際には上にあるものを優先します。',
+  'rules.order.unsaved.title': '並べ替えを保存していません',
+  'rules.order.leave': '破棄して移動',
+  'rules.order.leave.description': 'このページを離れると、保存していない並べ替えは破棄されます。',
+  'rules.order.unsaved': '並べ替えを保存していません。',
+  'rules.order.discard': '破棄',
+  'rules.delete.description': 'このルールで入った予約も削除されます。',
+  'rules.empty':
+    'ルールはありません。キーワードや放送局を指定すると、一致する番組が自動で予約されます。',
+  'rules.priority.unsaved': '優先順位（保存していません）',
+  'rules.priority': '優先順位',
+  'rules.noKeyword.paren': '（キーワードなし）',
+  'rules.timeSpecified': '時刻指定',
+  'rules.enabled': '有効',
+  'rules.edit': '編集',
+  'rules.noKeyword': 'キーワードなし',
+  'rules.order.drag': 'ドラッグして並べ替える',
+  'rules.order.up': '上へ（優先度を上げる）',
+  'rules.order.down': '下へ（優先度を下げる）',
+  'rules.title': 'ルール {count} 件',
+  'rules.delete.confirm': '「{name}」のルールを削除しますか？',
+
+  // ルールの編集
+  'ruleEdit.timeSpecified': '時刻指定のルールは EPGStation の画面で編集してください。',
+  'ruleEdit.title': 'ルールを編集',
+  'ruleEdit.keyword': 'キーワード',
+  'ruleEdit.keyword.placeholder': '番組名や出演者など',
+  'ruleEdit.ignoreKeyword': '除外キーワード',
+  'ruleEdit.ignoreKeyword.placeholder': '再放送 など',
+  'ruleEdit.channels': '放送局',
+  'ruleEdit.channels.hint': '選ばなければ全局',
+  'ruleEdit.genres': 'ジャンル',
+  'ruleEdit.genres.hint': '選ばなければ全ジャンル',
+  'ruleEdit.time': '曜日・時間帯',
+  'ruleEdit.time.any': '時間帯の指定なし',
+  'ruleEdit.reserve': '予約の設定',
+  'ruleEdit.enable': 'ルールを有効にする',
+  'ruleEdit.allowEndLack': '末尾切れを許可する',
+  'ruleEdit.isFree': '無料放送だけにする',
+  'ruleEdit.avoidDuplicate': '録画済みの番組と同じものは予約しない',
+  'ruleEdit.avoidDuplicate.unlimited': '無期限',
+  'ruleEdit.avoidDuplicate.days': '日以内に録画したもの',
+  'ruleEdit.folder.hint':
+    'このルールで録画した番組を、録画一覧のフォルダに入れます。フォルダがなければ作ります',
+  'ruleEdit.folder.enable': 'フォルダに入れる',
+  'ruleEdit.preview.noCondition': '条件を入力すると、一致する番組がここに表示されます。',
+  'ruleEdit.preview.empty': '一致する番組はありません。',
+  'ruleEdit.target.name': '番組名',
+  'ruleEdit.target.description': '概要',
+  'ruleEdit.target.extended': '詳細',
+  'ruleEdit.regExp': '正規表現',
+  'ruleEdit.caseSensitive': '大文字小文字を区別',
+  'ruleEdit.problem.noCondition': 'キーワード・放送局・ジャンルのどれかを指定してください。',
+  'ruleEdit.problem.noWeekday': '曜日を 1 つ以上選んでください。',
+  'ruleEdit.cancel': 'キャンセル',
+  'ruleEdit.genres.hiddenSub':
+    '選ばなければ全ジャンル。ほかにサブジャンルの指定が {count} 件あります（そのまま残します）',
+  'ruleEdit.time.from': '{h} 時から',
+  'ruleEdit.time.range': '{h} 時間',
+  'ruleEdit.folder.preview': 'キーワードの「{name}」を名前にします',
+  'ruleEdit.folder.saveFailed':
+    'ルールは保存しましたが、フォルダの指定を保存できませんでした: {error}',
+  'ruleEdit.preview': '一致する番組',
+  'ruleEdit.preview.count': '{count} 件',
+
+  // ルールの条件（一覧に出す短い形）
+  'ruleCondition.everyDay': '毎日',
+  'ruleCondition.noDay': '曜日なし',
+  'ruleCondition.allChannels': '全局',
+  'ruleCondition.time': '{start}時から{range}時間',
+  'ruleCondition.ignore': '除外: {keyword}',
+
+  // 曜日とジャンル（ARIB STD-B10 の大分類）
+  'weekday.0': '日',
+  'weekday.1': '月',
+  'weekday.2': '火',
+  'weekday.3': '水',
+  'weekday.4': '木',
+  'weekday.5': '金',
+  'weekday.6': '土',
+  'genre.0': 'ニュース・報道',
+  'genre.1': 'スポーツ',
+  'genre.2': '情報・ワイドショー',
+  'genre.3': 'ドラマ',
+  'genre.4': '音楽',
+  'genre.5': 'バラエティ',
+  'genre.6': '映画',
+  'genre.7': 'アニメ・特撮',
+  'genre.8': 'ドキュメンタリー・教養',
+  'genre.9': '劇場・公演',
+  'genre.10': '趣味・教育',
+  'genre.11': '福祉',
+  'genre.15': 'その他',
+
+  // 入力の確かめ
+  'encodingProblem.crf': '録画の品質（CRF）',
+  'encodingProblem.qp': '録画の品質（QP）',
+  'encodingProblem.archiveAudio': '録画の音声のビットレート',
+  'encodingProblem.subAudio': '録画の副音声のビットレート',
+  'encodingProblem.range': '{label}は {min}〜{max} の整数にしてください',
+  'encodingProblem.liveVideo': '再生の {name} の映像のビットレート',
+  'encodingProblem.liveAudio': '再生の {name} の音声のビットレート',
+  'userProblem.password': 'パスワードは 8 文字以上にしてください',
+  'userProblem.displayName': '表示名は 32 文字までで、改行やタブは使えません',
+  'userProblem.name': '名前は 1〜32 文字で、前後の空白や記号の / は使えません',
+  'userProblem.taken': 'その名前はすでに使われています',
+
+  // 時間の長さ
+  'duration.minutes': '{m}分',
+  'duration.hours': '{h}時間',
+  'duration.hoursMinutes': '{h}時間{m}分',
+
+  // 画像
+  'image.loadFailed': '画像を読み込めません',
+  'image.convertFailed': '画像を変換できません',
+
+  // エラー。error.no… は、起きないはずの状態（プログラムの誤り）のときだけ出る
+  'error.noRoot': '#root が見つかりません',
+  'error.adminOnly': 'この操作は管理者だけができます',
+  'error.noConfig': 'config が未取得です',
+  'error.noRuleId': 'ruleId がありません',
+  'error.noSearchOption': '検索条件がありません',
+  'error.noVideoFileId': 'videoFileId がありません',
+  'error.noChannel': 'チャンネルがありません',
+  'error.notLoggedIn': 'ログインしていません',
 } as const;
 
 export type MessageKey = keyof typeof ja;

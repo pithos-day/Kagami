@@ -1,4 +1,4 @@
-import { locale } from '../i18n/index.ts';
+import { locale, t } from '../i18n/index.ts';
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
@@ -31,8 +31,8 @@ export const formatDuration = (ms: number): string => {
   const minutes = Math.round(ms / 60000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (h === 0) return `${m}分`;
-  return m === 0 ? `${h}時間` : `${h}時間${m}分`;
+  if (h === 0) return t('duration.minutes', { m });
+  return m === 0 ? t('duration.hours', { h }) : t('duration.hoursMinutes', { h, m });
 };
 
 /** 秒を「1:02:03」「12:34」のように表示する（動画の長さの表示） */

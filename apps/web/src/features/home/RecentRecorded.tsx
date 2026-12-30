@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { useRecordedList } from '../../api/epgstation/queries.ts';
+import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLabel } from '../channels/ChannelLabel.tsx';
 import { RecordedThumbnail } from '../recorded/RecordedThumbnail.tsx';
@@ -9,8 +10,8 @@ export const RecentRecorded = () => {
   const recorded = useRecordedList({ keyword: '', page: 0 });
 
   if (recorded.error) return <p className="error">{recorded.error.message}</p>;
-  if (recorded.isPending) return <p className="muted">読み込み中…</p>;
-  if (recorded.data.records.length === 0) return <p className="muted">録画はありません。</p>;
+  if (recorded.isPending) return <p className="muted">{t('common.loading')}</p>;
+  if (recorded.data.records.length === 0) return <p className="muted">{t('recorded.empty')}</p>;
 
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">

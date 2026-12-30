@@ -77,7 +77,7 @@ export const OnAirList = ({
   }, [nextEnd, refetch]);
 
   if (broadcasting.error) return <p className="error">{broadcasting.error.message}</p>;
-  if (!broadcasting.data) return <p className="muted">読み込み中…</p>;
+  if (!broadcasting.data) return <p className="muted">{t('common.loading')}</p>;
 
   return (
     <ul className="m-0 flex list-none flex-col gap-1 p-0">

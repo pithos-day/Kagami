@@ -152,7 +152,7 @@ export const GuidePage = () => {
         />
         <label className="guide-sub-toggle">
           <input type="checkbox" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} />
-          サブチャンネル
+          {t('guide.subChannels')}
         </label>
         <GuideSearch
           rangeStart={rangeStart}
@@ -163,7 +163,7 @@ export const GuidePage = () => {
       </div>
 
       {error && <p className="error">{error.message}</p>}
-      {!hasData && !error && <p className="muted">読み込み中…</p>}
+      {!hasData && !error && <p className="muted">{t('common.loading')}</p>}
 
       <div className="guide-scroll" ref={scrollRef} onScroll={syncView} hidden={!hasData}>
         <div
@@ -178,7 +178,7 @@ export const GuidePage = () => {
               key={channel.id}
               to={`/live/${channel.id}`}
               className="guide-channel"
-              title="ライブで見る"
+              title={t('guide.watchLive')}
             >
               <ChannelLogo
                 channelId={channel.id}
@@ -312,7 +312,7 @@ const DayNav = ({
     <button
       type="button"
       className="guide-day-arrow"
-      aria-label="前の日"
+      aria-label={t('guide.prevDay')}
       disabled={day <= first}
       onClick={() => onJump(addDays(day, -1))}
     >
@@ -321,7 +321,7 @@ const DayNav = ({
     <button
       type="button"
       className="guide-day-current"
-      title="この日の始まりへ"
+      title={t('guide.dayStart')}
       onClick={() => onJump(day)}
     >
       {formatDate(day)}
@@ -329,7 +329,7 @@ const DayNav = ({
     <button
       type="button"
       className="guide-day-arrow"
-      aria-label="次の日"
+      aria-label={t('guide.nextDay')}
       disabled={day >= last}
       onClick={() => onJump(addDays(day, 1))}
     >

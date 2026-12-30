@@ -7,6 +7,7 @@ import {
 } from '../../api/epgstation/queries.ts';
 import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/owners.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
+import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
 import { ReservesTabs } from './ReservesTabs.tsx';
@@ -24,7 +25,7 @@ export const ReservesPage = () => {
   const channelNames = useChannelNames();
 
   if (reserves.error) return <p className="page error">{reserves.error.message}</p>;
-  if (reserves.isPending) return <p className="page muted">読み込み中…</p>;
+  if (reserves.isPending) return <p className="page muted">{t('common.loading')}</p>;
 
   const items = [...reserves.data.reserves].sort((a, b) => a.startAt - b.startAt);
 
@@ -32,11 +33,11 @@ export const ReservesPage = () => {
     <section className="page">
       <ReservesTabs />
       <div className="page-header">
-        <h1>予約 {reserves.data.total} 件</h1>
+        <h1>{t('reserves.title', { count: reserves.data.total })}</h1>
       </div>
       {mutationError && <p className="error">{mutationError.message}</p>}
       {items.length === 0 ? (
-        <p className="muted">予約はありません。番組表から番組を選んで予約できます。</p>
+        <p className="muted">{t('reserves.empty')}</p>
       ) : (
         <ul className="list">
           {items.map((reserve) => (
@@ -51,21 +52,23 @@ export const ReservesPage = () => {
                       <Link
                         to={`/reserves/rules/${reserve.ruleId}`}
                         className="badge text-inherit no-underline hover:bg-muted"
-                        title="このルールを編集"
+                        title={t('reserves.editRule')}
                       >
-                        ルール
+                        {t('reserves.rule')}
                       </Link>
                     ) : (
-                      <span className="badge">ルール</span>
+                      <span className="badge">{t('reserves.rule')}</span>
                     ))}
-                  {reserve.isConflict && <span className="badge badge-danger">競合</span>}
-                  {reserve.isOverlap && <span className="badge">重複</span>}
-                  {reserve.isSkip && <span className="badge">除外</span>}
+                  {reserve.isConflict && (
+                    <span className="badge badge-danger">{t('program.mark.conflict')}</span>
+                  )}
+                  {reserve.isOverlap && <span className="badge">{t('program.mark.overlap')}</span>}
+                  {reserve.isSkip && <span className="badge">{t('program.mark.skip')}</span>}
                 </p>
                 <p className="list-title">{reserve.name}</p>
                 {/* アイコンが行の高さより大きいので、行ごと中央にそろえる（上下の行に被らないように） */}
                 <p className="list-meta mt-0.5 flex items-center">
-                  {reserve.ruleId !== undefined ? 'ルールで予約' : '予約'}：
+                  {t(reserve.ruleId !== undefined ? 'program.reservedByRule' : 'program.reserved')}
                   <PersonLabel
                     userId={reserveOwner(owners.data, reserve)}
                     pending={ownersPending}
@@ -79,21 +82,17 @@ export const ReservesPage = () => {
                     disabled={pending}
                     onClick={() => unskipReserve.mutate(reserve.id)}
                   >
-                    除外を解除
+                    {t('program.unskip')}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="danger"
                     disabled={pending}
-                    title={
-                      reserve.ruleId !== undefined
-                        ? 'ルールが同じ番組を予約し直さないように除外します'
-                        : undefined
-                    }
+                    title={reserve.ruleId !== undefined ? t('reserves.skip.hint') : undefined}
                     onClick={() => deleteReserve.mutate(reserve.id)}
                   >
-                    {reserve.ruleId !== undefined ? '除外する' : '取り消す'}
+                    {reserve.ruleId !== undefined ? t('reserves.skip') : t('reserves.cancel')}
                   </button>
                 ))}
             </li>

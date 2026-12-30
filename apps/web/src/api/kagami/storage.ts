@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { t } from '../../i18n/index.ts';
 import { json, request } from './request.ts';
 
 export type StorageAction = 'block' | 'remove' | 'warn';
@@ -34,6 +35,4 @@ export const useUpdateStorageLimit = () => {
 
 /** 上限を超えていて新しい予約を受け付けないとき、その理由 */
 export const reserveBlockedReason = (status: StorageStatus | undefined) =>
-  status?.over && status.limit.action === 'block'
-    ? '録画の容量が上限を超えているので、新しく予約できません。'
-    : undefined;
+  status?.over && status.limit.action === 'block' ? t('storage.over.reserveBlocked') : undefined;

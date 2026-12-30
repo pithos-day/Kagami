@@ -8,6 +8,7 @@ import {
 } from '../../api/epgstation/queries.ts';
 import { useRuleFolders, useSetRuleFolder } from '../../api/kagami/folders.ts';
 import { ProgramList } from '../../components/ProgramList.tsx';
+import { t } from '../../i18n/index.ts';
 import { FOLDER_NAME_MAX, ruleFolderError, ruleFolderName } from '../../lib/folders.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import {
@@ -47,9 +48,10 @@ export const RuleEditPage = () => {
     );
   }
   if (rule.error) return <p className="page error">{rule.error.message}</p>;
-  if (rule.isPending || ruleFolders.isPending) return <p className="page muted">読み込み中…</p>;
+  if (rule.isPending || ruleFolders.isPending)
+    return <p className="page muted">{t('common.loading')}</p>;
   if (rule.data.isTimeSpecification) {
-    return <p className="page">時刻指定のルールは EPGStation の画面で編集してください。</p>;
+    return <p className="page">{t('ruleEdit.timeSpecified')}</p>;
   }
   // フォルダの指定が読めなかったときは、指定なしとして編集を始め、保存のときに上書きしない
   const folder = ruleFolders.data?.[ruleId];
@@ -138,14 +140,14 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
         }}
       >
         <div className="page-header">
-          <h1>{ruleId === undefined ? 'ルールを追加' : 'ルールを編集'}</h1>
+          <h1>{ruleId === undefined ? t('rules.add') : t('ruleEdit.title')}</h1>
         </div>
 
-        <Field label="キーワード">
+        <Field label={t('ruleEdit.keyword')}>
           <input
             type="search"
             value={form.keyword}
-            placeholder="番組名や出演者など"
+            placeholder={t('ruleEdit.keyword.placeholder')}
             onChange={(e) => update({ keyword: e.target.value })}
           />
           <KeywordOptions
@@ -158,11 +160,11 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
           />
         </Field>
 
-        <Field label="除外キーワード">
+        <Field label={t('ruleEdit.ignoreKeyword')}>
           <input
             type="search"
             value={form.ignoreKeyword}
-            placeholder="再放送 など"
+            placeholder={t('ruleEdit.ignoreKeyword.placeholder')}
             onChange={(e) => update({ ignoreKeyword: e.target.value })}
           />
           <KeywordOptions
@@ -175,7 +177,7 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
           />
         </Field>
 
-        <Field label="放送局" hint="選ばなければ全局">
+        <Field label={t('ruleEdit.channels')} hint={t('ruleEdit.channels.hint')}>
           <div className="chips">
             {channels.data?.map((channel) => (
               <Chip
@@ -192,11 +194,11 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
         </Field>
 
         <Field
-          label="ジャンル"
+          label={t('ruleEdit.genres')}
           hint={
             hiddenSubGenres > 0
-              ? `選ばなければ全ジャンル。ほかにサブジャンルの指定が ${hiddenSubGenres} 件あります（そのまま残します）`
-              : '選ばなければ全ジャンル'
+              ? t('ruleEdit.genres.hiddenSub', { count: hiddenSubGenres })
+              : t('ruleEdit.genres.hint')
           }
         >
           <div className="chips">
@@ -212,7 +214,7 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
           </div>
         </Field>
 
-        <Field label="曜日・時間帯">
+        <Field label={t('ruleEdit.time')}>
           <div className="chips">
             {WEEKDAYS.map((day, i) => (
               <Chip
@@ -235,10 +237,10 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
                 });
               }}
             >
-              <option value="">時間帯の指定なし</option>
+              <option value="">{t('ruleEdit.time.any')}</option>
               {START_HOURS.map((h) => (
                 <option key={h} value={h}>
-                  {h} 時から
+                  {t('ruleEdit.time.from', { h })}
                 </option>
               ))}
             </select>
@@ -249,7 +251,7 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
               >
                 {RANGE_HOURS.map((h) => (
                   <option key={h} value={h}>
-                    {h} 時間
+                    {t('ruleEdit.time.range', { h })}
                   </option>
                 ))}
               </select>
@@ -257,21 +259,21 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
           </div>
         </Field>
 
-        <Field label="予約の設定">
+        <Field label={t('ruleEdit.reserve')}>
           <Check checked={form.enable} onChange={(enable) => update({ enable })}>
-            ルールを有効にする
+            {t('ruleEdit.enable')}
           </Check>
           <Check checked={form.allowEndLack} onChange={(allowEndLack) => update({ allowEndLack })}>
-            末尾切れを許可する
+            {t('ruleEdit.allowEndLack')}
           </Check>
           <Check checked={form.isFree} onChange={(isFree) => update({ isFree })}>
-            無料放送だけにする
+            {t('ruleEdit.isFree')}
           </Check>
           <Check
             checked={form.avoidDuplicate}
             onChange={(avoidDuplicate) => update({ avoidDuplicate })}
           >
-            録画済みの番組と同じものは予約しない
+            {t('ruleEdit.avoidDuplicate')}
           </Check>
           {form.avoidDuplicate && (
             <div className="inline-fields indent">
@@ -279,28 +281,25 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
                 type="number"
                 min={1}
                 value={form.periodToAvoidDuplicate ?? ''}
-                placeholder="無期限"
+                placeholder={t('ruleEdit.avoidDuplicate.unlimited')}
                 onChange={(e) =>
                   update({
                     periodToAvoidDuplicate: e.target.value === '' ? null : Number(e.target.value),
                   })
                 }
               />
-              日以内に録画したもの
+              {t('ruleEdit.avoidDuplicate.days')}
             </div>
           )}
         </Field>
 
-        <Field
-          label="フォルダ"
-          hint="このルールで録画した番組を、録画一覧のフォルダに入れます。フォルダがなければ作ります"
-        >
+        <Field label={t('folder.label')} hint={t('ruleEdit.folder.hint')}>
           {folderLoadError && <p className="error">{folderLoadError}</p>}
           <Check
             checked={folder.enabled}
             onChange={(enabled) => setFolder((prev) => ({ ...prev, enabled }))}
           >
-            フォルダに入れる
+            {t('ruleEdit.folder.enable')}
           </Check>
           {folder.enabled && (
             <div className="inline-fields indent">
@@ -308,12 +307,14 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
                 type="text"
                 value={folder.name}
                 maxLength={FOLDER_NAME_MAX}
-                placeholder={form.keyword.trim() || 'フォルダの名前'}
-                aria-label="フォルダの名前"
+                placeholder={form.keyword.trim() || t('folder.name')}
+                aria-label={t('folder.name')}
                 onChange={(e) => setFolder((prev) => ({ ...prev, name: e.target.value }))}
               />
               {folderPreview && folder.name.trim() === '' && (
-                <span className="muted">キーワードの「{folderPreview}」を名前にします</span>
+                <span className="muted">
+                  {t('ruleEdit.folder.preview', { name: folderPreview })}
+                </span>
               )}
             </div>
           )}
@@ -322,20 +323,19 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
         {saveRule.error && <p className="error">{saveRule.error.message}</p>}
         {setRuleFolder.error && (
           <p className="error">
-            ルールは保存しましたが、フォルダの指定を保存できませんでした:{' '}
-            {setRuleFolder.error.message}
+            {t('ruleEdit.folder.saveFailed', { error: setRuleFolder.error.message })}
           </p>
         )}
         <div className="form-actions">
           <Link to="/reserves/rules" className="button">
-            キャンセル
+            {t('ruleEdit.cancel')}
           </Link>
           <button
             type="submit"
             className="primary"
             disabled={formError !== undefined || saveRule.isPending || setRuleFolder.isPending}
           >
-            保存
+            {t('common.save')}
           </button>
         </div>
         {formError && <p className="muted">{formError}</p>}
@@ -343,9 +343,14 @@ const RuleEditor = ({ ruleId, base, initial, initialFolder, folderLoadError }: E
 
       <section className="rule-preview">
         <h2>
-          一致する番組
-          {preview.data && <span className="muted"> {preview.data.length} 件</span>}
-          {preview.isFetching && <span className="muted"> 検索中…</span>}
+          {t('ruleEdit.preview')}
+          {preview.data && (
+            <span className="muted">
+              {' '}
+              {t('ruleEdit.preview.count', { count: preview.data.length })}
+            </span>
+          )}
+          {preview.isFetching && <span className="muted"> {t('common.searching')}</span>}
         </h2>
         {preview.error && <p className="error">{preview.error.message}</p>}
         <MatchedPrograms hasCondition={searchOption !== undefined} programs={preview.data} />
@@ -363,9 +368,9 @@ const MatchedPrograms = ({
   programs: ComponentProps<typeof ProgramList>['programs'] | undefined;
 }) => {
   if (!hasCondition) {
-    return <p className="muted">条件を入力すると、一致する番組がここに表示されます。</p>;
+    return <p className="muted">{t('ruleEdit.preview.noCondition')}</p>;
   }
-  if (programs?.length === 0) return <p className="muted">一致する番組はありません。</p>;
+  if (programs?.length === 0) return <p className="muted">{t('ruleEdit.preview.empty')}</p>;
   return programs ? <ProgramList programs={programs} /> : null;
 };
 
@@ -431,25 +436,25 @@ const KeywordOptions = ({
       checked={targets.name}
       onChange={(name) => onChange({ ...targets, name }, regExp, caseSensitive)}
     >
-      番組名
+      {t('ruleEdit.target.name')}
     </Check>
     <Check
       checked={targets.description}
       onChange={(description) => onChange({ ...targets, description }, regExp, caseSensitive)}
     >
-      概要
+      {t('ruleEdit.target.description')}
     </Check>
     <Check
       checked={targets.extended}
       onChange={(extended) => onChange({ ...targets, extended }, regExp, caseSensitive)}
     >
-      詳細
+      {t('ruleEdit.target.extended')}
     </Check>
     <Check checked={regExp} onChange={(value) => onChange(targets, value, caseSensitive)}>
-      正規表現
+      {t('ruleEdit.regExp')}
     </Check>
     <Check checked={caseSensitive} onChange={(value) => onChange(targets, regExp, value)}>
-      大文字小文字を区別
+      {t('ruleEdit.caseSensitive')}
     </Check>
   </div>
 );

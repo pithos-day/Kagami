@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { t } from '../../i18n/index.ts';
 import { HOUR_MS } from '../../lib/time.ts';
 import { foldersKey, ruleFoldersKey, trashKey } from '../kagami/keys.ts';
 import { createReserveKey, ownersKey, rememberOwner } from '../kagami/owners.ts';
@@ -100,7 +101,7 @@ export const useScheduleDays = (
       enabled: broadcast !== undefined && wanted(day),
       staleTime: 5 * 60 * 1000,
       queryFn: async () => {
-        if (!broadcast) throw new Error('config が未取得です');
+        if (!broadcast) throw new Error(t('error.noConfig'));
         return fetchSchedules(broadcast, day, day + dayLength);
       },
     })),
@@ -187,7 +188,7 @@ export const useRule = (ruleId: number | undefined) =>
     queryKey: [...queryKeys.rules, ruleId],
     enabled: ruleId !== undefined,
     queryFn: async () => {
-      if (ruleId === undefined) throw new Error('ruleId がありません');
+      if (ruleId === undefined) throw new Error(t('error.noRuleId'));
       return unwrap(await epg.GET('/rules/{ruleId}', { params: { path: { ruleId } } }));
     },
   });
@@ -213,7 +214,7 @@ export const useSearchPrograms = (option: SearchOption | undefined) =>
     enabled: option !== undefined,
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      if (!option) throw new Error('検索条件がありません');
+      if (!option) throw new Error(t('error.noSearchOption'));
       return unwrap(
         await epg.POST('/schedules/search', { body: { option, isHalfWidth: true, limit: 300 } }),
       );
@@ -421,7 +422,7 @@ export const useVideoDuration = (videoFileId: number | undefined) =>
     enabled: videoFileId !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      if (videoFileId === undefined) throw new Error('videoFileId がありません');
+      if (videoFileId === undefined) throw new Error(t('error.noVideoFileId'));
       return fetchVideoDuration(videoFileId);
     },
   });
@@ -449,7 +450,7 @@ export const useRecordingFileStart = (videoFileId: number | undefined) =>
     enabled: videoFileId !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      if (videoFileId === undefined) throw new Error('videoFileId がありません');
+      if (videoFileId === undefined) throw new Error(t('error.noVideoFileId'));
       return Date.now() - (await fetchVideoDuration(videoFileId)) * 1000;
     },
   });
@@ -492,7 +493,7 @@ const useRecentSchedulesOptions = (since: number) => {
     enabled: broadcast !== undefined,
     staleTime: RECENT_PROGRAMS_STEP,
     queryFn: async () => {
-      if (!broadcast) throw new Error('config が未取得です');
+      if (!broadcast) throw new Error(t('error.noConfig'));
       return fetchSchedules(broadcast, startAt, endAt);
     },
   };

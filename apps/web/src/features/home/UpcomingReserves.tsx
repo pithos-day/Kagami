@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useChannels, useReserves } from '../../api/epgstation/queries.ts';
 import { reserveOwner, useOwners, useOwnersPending } from '../../api/kagami/owners.ts';
 import { PersonLabel } from '../../components/PersonLabel.tsx';
+import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 
@@ -21,12 +22,12 @@ const UpcomingReserves = () => {
   );
 
   if (reserves.error) return <p className="error">{reserves.error.message}</p>;
-  if (reserves.isPending) return <p className="muted">読み込み中…</p>;
+  if (reserves.isPending) return <p className="muted">{t('common.loading')}</p>;
   const items = reserves.data.reserves
     .filter((r) => !r.isSkip)
     .sort((a, b) => a.startAt - b.startAt)
     .slice(0, LIMIT);
-  if (items.length === 0) return <p className="muted text-sm">予約はありません。</p>;
+  if (items.length === 0) return <p className="muted text-sm">{t('reserves.none')}</p>;
 
   return (
     <ul className="m-0 flex list-none flex-col gap-1 p-0">
@@ -45,7 +46,9 @@ const UpcomingReserves = () => {
             <div className="min-w-0 flex-1">
               <p className="m-0 text-xs text-muted-foreground">
                 {formatRange(reserve.startAt, reserve.endAt)}
-                {reserve.isConflict && <span className="badge badge-danger ml-1">競合</span>}
+                {reserve.isConflict && (
+                  <span className="badge badge-danger ml-1">{t('program.mark.conflict')}</span>
+                )}
               </p>
               <p className="m-0 line-clamp-2 text-sm font-semibold leading-snug">{reserve.name}</p>
               <p className="m-0 mt-1 text-xs text-muted-foreground">
@@ -63,9 +66,9 @@ const UpcomingReserves = () => {
 export const UpcomingReservesSection = () => (
   <div>
     <div className="mb-2 flex items-baseline justify-between">
-      <h2 className="text-lg font-bold">予約</h2>
+      <h2 className="text-lg font-bold">{t('nav.reserves')}</h2>
       <Link to="/reserves" className="text-sm">
-        すべて見る
+        {t('common.seeAll')}
       </Link>
     </div>
     <UpcomingReserves />

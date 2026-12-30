@@ -202,11 +202,11 @@ export const CommentSettings = ({ forTv = false }: { forTv?: boolean }) => {
  * 位置の指定を出さないときは、固定するものも flow の位置に流れるコメントとして置く
  */
 const SAMPLES = [
-  { text: 'きたああああ', color: '#ffffff', size: 1, row: 1, left: 52 },
-  { text: 'この曲すき', color: '#ffff00', size: 1, row: 3, left: 18 },
+  { text: t('appearance.comments.sample.1'), color: '#ffffff', size: 1, row: 1, left: 52 },
+  { text: t('appearance.comments.sample.2'), color: '#ffff00', size: 1, row: 3, left: 18 },
   { text: '888888', color: '#ffffff', size: 1, row: 0, left: 8 },
   {
-    text: '神回確定',
+    text: t('appearance.comments.sample.3'),
     color: '#ff0000',
     size: 1.4,
     fixed: 'shita',

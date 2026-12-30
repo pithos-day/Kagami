@@ -1,5 +1,7 @@
 /** 録画のフォルダの判定（server の store/folder.go と同じ決まり） */
 
+import { t } from '../i18n/index.ts';
+
 /** フォルダの名前の長さの上限（文字数） */
 export const FOLDER_NAME_MAX = 64;
 
@@ -18,13 +20,13 @@ export const folderNameError = (
   selfId?: string,
 ): string | undefined => {
   const trimmed = name.trim();
-  if (trimmed === '') return 'フォルダの名前を入れてください。';
+  if (trimmed === '') return t('folder.problem.empty');
   if (nameLength(trimmed) > FOLDER_NAME_MAX)
-    return `フォルダの名前は ${FOLDER_NAME_MAX} 文字までにしてください。`;
-  if (/[\t\n\r]/.test(trimmed)) return 'フォルダの名前に改行は使えません。';
+    return t('folder.problem.long', { max: FOLDER_NAME_MAX });
+  if (/[\t\n\r]/.test(trimmed)) return t('folder.problem.newline');
   const lower = trimmed.toLowerCase();
   if (folders.some((f) => f.id !== selfId && f.name.toLowerCase() === lower))
-    return '同じ名前のフォルダがあります。';
+    return t('folder.problem.taken');
   return undefined;
 };
 
@@ -45,13 +47,12 @@ export const ruleFolderError = (
   keyword: string,
 ): string | undefined => {
   if (!folder.enabled) return undefined;
-  if (ruleFolderName(folder.name, keyword) === undefined)
-    return 'キーワードがないので、フォルダの名前を入れてください。';
+  if (ruleFolderName(folder.name, keyword) === undefined) return t('folder.problem.noKeyword');
   const explicit = folder.name.trim();
   if (explicit === '') return undefined;
   if (nameLength(explicit) > FOLDER_NAME_MAX)
-    return `フォルダの名前は ${FOLDER_NAME_MAX} 文字までにしてください。`;
-  if (/[\t\n\r]/.test(explicit)) return 'フォルダの名前に改行は使えません。';
+    return t('folder.problem.long', { max: FOLDER_NAME_MAX });
+  if (/[\t\n\r]/.test(explicit)) return t('folder.problem.newline');
   return undefined;
 };
 

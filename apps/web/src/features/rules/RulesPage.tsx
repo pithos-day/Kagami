@@ -12,6 +12,7 @@ import {
 } from '../../api/epgstation/queries.ts';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { InfoTip } from '../../components/InfoTip.tsx';
+import { t } from '../../i18n/index.ts';
 import {
   mergeRuleOrder,
   moveItem,
@@ -85,7 +86,7 @@ export const RulesPage = () => {
   }, [unsaved]);
 
   if (rules.error) return <p className="page error">{rules.error.message}</p>;
-  if (rules.isPending) return <p className="page muted">読み込み中…</p>;
+  if (rules.isPending) return <p className="page muted">{t('common.loading')}</p>;
 
   const error = setEnabled.error ?? deleteRule.error ?? saveOrder.error;
   const byId = new Map(rules.data.rules.map((rule) => [rule.id, rule]));
@@ -98,35 +99,33 @@ export const RulesPage = () => {
       <ReservesTabs />
       <div className="page-header">
         <div className="flex items-center gap-1">
-          <h1>ルール {rules.data.total} 件</h1>
-          <InfoTip label="優先順位について">時間が重複した際には上にあるものを優先します。</InfoTip>
+          <h1>{t('rules.title', { count: rules.data.total })}</h1>
+          <InfoTip label={t('rules.priority.about')}>{t('rules.priority.description')}</InfoTip>
         </div>
         <Link to="/reserves/rules/new" className="button primary">
-          ルールを追加
+          {t('rules.add')}
         </Link>
       </div>
       {blocker.state === 'blocked' && (
         <ConfirmDialog
-          title="並べ替えを保存していません"
-          confirmLabel="破棄して移動"
+          title={t('rules.order.unsaved.title')}
+          confirmLabel={t('rules.order.leave')}
           danger
           onConfirm={() => blocker.proceed()}
           onCancel={() => blocker.reset()}
         >
-          <p className="program-dialog-meta">
-            このページを離れると、保存していない並べ替えは破棄されます。
-          </p>
+          <p className="program-dialog-meta">{t('rules.order.leave.description')}</p>
         </ConfirmDialog>
       )}
       {shown.length > 1 && (
         <div className="rule-order-bar">
           <p className="min-w-0 flex-1 text-sm">
             {saveOrder.isPending
-              ? '保存しています…'
-              : unsaved && (saveBlock ?? '並べ替えを保存していません。')}
+              ? t('common.saving')
+              : unsaved && (saveBlock ?? t('rules.order.unsaved'))}
           </p>
           <button type="button" disabled={!unsaved || saveOrder.isPending} onClick={discard}>
-            破棄
+            {t('rules.order.discard')}
           </button>
           <button
             type="button"
@@ -134,7 +133,7 @@ export const RulesPage = () => {
             disabled={!unsaved || saveBlock !== undefined || saveOrder.isPending}
             onClick={save}
           >
-            保存
+            {t('common.save')}
           </button>
         </div>
       )}
@@ -142,8 +141,8 @@ export const RulesPage = () => {
       {error && <p className="error">{error.message}</p>}
       {deleting && (
         <ConfirmDialog
-          title={`「${deleting.label}」のルールを削除しますか？`}
-          confirmLabel="削除"
+          title={t('rules.delete.confirm', { name: deleting.label })}
+          confirmLabel={t('common.delete')}
           danger
           onConfirm={() => {
             deleteRule.mutate(deleting.id);
@@ -151,13 +150,11 @@ export const RulesPage = () => {
           }}
           onCancel={() => setDeleting(undefined)}
         >
-          <p className="program-dialog-meta">このルールで入った予約も削除されます。</p>
+          <p className="program-dialog-meta">{t('rules.delete.description')}</p>
         </ConfirmDialog>
       )}
       {rules.data.rules.length === 0 ? (
-        <p className="muted">
-          ルールはありません。キーワードや放送局を指定すると、一致する番組が自動で予約されます。
-        </p>
+        <p className="muted">{t('rules.empty')}</p>
       ) : (
         <ul className="list" ref={listRef}>
           {shown.map((rule, index) => {
@@ -185,7 +182,9 @@ export const RulesPage = () => {
                       // 保存していない並べ替えで位置が変わったルール
                       ruleIds[index] !== rule.id && 'text-primary underline',
                     )}
-                    title={ruleIds[index] !== rule.id ? '優先順位（保存していません）' : '優先順位'}
+                    title={
+                      ruleIds[index] !== rule.id ? t('rules.priority.unsaved') : t('rules.priority')
+                    }
                     data-drag-position
                   >
                     {index + 1}
@@ -208,12 +207,18 @@ export const RulesPage = () => {
                   )}
                   <div className="min-w-0">
                     <p className="list-title">
-                      {s.keyword || '（キーワードなし）'}
-                      {rule.isTimeSpecification && <span className="badge">時刻指定</span>}
-                      {recordingRuleIds?.has(rule.id) && <span className="badge">録画中</span>}
+                      {s.keyword || t('rules.noKeyword.paren')}
+                      {rule.isTimeSpecification && (
+                        <span className="badge">{t('rules.timeSpecified')}</span>
+                      )}
+                      {recordingRuleIds?.has(rule.id) && (
+                        <span className="badge">{t('recorded.badge.recording')}</span>
+                      )}
                     </p>
                     <p className="list-meta">
-                      {conditions.join('　')}　予約 {rule.reservesCnt ?? 0} 件
+                      {conditions.join('　')}
+                      {'　'}
+                      {t('reserves.title', { count: rule.reservesCnt ?? 0 })}
                     </p>
                   </div>
                 </div>
@@ -227,11 +232,11 @@ export const RulesPage = () => {
                         setEnabled.mutate({ ruleId: rule.id, enable: e.target.checked })
                       }
                     />
-                    有効
+                    {t('rules.enabled')}
                   </label>
                   {!rule.isTimeSpecification && (
                     <Link to={`/reserves/rules/${rule.id}`} className="button">
-                      編集
+                      {t('rules.edit')}
                     </Link>
                   )}
                   <button
@@ -239,10 +244,10 @@ export const RulesPage = () => {
                     className="danger"
                     disabled={deleteRule.isPending}
                     onClick={() =>
-                      setDeleting({ id: rule.id, label: s.keyword || 'キーワードなし' })
+                      setDeleting({ id: rule.id, label: s.keyword || t('rules.noKeyword') })
                     }
                   >
-                    削除
+                    {t('common.delete')}
                   </button>
                 </div>
               </li>
@@ -267,8 +272,8 @@ const DragHandle = ({
   <button
     type="button"
     className="drag-handle shrink-0 border-0 bg-transparent px-0.5 py-2"
-    aria-label="ドラッグして並べ替える"
-    title={reason ?? 'ドラッグして並べ替える'}
+    aria-label={t('rules.order.drag')}
+    title={reason ?? t('rules.order.drag')}
     disabled={disabled || reason !== undefined}
     onPointerDown={onPointerDown}
   >
@@ -288,7 +293,7 @@ const MoveButton = ({
   disabled: boolean;
   onMove: () => void;
 }) => {
-  const label = direction === 'up' ? '上へ（優先度を上げる）' : '下へ（優先度を下げる）';
+  const label = direction === 'up' ? t('rules.order.up') : t('rules.order.down');
   const Icon = direction === 'up' ? ChevronUp : ChevronDown;
   const reason = move.kind === 'blocked' ? move.reason : undefined;
   return (

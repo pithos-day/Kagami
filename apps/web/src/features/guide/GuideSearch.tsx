@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Program } from '../../api/epgstation/client.ts';
 import { useSearchPrograms } from '../../api/epgstation/queries.ts';
+import { t } from '../../i18n/index.ts';
 import { formatRange } from '../../lib/time.ts';
 import { useDebounced } from '../../lib/useDebounced.ts';
 import { useIsAdmin } from '../auth/currentUser.ts';
@@ -51,8 +52,8 @@ export const GuideSearch = ({ rangeStart, rangeEnd, channelNames, onSelect }: Pr
       <input
         type="search"
         value={keyword}
-        placeholder="番組を検索"
-        aria-label="番組を検索"
+        placeholder={t('guide.search')}
+        aria-label={t('guide.search')}
         onFocus={() => setOpen(true)}
         onChange={(e) => {
           setKeyword(e.target.value);
@@ -63,7 +64,7 @@ export const GuideSearch = ({ rangeStart, rangeEnd, channelNames, onSelect }: Pr
         }}
       />
       {open && option && (
-        <div className="guide-search-popup" role="dialog" aria-label="検索結果">
+        <div className="guide-search-popup" role="dialog" aria-label={t('guide.search.results')}>
           <div className="guide-search-options">
             <label className="guide-search-check">
               <input
@@ -71,17 +72,19 @@ export const GuideSearch = ({ rangeStart, rangeEnd, channelNames, onSelect }: Pr
                 checked={withDescription}
                 onChange={(e) => setWithDescription(e.target.checked)}
               />
-              番組の説明も探す
+              {t('guide.search.description')}
             </label>
             {isAdmin && (
               <Link to={`/reserves/rules/new?keyword=${encodeURIComponent(debounced)}`}>
-                このキーワードでルールを作る
+                {t('guide.search.createRule')}
               </Link>
             )}
           </div>
           {result.error && <p className="error">{result.error.message}</p>}
-          {result.isPending && <p className="muted">検索中…</p>}
-          {result.data && programs.length === 0 && <p className="muted">見つかりませんでした。</p>}
+          {result.isPending && <p className="muted">{t('common.searching')}</p>}
+          {result.data && programs.length === 0 && (
+            <p className="muted">{t('guide.search.empty')}</p>
+          )}
           {programs.length > 0 && (
             <ul className="guide-search-results">
               {programs.map((program) => (

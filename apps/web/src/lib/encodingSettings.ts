@@ -3,6 +3,7 @@
  */
 
 import type { Encoding } from '../api/kagami/encoding.ts';
+import { t } from '../i18n/index.ts';
 
 export const PROFILES = ['high', 'main'] as const;
 export const DEINTERLACES = ['yadif', 'bwdif', 'none'] as const;
@@ -30,17 +31,17 @@ const within = (v: number, range: { min: number; max: number }) =>
 export const encodingProblems = (e: Encoding): string[] => {
   const problems: string[] = [];
   const range = (label: string, v: number, r: { min: number; max: number }) => {
-    if (!within(v, r)) problems.push(`${label}は ${r.min}〜${r.max} の整数にしてください`);
+    if (!within(v, r)) problems.push(t('encodingProblem.range', { label, min: r.min, max: r.max }));
   };
   for (const q of e.live.qualities) {
-    range(`再生の ${q.name} の映像のビットレート`, q.videoBitrateKbps, VIDEO_BITRATE);
-    range(`再生の ${q.name} の音声のビットレート`, q.audioBitrateKbps, AUDIO_BITRATE);
+    range(t('encodingProblem.liveVideo', { name: q.name }), q.videoBitrateKbps, VIDEO_BITRATE);
+    range(t('encodingProblem.liveAudio', { name: q.name }), q.audioBitrateKbps, AUDIO_BITRATE);
   }
   // 使わない方（GPU なら CRF、CPU なら QP）も保存するので、どちらも確かめる
-  range('録画の品質（CRF）', e.archive.crf, QUALITY);
-  range('録画の品質（QP）', e.archive.qp, QUALITY);
-  range('録画の音声のビットレート', e.archive.audioBitrateKbps, AUDIO_BITRATE);
-  range('録画の副音声のビットレート', e.archive.subAudioBitrateKbps, AUDIO_BITRATE);
+  range(t('encodingProblem.crf'), e.archive.crf, QUALITY);
+  range(t('encodingProblem.qp'), e.archive.qp, QUALITY);
+  range(t('encodingProblem.archiveAudio'), e.archive.audioBitrateKbps, AUDIO_BITRATE);
+  range(t('encodingProblem.subAudio'), e.archive.subAudioBitrateKbps, AUDIO_BITRATE);
   return problems;
 };
 

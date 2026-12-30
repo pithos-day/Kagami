@@ -7,7 +7,7 @@ export const CurrentUserContext = createContext<User | undefined>(undefined);
 /** ログイン中のユーザー。AuthGate の内側でだけ使う */
 export const useCurrentUser = (): User => {
   const user = useContext(CurrentUserContext);
-  if (!user) throw new Error('ログインしていません');
+  if (!user) throw new Error(t('error.notLoggedIn'));
   return user;
 };
 

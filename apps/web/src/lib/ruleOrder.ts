@@ -5,14 +5,15 @@
  * server は ID はそのままに中身を移して、その順にする
  */
 
+import { t } from '../i18n/index.ts';
+
 export type RuleMove =
   /** 動かせる */
   | { kind: 'move' }
   /** 動かさない（同じ位置・端）か、動かせない。動かせないときは reason がある */
   | { kind: 'blocked'; reason?: string };
 
-export const RECORDING_RULE_REASON =
-  '録画中のルールは、録画が終わるまで位置を変えられません（ほかのルールを、その上下をまたいで動かすこともできません）。';
+export const RECORDING_RULE_REASON = t('rules.order.recording');
 
 /**
  * 一覧の from 番目のルールを to 番目へ動かせるか。

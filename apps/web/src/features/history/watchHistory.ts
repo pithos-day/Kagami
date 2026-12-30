@@ -1,4 +1,5 @@
 import type { HistoryTarget } from '../../api/kagami/history.ts';
+import { t } from '../../i18n/index.ts';
 
 /** これだけ再生したら（秒）、見たとして記録する */
 export const WATCH_THRESHOLD_SEC = 10;
@@ -46,7 +47,7 @@ const THUMBNAIL_HEIGHT = 180;
 export const captureThumbnail = (video: HTMLVideoElement) =>
   new Promise<Blob>((resolve, reject) => {
     if (!video.videoWidth || !video.videoHeight) {
-      reject(new Error('映像がまだ出ていません'));
+      reject(new Error(t('player.screenshot.noVideo')));
       return;
     }
     const canvas = document.createElement('canvas');
@@ -54,12 +55,12 @@ export const captureThumbnail = (video: HTMLVideoElement) =>
     canvas.height = THUMBNAIL_HEIGHT;
     const context = canvas.getContext('2d');
     if (!context) {
-      reject(new Error('画像を作れません'));
+      reject(new Error(t('player.screenshot.cannotCreate')));
       return;
     }
     context.drawImage(video, 0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
     canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('画像を作れません'))),
+      (blob) => (blob ? resolve(blob) : reject(new Error(t('player.screenshot.cannotCreate')))),
       'image/jpeg',
       0.8,
     );

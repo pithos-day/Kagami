@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { t } from '../../i18n/index.ts';
 import { subscribeEvents } from './events.ts';
 import { request } from './request.ts';
 
@@ -84,7 +85,7 @@ export const useLiveCmRanges = (
   return useQuery({
     queryKey,
     queryFn: () => {
-      if (!live) throw new Error('チャンネルがありません');
+      if (!live) throw new Error(t('error.noChannel'));
       const now = Date.now();
       const params = new URLSearchParams({
         quality: live.quality,

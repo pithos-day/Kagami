@@ -1,4 +1,5 @@
 import type { components } from '../../api/epgstation/schema';
+import { t } from '../../i18n/index.ts';
 
 type Schemas = components['schemas'];
 export type RuleOption = Schemas['AddRuleOption'];
@@ -36,23 +37,31 @@ export type RuleForm = {
 
 export const ALL_WEEK = 0x7f;
 
-export const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'] as const;
+export const WEEKDAYS = [
+  t('weekday.0'),
+  t('weekday.1'),
+  t('weekday.2'),
+  t('weekday.3'),
+  t('weekday.4'),
+  t('weekday.5'),
+  t('weekday.6'),
+] as const;
 
 /** ARIB STD-B10 の大分類（予備と拡張を除く） */
 export const GENRES: { id: number; name: string }[] = [
-  { id: 0x0, name: 'ニュース・報道' },
-  { id: 0x1, name: 'スポーツ' },
-  { id: 0x2, name: '情報・ワイドショー' },
-  { id: 0x3, name: 'ドラマ' },
-  { id: 0x4, name: '音楽' },
-  { id: 0x5, name: 'バラエティ' },
-  { id: 0x6, name: '映画' },
-  { id: 0x7, name: 'アニメ・特撮' },
-  { id: 0x8, name: 'ドキュメンタリー・教養' },
-  { id: 0x9, name: '劇場・公演' },
-  { id: 0xa, name: '趣味・教育' },
-  { id: 0xb, name: '福祉' },
-  { id: 0xf, name: 'その他' },
+  { id: 0x0, name: t('genre.0') },
+  { id: 0x1, name: t('genre.1') },
+  { id: 0x2, name: t('genre.2') },
+  { id: 0x3, name: t('genre.3') },
+  { id: 0x4, name: t('genre.4') },
+  { id: 0x5, name: t('genre.5') },
+  { id: 0x6, name: t('genre.6') },
+  { id: 0x7, name: t('genre.7') },
+  { id: 0x8, name: t('genre.8') },
+  { id: 0x9, name: t('genre.9') },
+  { id: 0xa, name: t('genre.10') },
+  { id: 0xb, name: t('genre.11') },
+  { id: 0xf, name: t('genre.15') },
 ];
 
 const DEFAULT_TARGETS: KeywordTargets = { name: true, description: true, extended: false };
@@ -213,16 +222,16 @@ export const isEmptyCondition = (form: RuleForm): boolean =>
 
 /** 保存できない理由。保存できるなら undefined */
 export const ruleFormError = (form: RuleForm): string | undefined => {
-  if (isEmptyCondition(form)) return 'キーワード・放送局・ジャンルのどれかを指定してください。';
+  if (isEmptyCondition(form)) return t('ruleEdit.problem.noCondition');
   // 曜日がないと一致する番組がなく、ルールが何も録画しない
-  if ((form.week & ALL_WEEK) === 0) return '曜日を 1 つ以上選んでください。';
+  if ((form.week & ALL_WEEK) === 0) return t('ruleEdit.problem.noWeekday');
   return undefined;
 };
 
 export const weekLabel = (week: number): string => {
-  if ((week & ALL_WEEK) === ALL_WEEK) return '毎日';
+  if ((week & ALL_WEEK) === ALL_WEEK) return t('ruleCondition.everyDay');
   const days = WEEKDAYS.filter((_, i) => week & (1 << i));
-  return days.length === 0 ? '曜日なし' : days.join('・');
+  return days.length === 0 ? t('ruleCondition.noDay') : days.join('・');
 };
 
 export const toggleWeekday = (week: number, index: number): number => week ^ (1 << index);
@@ -238,11 +247,12 @@ export const ruleConditionLabels = (
 ): string[] => {
   const time = search.times?.[0];
   return [
-    search.channelIds?.map((id) => channelNames.get(id) ?? id).join('・') || '全局',
+    search.channelIds?.map((id) => channelNames.get(id) ?? id).join('・') ||
+      t('ruleCondition.allChannels'),
     time && time.week !== ALL_WEEK ? weekLabel(time.week) : undefined,
     time?.start !== undefined && time.range !== undefined
-      ? `${time.start}時から${time.range}時間`
+      ? t('ruleCondition.time', { start: time.start, range: time.range })
       : undefined,
-    search.ignoreKeyword ? `除外: ${search.ignoreKeyword}` : undefined,
+    search.ignoreKeyword ? t('ruleCondition.ignore', { keyword: search.ignoreKeyword }) : undefined,
   ].filter((label) => label !== undefined);
 };

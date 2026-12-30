@@ -8,6 +8,7 @@ import 'gen-interface-jp/500.css';
 import 'gen-interface-jp/600.css';
 import 'gen-interface-jp/700.css';
 import './index.css';
+import { t } from './i18n/index.ts';
 import { initTheme } from './lib/theme.ts';
 import { queryClient } from './queryClient.ts';
 import { router } from './router.tsx';
@@ -15,7 +16,7 @@ import { router } from './router.tsx';
 initTheme();
 
 const root = document.getElementById('root');
-if (!root) throw new Error('#root が見つかりません');
+if (!root) throw new Error(t('error.noRoot'));
 
 createRoot(root).render(
   <StrictMode>
