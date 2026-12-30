@@ -155,6 +155,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.HandleFunc("GET /api/auth/status", srv.status)
 	mux.HandleFunc("GET /api/kagami/branding", srv.branding)
 	mux.HandleFunc("GET /api/kagami/branding/icon", srv.brandingIcon)
+	mux.HandleFunc("GET /manifest.webmanifest", srv.manifest)
 	// ファビコンとホーム画面のアイコン。HTML が最初に読む URL で差し替えたアイコンを返す。
 	// 設定がなければ 404 を返し、proxy が web の同梱のアイコンに回す
 	mux.HandleFunc("GET /favicon.svg", srv.brandingIcon)

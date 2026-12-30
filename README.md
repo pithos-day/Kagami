@@ -24,6 +24,7 @@ data/              server のユーザー情報（リポジトリには含めな
 | `/api/play/*`                 | server → transcoder                               |
 | `/api/kagami/*`               | server（予約した人・チューナーの使用状況）        |
 | `/socket.io/*`                | server → EPGStation                               |
+| `/manifest.webmanifest`       | server（アプリ名とアイコン）                      |
 | `/*`                          | web                                               |
 
 ## アカウント
@@ -58,6 +59,8 @@ HTTPS で開けるようにするには、ドメインの A レコードをサ�
 
 - Cloudflare の DNS を使い、Let's Encrypt の DNS-01 で自動で取る（`compose.https.yml`）
 - 自分で用意した証明書を置く（`compose.https-cert.yml`）
+
+HTTPS にすると、ホーム画面に追加してアプリのように開けます。
 
 BS/CS の表示（放送波の切り替えと、チャンネルを隠す設定）は、開発環境にアンテナがないため、実際の放送では確かめていません。
 

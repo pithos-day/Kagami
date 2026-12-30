@@ -5,6 +5,10 @@
     <!-- 設定（APP_ICON）で差し替えたアイコンも、proxy がこの 2 つの URL で返す。画像の形式は決まらないので type は付けない -->
     <link rel="icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- ホーム画面に追加したときの名前とアイコン。設定（APP_NAME・APP_ICON）で変わるので server が返す -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- アプリとして開いたときの枠の色。テーマに合わせて下のスクリプトと src/lib/theme.ts が変える -->
+    <meta name="theme-color" content="#ffffff" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- アプリ名は設定（APP_NAME）で変えられるので、読み込んでから付ける -->
     <title></title>
@@ -16,6 +20,7 @@
           stored === 'dark' ||
           (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#0a0a0a' : '#ffffff';
       } catch {}
     </script>
   </head>

@@ -1,9 +1,15 @@
 package server
 
 import (
+	"encoding/json"
+	"image"
+	_ "image/jpeg" // APP_ICON の大きさを読む
+	_ "image/png"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strconv"
 )
 
 // 表示名とアイコンの既定（設定がなければ Kagami のまま）
@@ -37,4 +43,64 @@ func (srv *Server) brandingIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, srv.cfg.AppIcon)
+}
+
+type manifestIcon struct {
+	Src     string `json:"src"`
+	Sizes   string `json:"sizes"`
+	Type    string `json:"type,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
+}
+
+// brandingIconURL は、差し替えたアイコンがあればその URL、なければ同梱のアイコン（apps/web/public）
+func (srv *Server) brandingIconURL() string {
+	if srv.cfg.AppIcon != "" {
+		return "/api/kagami/branding/icon"
+	}
+	return "/icon-192.png"
+}
+
+// manifest はホーム画面に追加してアプリとして開くための情報。ログイン画面でも読むのでログインは要らない
+func (srv *Server) manifest(w http.ResponseWriter, _ *http.Request) {
+	icons := []manifestIcon{
+		{Src: "/icon-192.png", Sizes: "192x192", Type: "image/png"},
+		{Src: "/icon-512.png", Sizes: "512x512", Type: "image/png"},
+		// 丸などに切り抜かれても欠けないよう余白を取ってあるので、同じ画像を使う
+		{Src: "/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
+	}
+	if srv.cfg.AppIcon != "" {
+		icons = []manifestIcon{{
+			Src:   srv.brandingIconURL(),
+			Sizes: iconSizes(srv.cfg.AppIcon),
+			Type:  mime.TypeByExtension(filepath.Ext(srv.cfg.AppIcon)),
+		}}
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "application/manifest+json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":               "/",
+		"name":             srv.appName(),
+		"short_name":       srv.appName(),
+		"lang":             "ja",
+		"start_url":        "/",
+		"scope":            "/",
+		"display":          "standalone",
+		"background_color": "#ffffff",
+		"theme_color":      "#ffffff",
+		"icons":            icons,
+	})
+}
+
+// iconSizes は manifest に書く画像の大きさ。SVG など、大きさを読めないものは any にする
+func iconSizes(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return "any"
+	}
+	defer f.Close()
+	c, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return "any"
+	}
+	return strconv.Itoa(c.Width) + "x" + strconv.Itoa(c.Height)
 }

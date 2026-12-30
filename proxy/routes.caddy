@@ -12,6 +12,11 @@
 		reverse_proxy server:8083
 	}
 
+	# ホーム画面に追加したときの名前とアイコン。設定（APP_NAME・APP_ICON）で変わるので server が返す
+	handle /manifest.webmanifest {
+		reverse_proxy server:8083
+	}
+
 	# ファビコンとホーム画面のアイコンは、差し替えたアイコン（APP_ICON）を server が返す。
 	# 設定がなければ server は 404 を返すので、web の同梱のアイコンに回す。
 	# 設定を変えたらすぐ変わるように、どちらもキャッシュを毎回確かめさせる

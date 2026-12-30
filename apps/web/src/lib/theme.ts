@@ -25,11 +25,13 @@ const themeSetting = createStoredStore<ThemeSetting>(
   { sync: true },
 );
 
+/** アプリとして開いたときの枠の色。index.css の --background と同じ */
+const THEME_COLOR = { light: '#ffffff', dark: '#0a0a0a' } as const;
+
 const apply = () => {
-  document.documentElement.dataset.theme = resolveTheme(
-    themeSetting.get(),
-    matchMedia(DARK_QUERY).matches,
-  );
+  const theme = resolveTheme(themeSetting.get(), matchMedia(DARK_QUERY).matches);
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
 };
 
 /** 起動時に一度呼ぶ。設定が変わったとき（ほかの端末で変えた値を読んだときも）と、「システムに合わせる」の間に OS の設定が変わったときに付け直す */

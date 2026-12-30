@@ -1,6 +1,8 @@
 package server
 
 import (
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,5 +66,33 @@ func TestBrandingIconAtFaviconPaths(t *testing.T) {
 		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" {
 			t.Fatalf("%s: ログインなしで設定したアイコンを返す: %d %s", path, res.StatusCode, res.Header.Get("Content-Type"))
 		}
+	}
+}
+
+func TestManifest(t *testing.T) {
+	read := func(cfg Config) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		(&Server{cfg: cfg}).manifest(rec, httptest.NewRequest("GET", "/manifest.webmanifest", nil))
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/manifest+json" {
+			t.Fatalf("%d %s", rec.Code, rec.Header().Get("Content-Type"))
+		}
+		return rec.Body.String()
+	}
+	if got := read(Config{}); !strings.Contains(got, `"name":"Kagami"`) || !strings.Contains(got, `"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"`) {
+		t.Fatalf("設定がなければ同梱のアイコン: %s", got)
+	}
+
+	dir := t.TempDir()
+	svg := filepath.Join(dir, "icon.svg")
+	os.WriteFile(svg, []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
+	if got := read(Config{AppName: "うちのテレビ", AppIcon: svg}); !strings.Contains(got, `"name":"うちのテレビ"`) || !strings.Contains(got, `"icons":[{"src":"/api/kagami/branding/icon","sizes":"any","type":"image/svg+xml"}]`) {
+		t.Fatalf("差し替えた SVG: %s", got)
+	}
+	f, _ := os.Create(filepath.Join(dir, "icon.png"))
+	png.Encode(f, image.NewGray(image.Rect(0, 0, 300, 300)))
+	f.Close()
+	if got := read(Config{AppIcon: f.Name()}); !strings.Contains(got, `"sizes":"300x300","type":"image/png"`) {
+		t.Fatalf("差し替えた PNG は大きさを書く: %s", got)
 	}
 }
