@@ -17,7 +17,8 @@
 		reverse_proxy server:8083
 	}
 
-	# ファビコンとホーム画面のアイコンは、差し替えたアイコン（APP_ICON）を server が返す。
+	# ファビコンとホーム画面のアイコンは、差し替えたアイコン（APP_ICON）を server が返す
+	# （iPhone が読めるよう、apple-touch-icon.png は PNG に変換する）。
 	# 設定がなければ server は 404 を返すので、web の同梱のアイコンに回す。
 	# 設定を変えたらすぐ変わるように、どちらもキャッシュを毎回確かめさせる
 	@icons path /favicon.svg /apple-touch-icon.png

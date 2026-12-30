@@ -135,7 +135,7 @@ func (srv *Server) testPush(w http.ResponseWriter, r *http.Request) {
 
 // sendPush は端末の 1 つに送る。もう無効な端末は登録から消す
 func (srv *Server) sendPush(ctx context.Context, sender *webpush.Sender, p store.PushSubscription, n notification) error {
-	n.Icon = srv.brandingIconURL()
+	n.Icon = srv.notificationIconURL()
 	payload, err := json.Marshal(n)
 	if err != nil {
 		return err

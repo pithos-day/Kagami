@@ -14,7 +14,8 @@ RUN for arch in arm64 amd64 arm; do \
     done
 
 FROM alpine:3.22
-RUN apk add --no-cache tzdata
+# rsvg-convert は、差し替えたアイコン（APP_ICON）からホーム画面用の PNG を作るのに使う
+RUN apk add --no-cache tzdata rsvg-convert
 COPY --from=build /kagami-server /usr/local/bin/kagami-server
 COPY --from=tv-agent /kagami-tv/ /usr/local/share/kagami-tv/
 ENTRYPOINT ["/usr/local/bin/kagami-server"]

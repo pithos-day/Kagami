@@ -3,6 +3,7 @@ package server
 import (
 	"image"
 	"image/png"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,10 +70,12 @@ func TestBrandingIconAtFaviconPaths(t *testing.T) {
 	}
 }
 
-func TestManifest(t *testing.T) {
+// 変換できないとき（コマンドがない、読めない画像）は、元の画像をそのまま書く
+func TestManifestWithoutConverter(t *testing.T) {
 	read := func(cfg Config) string {
 		t.Helper()
 		rec := httptest.NewRecorder()
+		cfg.IconConverter, cfg.Logger = "no-such-command", slog.New(slog.DiscardHandler)
 		(&Server{cfg: cfg}).manifest(rec, httptest.NewRequest("GET", "/manifest.webmanifest", nil))
 		if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/manifest+json" {
 			t.Fatalf("%d %s", rec.Code, rec.Header().Get("Content-Type"))

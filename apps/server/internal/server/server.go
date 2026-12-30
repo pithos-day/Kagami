@@ -58,6 +58,8 @@ type Config struct {
 	// AppName・AppIcon は画面に出すアプリ名とアイコンの画像（空なら Kagami のまま）
 	AppName string
 	AppIcon string
+	// IconConverter は AppIcon を PNG にするコマンド（空なら rsvg-convert）
+	IconConverter string
 	// HideAbout は「このアプリについて」のページを出さない
 	HideAbout bool
 	// Archive は録画を保存用の mp4 に自動でエンコードする。ArchiveDir は字幕と副音声の置き場所、
@@ -90,6 +92,7 @@ type Server struct {
 	transcoder        *httputil.ReverseProxy
 	client            *http.Client
 	usage             usageCache
+	iconFiles         iconCache
 	jikkyo            jikkyoCache
 	threads           threadCache
 	nicoCache         nicoUserCache
@@ -159,11 +162,12 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.HandleFunc("GET /api/auth/status", srv.status)
 	mux.HandleFunc("GET /api/kagami/branding", srv.branding)
 	mux.HandleFunc("GET /api/kagami/branding/icon", srv.brandingIcon)
+	mux.HandleFunc("GET /api/kagami/branding/icons/{file}", srv.brandingIconFile)
 	mux.HandleFunc("GET /manifest.webmanifest", srv.manifest)
 	// ファビコンとホーム画面のアイコン。HTML が最初に読む URL で差し替えたアイコンを返す。
 	// 設定がなければ 404 を返し、proxy が web の同梱のアイコンに回す
 	mux.HandleFunc("GET /favicon.svg", srv.brandingIcon)
-	mux.HandleFunc("GET /apple-touch-icon.png", srv.brandingIcon)
+	mux.HandleFunc("GET /apple-touch-icon.png", srv.appleTouchIcon)
 	mux.HandleFunc("POST /api/auth/setup", srv.setup)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/logout", srv.logout)

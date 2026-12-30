@@ -15,6 +15,9 @@ import (
 // 表示名とアイコンの既定（設定がなければ Kagami のまま）
 const defaultAppName = "Kagami"
 
+// brandingIconPath は差し替えたアイコンの元の画像
+const brandingIconPath = "/api/kagami/branding/icon"
+
 // branding は画面に出すアプリ名、アイコンを差し替えているか、「このアプリについて」を出すか。ログイン画面でも使うのでログインは要らない
 func (srv *Server) branding(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -52,12 +55,15 @@ type manifestIcon struct {
 	Purpose string `json:"purpose,omitempty"`
 }
 
-// brandingIconURL は、差し替えたアイコンがあればその URL、なければ同梱のアイコン（apps/web/public）
-func (srv *Server) brandingIconURL() string {
-	if srv.cfg.AppIcon != "" {
-		return "/api/kagami/branding/icon"
+// notificationIconURL は通知に出すアイコン。差し替えたアイコンがあればそれ、なければ同梱のアイコン（apps/web/public）
+func (srv *Server) notificationIconURL() string {
+	if srv.cfg.AppIcon == "" {
+		return "/icon-192.png"
 	}
-	return "/icon-192.png"
+	if files, version := srv.icons(); files != nil {
+		return iconFileURL("icon-192.png", version)
+	}
+	return brandingIconPath
 }
 
 // manifest はホーム画面に追加してアプリとして開くための情報。ログイン画面でも読むのでログインは要らない
@@ -68,9 +74,15 @@ func (srv *Server) manifest(w http.ResponseWriter, _ *http.Request) {
 		// 丸などに切り抜かれても欠けないよう余白を取ってあるので、同じ画像を使う
 		{Src: "/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
 	}
-	if srv.cfg.AppIcon != "" {
+	if files, version := srv.icons(); files != nil {
+		icons = []manifestIcon{
+			{Src: iconFileURL("icon-192.png", version), Sizes: "192x192", Type: "image/png"},
+			{Src: iconFileURL("icon-512.png", version), Sizes: "512x512", Type: "image/png"},
+			{Src: iconFileURL("maskable-512.png", version), Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
+		}
+	} else if srv.cfg.AppIcon != "" {
 		icons = []manifestIcon{{
-			Src:   srv.brandingIconURL(),
+			Src:   brandingIconPath,
 			Sizes: iconSizes(srv.cfg.AppIcon),
 			Type:  mime.TypeByExtension(filepath.Ext(srv.cfg.AppIcon)),
 		}}
