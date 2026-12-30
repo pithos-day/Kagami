@@ -54,7 +54,10 @@ docker compose up -d --build
 
 ブラウザで `http://<サーバー>:20003` を開きます（ポートは `.env` の `KAGAMI_PORT` で変えられます）。ホストに公開するのは proxy だけで、web・server・transcoder は compose のネットワークの中でだけ受けます。
 
-HTTPS で開けるようにするには、ドメインの A レコードをサーバーの LAN の IP に向け、`.env` に `KAGAMI_DOMAIN` などを書きます（`.env.example` の「HTTPS で公開する」）。証明書は Let's Encrypt の DNS-01 で取るので、サーバーをインターネットに公開する必要はありません。DNS は Cloudflare に対応しています。
+HTTPS で開けるようにするには、ドメインの A レコードをサーバーの LAN の IP に向け、`.env` に `KAGAMI_DOMAIN` などを書きます（`.env.example` の「HTTPS で公開する」）。サーバーをインターネットに公開する必要はありません。証明書は次のどちらかで用意します。
+
+- Cloudflare の DNS を使い、Let's Encrypt の DNS-01 で自動で取る（`compose.https.yml`）
+- 自分で用意した証明書を置く（`compose.https-cert.yml`）
 
 BS/CS の表示（放送波の切り替えと、チャンネルを隠す設定）は、開発環境にアンテナがないため、実際の放送では確かめていません。
 

@@ -1,0 +1,15 @@
+# 自分で用意した証明書で HTTPS にするときに compose.yml に重ねる（.env の COMPOSE_FILE=compose.yml:compose.https-cert.yml）。
+# Cloudflare の DNS で証明書を取るときは、代わりに compose.https.yml を使う
+services:
+  proxy:
+    ports:
+      - ${KAGAMI_HTTPS_PORT:-443}:443
+      # HTTP/3
+      - ${KAGAMI_HTTPS_PORT:-443}:443/udp
+    environment:
+      KAGAMI_DOMAIN: ${KAGAMI_DOMAIN:?KAGAMI_DOMAIN を .env に設定してください}
+      KAGAMI_TLS: files
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-fullchain.pem}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-privkey.pem}
+    volumes:
+      - ${TLS_DIR:?TLS_DIR を .env に設定してください}:/certs:ro

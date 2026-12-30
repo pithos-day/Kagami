@@ -80,3 +80,15 @@ jobs:
         run: docker compose config --quiet
         env:
           TRANSCODER_HWACCEL: software
+      - name: HTTPS（Cloudflare の DNS で証明書を取るとき）
+        run: docker compose config --quiet
+        env:
+          COMPOSE_FILE: compose.yml:compose.https.yml
+          KAGAMI_DOMAIN: tv.example.com
+          CLOUDFLARE_API_TOKEN: dummy
+      - name: HTTPS（自分で用意した証明書を使うとき）
+        run: docker compose config --quiet
+        env:
+          COMPOSE_FILE: compose.yml:compose.https-cert.yml
+          KAGAMI_DOMAIN: tv.example.com
+          TLS_DIR: /etc/kagami/certs

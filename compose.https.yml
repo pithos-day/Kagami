@@ -1,4 +1,5 @@
-# HTTPS で公開するときに compose.yml に重ねる（.env の COMPOSE_FILE=compose.yml:compose.https.yml）。
+# Cloudflare の DNS で証明書を取って HTTPS で公開するときに compose.yml に重ねる（.env の COMPOSE_FILE=compose.yml:compose.https.yml）。
+# 自分で用意した証明書を使うときは、代わりに compose.https-cert.yml を使う。
 # 443 を公開し、証明書を取るための設定を proxy に渡す
 services:
   proxy:
