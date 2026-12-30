@@ -73,6 +73,9 @@ func runAgent(ctx context.Context, st state, log *slog.Logger) error {
 	if cfg.cecEnabled() {
 		a.cec = newCEC(logf)
 	}
+	if a.cec != nil {
+		defer a.cec.watch(ctx, a.tvTurnedOff)()
+	}
 	log.Info("kagami-tv を起動します", "server", cfg.Server, "sha", short(sha), "cec", a.cec != nil)
 
 	// 起動したらまず新しい版を確かめる（server につながらなければ今のまま動く）
@@ -336,7 +339,7 @@ func (a *agent) checkVersions(ctx context.Context, page *cdp) error {
 	return nil
 }
 
-// follow は server から TV の状態を受け取り続ける。スマホで TV をつけたら、CEC で TV の電源を入れる。
+// follow は server から TV の状態を受け取り続ける。スマホで TV をつけた・消したら、CEC で TV の電源も変える。
 // つなぐたびに新しい版も確かめる（server を再起動したら、デプロイしたかもしれない）
 func (a *agent) follow(ctx context.Context, page *cdp) error {
 	for {
@@ -348,7 +351,10 @@ func (a *agent) follow(ctx context.Context, page *cdp) error {
 			known, power := false, false
 			err := a.k.events(ctx, token, a.upd.sha, func(tv tvState) {
 				if known && power != tv.Power && a.cec != nil {
-					a.cec.setPower(ctx, tv.Power)
+					// ページが切れて server がオフにしたときは、だれも消していないので TV は消さない
+					if tv.Power || tv.Connected {
+						a.cec.setPower(ctx, tv.Power)
+					}
 				}
 				known, power = true, tv.Power
 			})
@@ -365,6 +371,26 @@ func (a *agent) follow(ctx context.Context, page *cdp) error {
 		case <-a.tokenChanged:
 		case <-time.After(retryDelay):
 		}
+	}
+}
+
+// tvTurnedOff は、TV がリモコンなどで消されたことを server に知らせる。再生を止めて、チューナーを空けるため
+func (a *agent) tvTurnedOff(ctx context.Context) {
+	token := a.st.token()
+	if token == "" {
+		return
+	}
+	var err error
+	for range 3 {
+		if err = a.k.turnedOff(ctx, token); err == nil || errors.Is(err, errUnauthorized) {
+			break
+		}
+		if sleepCtx(ctx, retryDelay) != nil {
+			return
+		}
+	}
+	if err != nil {
+		a.log.Warn("TV が消えたことを server に知らせられません", "err", err)
 	}
 }
 

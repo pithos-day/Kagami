@@ -437,6 +437,28 @@ func TestTVAgent(t *testing.T) {
 		t.Fatalf("Bearer で自分の状態を読める: %d", code)
 	}
 
+	// TV がリモコンで消されたら、エージェントが知らせてオフにする
+	disconnect := e.connect()
+	if code, _ := e.control(e.member, `{"power":true,"channelId":5}`); code != 200 {
+		t.Fatalf("つける: %d", code)
+	}
+	if code, _ := e.do(anon, "POST", "/api/tv/agent/off", ""); code != 401 {
+		t.Fatalf("トークンがなければ断る: %d", code)
+	}
+	if v := e.view(); !v.Power {
+		t.Fatalf("断ったらオンのまま: %+v", v)
+	}
+	for range 2 { // オフのときに呼んでも何もしない
+		if code, body := bearer("POST", "/api/tv/agent/off"); code != 204 {
+			t.Fatalf("消えたことを知らせる: %d %s", code, body)
+		}
+		if v := e.view(); v.Power || v.ChannelID != 0 || v.Operator != nil {
+			t.Fatalf("オフになる: %+v", v)
+		}
+	}
+	disconnect()
+	e.waitView("ページが切れる", func(v tvView) bool { return !v.Connected })
+
 	// エージェントがつないでも、視聴用ページがつながっていることにはならない
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

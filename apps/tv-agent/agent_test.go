@@ -58,6 +58,8 @@ func fakeCEC(states []string, rawDenied bool) (*cec, *[]string) {
 		devices: []string{"/dev/cec0", "/dev/cec1"},
 		log:     func(string, ...any) {},
 		sleep:   func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+		// 切断のあとの待ちはテストごとに短くする
+		lostDelay: time.Hour,
 	}
 	c.exec = func(_ context.Context, bin string, args ...string) (string, error) {
 		dev, rest := args[1], args[2:]
@@ -100,6 +102,8 @@ func TestCECPowerOn(t *testing.T) {
 			[]string{cecOff, cecOff, cecNoClaim, cecOn}, false, []string{raw0, raw1, active, active}},
 		{"権限がなければ未登録の機器として送る",
 			[]string{cecOff, cecOn}, true, []string{raw0, plain0, raw1, plain1, active, active}},
+		{"消した直後で、つながっていても続けて切れたら、つけ直す",
+			[]string{cecOn, cecOn, cecOff, cecOn}, false, []string{plain1, active, raw0, raw1, active, active}},
 		{"つながらなければ入力は切り替えない", []string{cecOff}, false, []string{raw0, raw1}},
 	}
 	for _, tc := range cases {

@@ -1,6 +1,7 @@
 package main
 
 // HDMI-CEC。TV に名前（OSD 名）を名乗り、スマホから TV をつけたら、TV の電源を入れて入力をこの端末に切り替える。
+// スマホから消したら、この端末が映っているときだけ TV も消す。TV が消えたことは cec_watch.go で知る。
 // カーネルの CEC ドライバ（/dev/cec*）を v4l-utils の cec-ctl で使う。どちらかがなければ何もしない。
 //
 // 電源を切ると HDMI の接続（HPD）も切る TV がある。切れている間は物理アドレスも論理アドレスもなく、
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -34,6 +36,10 @@ const (
 	wakePoll    = 500 * time.Millisecond
 	// つながった直後の TV は入力の切り替えを聞き逃すことがあるので、これだけ待ってもう一度送る
 	resendDelay = 3 * time.Second
+	// つながっている TV に電源オンを送ったあと、切れないかを見ておく回数と間隔
+	// （消した直後につけ直すと、TV は消える途中で電源オンを聞き逃し、数秒後に接続を切る）
+	settleChecks = 8
+	settlePoll   = time.Second
 )
 
 // osdName は CEC で名乗る名前。アプリ名に使えない文字（日本語など）が入っていれば Kagami にする
@@ -80,8 +86,17 @@ type cec struct {
 	exec func(ctx context.Context, bin string, args ...string) (string, error)
 	// sleep は ctx が終わるまでか d だけ待つ
 	sleep func(ctx context.Context, d time.Duration) error
-	// cancelWake は動いている電源オンの処理を止める（なければ nil）
-	cancelWake context.CancelFunc
+	// listen は dev に届いた知らせを 1 行ずつ渡す（cec_watch.go）
+	listen func(ctx context.Context, dev string, onLine func(string)) error
+	// lostDelay は定数の lostDelay（テストで縮める）
+	lostDelay time.Duration
+	// cancelPower は動いている電源オン・オフの処理を止める（なければ nil）
+	cancelPower context.CancelFunc
+
+	mu sync.Mutex
+	// ports は口（/dev/cec*）ごとの状態。waking は電源を入れている途中か（mu で守る）
+	ports  map[string]*cecPort
+	waking bool
 }
 
 // newCEC は使える CEC の機器（HDMI の口ごとに 1 つ）。使えなければ nil
@@ -93,7 +108,7 @@ func newCEC(log func(msg string, args ...any)) *cec {
 	if len(devices) == 0 {
 		return nil
 	}
-	return &cec{devices: devices, log: log, exec: execCECCtl, sleep: sleepCtx}
+	return &cec{devices: devices, log: log, exec: execCECCtl, sleep: sleepCtx, listen: listenCECCtl, lostDelay: lostDelay}
 }
 
 func execCECCtl(ctx context.Context, bin string, args ...string) (string, error) {
@@ -145,18 +160,24 @@ func (c *cec) configure(ctx context.Context, appName string) {
 	c.log("CEC で名乗りました", "name", name)
 }
 
-// setPower はスマホで TV をつけた・消したときに呼ぶ。つけたら電源オンを裏で進め、途中で消したらやめる
+// setPower はスマホで TV をつけた・消したときに呼ぶ。TV の電源は裏で変え、途中で逆の操作をされたらやめる
 // （TV がつながるのを待つあいだも、server からの知らせを受け取り続けるため）
 func (c *cec) setPower(ctx context.Context, on bool) {
-	if c.cancelWake != nil {
-		c.cancelWake()
-		c.cancelWake = nil
+	if c.cancelPower != nil {
+		c.cancelPower()
 	}
+	ctx, c.cancelPower = context.WithCancel(ctx)
+	c.setWaking(on)
 	if !on {
+		go c.powerOff(ctx)
 		return
 	}
-	ctx, c.cancelWake = context.WithCancel(ctx)
-	go c.powerOn(ctx)
+	go func() {
+		c.powerOn(ctx)
+		if ctx.Err() == nil {
+			c.setWaking(false)
+		}
+	}()
 }
 
 // cecLink は TV につながっている口と、その物理アドレス
@@ -171,7 +192,9 @@ func (c *cec) powerOn(ctx context.Context) {
 			}
 		}
 		c.activate(ctx, links)
-		return
+		if c.staysLinked(ctx) {
+			return
+		}
 	}
 
 	// どの口もつながっていない。TV が電源を切って接続も切っているとみなし、どの口にも送って、つながるのを待つ
@@ -196,6 +219,19 @@ func (c *cec) powerOn(ctx context.Context) {
 	if ctx.Err() == nil {
 		c.log("電源オンを送りましたが、TV がつながりません。TV の HDMI の連動と、連動して電源を入れる設定を確かめてください")
 	}
+}
+
+// staysLinked は、つながっている TV がしばらく切れないかを見る。ctx が終わったときも true（続きはしない）
+func (c *cec) staysLinked(ctx context.Context) bool {
+	for range settleChecks {
+		if c.sleep(ctx, settlePoll) != nil {
+			return true
+		}
+		if len(c.links(ctx, false)) == 0 {
+			return ctx.Err() != nil
+		}
+	}
+	return true
 }
 
 // links は TV につながっている口。claimed なら、論理アドレスも取れている口だけにする
@@ -229,8 +265,12 @@ func (c *cec) wake(ctx context.Context, dev string) {
 // activate は TV の入力をこの端末に切り替える
 func (c *cec) activate(ctx context.Context, links []cecLink) {
 	for _, l := range links {
-		if out, err := c.send(ctx, cecCtl, l.dev, "--to", "15", "--active-source", "phys-addr="+l.addr); err != nil && ctx.Err() == nil {
-			c.log("TV の入力を切り替えられません", "device", l.dev, "err", err, "out", strings.TrimSpace(out))
+		if out, err := c.send(ctx, cecCtl, l.dev, "--to", "15", "--active-source", "phys-addr="+l.addr); err != nil {
+			if ctx.Err() == nil {
+				c.log("TV の入力を切り替えられません", "device", l.dev, "err", err, "out", strings.TrimSpace(out))
+			}
+			continue
 		}
+		c.setShown(l.dev, true)
 	}
 }

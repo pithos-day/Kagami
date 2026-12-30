@@ -540,18 +540,25 @@ func (srv *Server) startTVs() {
 }
 
 func (srv *Server) turnOffDisconnectedTV(tvID string) {
+	if err := srv.turnOffTV(tvID, "視聴用ページがつながらない"); err != nil {
+		srv.cfg.Logger.Warn("つながらない TV をオフにできません", "err", err)
+	}
+}
+
+// turnOffTV は、スマホからの操作ではなく reason のために TV をオフにする。オフなら何もしない
+func (srv *Server) turnOffTV(tvID, reason string) error {
 	tv, ok := srv.store.TV(tvID)
 	if !ok || !tv.Power {
-		return
+		return nil
 	}
 	if err := srv.store.SetTVState(tvID, store.TVState{}); err != nil {
-		srv.cfg.Logger.Warn("つながらない TV をオフにできません", "err", err)
-		return
+		return err
 	}
-	srv.cfg.Logger.Info("つながらない TV をオフにしました", "tv", tv.Name)
+	srv.cfg.Logger.Info("TV をオフにしました", "tv", tv.Name, "reason", reason)
 	srv.tvs.setNotice(tvID, "")
 	srv.tvs.setDatacast(tvID, false)
 	srv.tvs.changed()
+	return nil
 }
 
 // ---- 登録 ----

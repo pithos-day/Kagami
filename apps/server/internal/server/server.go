@@ -273,6 +273,7 @@ func newHandler(cfg Config, s *store.Store) (http.Handler, *Server) {
 	mux.HandleFunc("GET /api/tv/agent/manifest", srv.tvAgentManifest)
 	mux.HandleFunc("GET /api/tv/agent/install.sh", srv.tvAgentInstall)
 	mux.HandleFunc("GET /api/tv/agent/events", srv.tvAgentEvents)
+	mux.HandleFunc("POST /api/tv/agent/off", srv.tvAgentOff)
 	mux.HandleFunc("GET /api/tv/agent/{file}", srv.tvAgentBinary)
 	mux.Handle("GET /api/kagami/tvs", srv.requireUser(http.HandlerFunc(srv.listTVs)))
 	mux.Handle("GET /api/kagami/tvs/events", srv.requireUser(http.HandlerFunc(srv.tvEvents)))

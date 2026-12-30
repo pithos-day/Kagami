@@ -5,7 +5,8 @@ package server
 //   - 配布: server のイメージに入れたバイナリ（kagami-tv-<os>-<arch>）を配る。エージェントは自分の SHA-256 と
 //     manifest を比べ、違えば取り直して入れ替える。server をデプロイすればエージェントも同じ版にそろう
 //   - 導入: install.sh を端末で一度だけ流す（OS の依存、ユーザー、systemd のユニット、最初のバイナリ）
-//   - 接続: エージェントは TV のトークン（Bearer）で /api/tv/agent/events につなぎ、TV の状態を受け取る
+//   - 接続: エージェントは TV のトークン（Bearer）で /api/tv/agent/events につなぎ、TV の状態を受け取る。
+//     TV がリモコンなどで消されたら /api/tv/agent/off で知らせる
 
 import (
 	"crypto/sha256"
@@ -165,4 +166,18 @@ func (srv *Server) tvAgentEvents(w http.ResponseWriter, r *http.Request) {
 		return ch, func() { srv.tvs.unsubscribeAgent(ch, tv.ID) }
 	}
 	srv.serveTVEvents(w, r, attach, srv.selfSnapshot(tv.ID))
+}
+
+// tvAgentOff は、エージェントが CEC で TV が消えたと知ったときに呼ぶ。再生を止めてチューナーを空ける
+func (srv *Server) tvAgentOff(w http.ResponseWriter, r *http.Request) {
+	tv, ok := srv.currentTV(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "この TV は登録されていません")
+		return
+	}
+	if err := srv.turnOffTV(tv.ID, "TV が消された"); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

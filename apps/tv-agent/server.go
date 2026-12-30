@@ -27,6 +27,8 @@ type tvState struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Power bool   `json:"power"`
+	// Connected は視聴用ページが server につながっているか
+	Connected bool `json:"connected"`
 }
 
 type kagami struct {
@@ -86,6 +88,27 @@ func (k *kagami) self(ctx context.Context, token string) (tvState, error) {
 	}
 	defer res.Body.Close()
 	return tv, json.NewDecoder(res.Body).Decode(&tv)
+}
+
+// turnedOff は、TV が消えたので Kagami もオフにするよう server に頼む
+func (k *kagami) turnedOff(ctx context.Context, token string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, k.base+"/api/tv/agent/off", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := k.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusNoContent:
+		return nil
+	case http.StatusUnauthorized:
+		return errUnauthorized
+	}
+	return fmt.Errorf("/api/tv/agent/off: %s", res.Status)
 }
 
 // appName は TV（CEC）に出す名前の元。server でアプリ名を上書きしていればそれを使う
