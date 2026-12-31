@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/server/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
@@ -207,7 +208,7 @@ func (srv *Server) saveScene(ctx context.Context, id int64, saved savedScene) er
 		return err
 	}
 	// 画像を先に置く（場面だけ残って画像がない、を作らない）
-	if err := writeFileAtomic(srv.scenePath(id, ".jpg"), b); err != nil {
+	if err := atomicfile.Write(srv.scenePath(id, ".jpg"), b); err != nil {
 		return err
 	}
 	if err := writeJSONFile(srv.scenePath(id, ".json"), saved); err != nil {

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/server/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
@@ -104,7 +105,7 @@ func (srv *Server) putHistoryThumbnail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "サムネイルが大きすぎます")
 		return
 	}
-	if err := writeFileAtomic(srv.historyThumbnailPath(u.ID, id), body); err != nil {
+	if err := atomicfile.Write(srv.historyThumbnailPath(u.ID, id), body); err != nil {
 		srv.cfg.Logger.Error("履歴のサムネイルを保存できません", "err", err)
 		writeError(w, http.StatusInternalServerError, "サムネイルを保存できません")
 		return

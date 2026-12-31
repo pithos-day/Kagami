@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/server/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
@@ -86,7 +87,7 @@ func writeJSONFile(name string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
-	return writeFileAtomic(name, b)
+	return atomicfile.Write(name, b)
 }
 
 func exists(name string) bool {

@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pithos-day/kagami/apps/server/internal/atomicfile"
 	"github.com/pithos-day/kagami/apps/server/internal/store"
 )
 
@@ -573,7 +574,7 @@ func (srv *Server) putAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r.Context())
-	if err := writeFileAtomic(srv.avatarPath(u.ID), body); err != nil {
+	if err := atomicfile.Write(srv.avatarPath(u.ID), body); err != nil {
 		srv.cfg.Logger.Error("アイコンを保存できません", "err", err)
 		writeError(w, http.StatusInternalServerError, "アイコンを保存できません")
 		return
@@ -614,17 +615,6 @@ func (srv *Server) avatar(w http.ResponseWriter, r *http.Request) {
 	// URL に更新時刻を付けて読むので、長くキャッシュしてよい
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	_, _ = w.Write(b)
-}
-
-func writeFileAtomic(name string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-		return err
-	}
-	tmp := name + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, name)
 }
 
 func (srv *Server) status(w http.ResponseWriter, r *http.Request) {

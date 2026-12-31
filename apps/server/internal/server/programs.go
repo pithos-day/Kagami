@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/pithos-day/kagami/apps/server/internal/atomicfile"
 )
 
 // EPGStation は放送が終わった番組を消すので、番組表を前にさかのぼると空になる。
@@ -199,7 +201,7 @@ func (a *ProgramArchive) save() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(a.path, b)
+	return atomicfile.Write(a.path, b)
 }
 
 // fill は番組表に、残しておいた番組のうち now までに終わったもので startAt〜endAt にかかるものを足す。
