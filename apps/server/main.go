@@ -28,6 +28,15 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+// envOnOff は on か off の環境変数を読む
+func envOnOff(key, fallback string) (string, error) {
+	v := env(key, fallback)
+	if v != "on" && v != "off" {
+		return "", fmt.Errorf("%s は on / off のどちらか: %s", key, v)
+	}
+	return v, nil
+}
+
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	dataFile := filepath.Join(env("SERVER_DATA_DIR", "/data"), "kagami.json")
@@ -86,19 +95,19 @@ func run(logger *slog.Logger, dataFile string) error {
 	}
 
 	// 「このアプリについて」のページを出すか（on / off）
-	about := env("APP_ABOUT", "on")
-	if about != "on" && about != "off" {
-		return fmt.Errorf("APP_ABOUT は on / off のどちらか: %s", about)
+	about, err := envOnOff("APP_ABOUT", "on")
+	if err != nil {
+		return err
 	}
 
 	// 録画を保存用の mp4 に自動でエンコードするか（on / off）と、元の TS を残す時間
-	archive := env("ARCHIVE", "off")
-	if archive != "on" && archive != "off" {
-		return fmt.Errorf("ARCHIVE は on / off のどちらか: %s", archive)
+	archive, err := envOnOff("ARCHIVE", "off")
+	if err != nil {
+		return err
 	}
-	archiveExisting := env("ARCHIVE_EXISTING", "off")
-	if archiveExisting != "on" && archiveExisting != "off" {
-		return fmt.Errorf("ARCHIVE_EXISTING は on / off のどちらか: %s", archiveExisting)
+	archiveExisting, err := envOnOff("ARCHIVE_EXISTING", "off")
+	if err != nil {
+		return err
 	}
 	retentionHours, err := strconv.ParseFloat(env("ARCHIVE_TS_RETENTION_HOURS", "48"), 64)
 	if err != nil || retentionHours < 0 {
