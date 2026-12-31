@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from 'react-router';
+import { ErrorPage, NotFoundPage } from './components/ErrorPage.tsx';
 import { Layout } from './components/Layout.tsx';
 import { AboutPage } from './features/about/AboutPage.tsx';
 import { AccountPage } from './features/account/AccountPage.tsx';
@@ -36,143 +37,152 @@ import { NotificationsPage } from './features/settings/NotificationsPage.tsx';
 import { SettingsIndex, SettingsLayout } from './features/settings/SettingsLayout.tsx';
 import { RemotePage } from './features/tv/RemotePage.tsx';
 import { TvAppearancePage } from './features/tv/TvAppearancePage.tsx';
+import { TvErrorPage } from './features/tv/TvErrorPage.tsx';
 import { TvPage } from './features/tv/TvPage.tsx';
 import { hasExperimentalFeatures } from './lib/experimental.ts';
 
 export const router = createBrowserRouter([
   // テレビにつないだ端末で全画面に開く視聴用ページ。ログインせず、管理者が登録した TV のトークンで動く
-  { path: 'tv', element: <TvPage /> },
+  { path: 'tv', element: <TvPage />, errorElement: <TvErrorPage /> },
   {
     element: <Layout />,
+    errorElement: <ErrorPage />,
     children: [
-      { index: true, element: <HomePage /> },
-      { path: 'guide', element: <GuidePage /> },
-      // 検索は番組表に統合した
-      { path: 'search', element: <Navigate to="/guide" replace /> },
-      // ライブはトップページに統合した。チャンネルを選んだ視聴画面（/live/:channelId）は残す
-      { path: 'live', element: <Navigate to="/" replace /> },
-      { path: 'live/:channelId', element: <LivePage /> },
-      { path: 'reserves', element: <ReservesPage /> },
       {
-        path: 'reserves/rules',
-        element: (
-          <AdminOnly>
-            <RulesPage />
-          </AdminOnly>
-        ),
-      },
-      {
-        path: 'reserves/rules/new',
-        element: (
-          <AdminOnly>
-            <RuleEditPage />
-          </AdminOnly>
-        ),
-      },
-      {
-        path: 'reserves/rules/:ruleId',
-        element: (
-          <AdminOnly>
-            <RuleEditPage />
-          </AdminOnly>
-        ),
-      },
-      { path: 'recorded', element: <RecordedPage /> },
-      { path: 'recorded/mine', element: <RecordedCollectionPage kind="mine" /> },
-      { path: 'recorded/favorites', element: <RecordedCollectionPage kind="favorites" /> },
-      { path: 'recorded/favorites/clips', element: <FavoriteClipsPage /> },
-      { path: 'history', element: <HistoryPage /> },
-      // ゴミ箱は全員が使う（一般ユーザーは自分のクリップだけ。録画は server が管理者にだけ返す）
-      { path: 'recorded/trash', element: <TrashPage /> },
-      { path: 'recorded/clips', element: <ClipsPage /> },
-      { path: 'recorded/cm', element: <CmLibraryPage /> },
-      { path: 'clips/:clipId', element: <ClipPage /> },
-      { path: 'recorded/folders/:folderId', element: <RecordedFolderPage /> },
-      { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
-      // アカウントは設定のページに移した
-      { path: 'account', element: <Navigate to="/settings/account" replace /> },
-      {
-        path: 'settings',
-        element: <SettingsLayout />,
+        // 1 つの画面のエラーでは、ヘッダーを残してほかの画面へ移れるようにする
+        errorElement: <ErrorPage />,
         children: [
-          { index: true, element: <SettingsIndex /> },
-          { path: 'account', element: <AccountPage /> },
-          { path: 'appearance', element: <AppearancePage /> },
-          { path: 'channels', element: <ChannelsPage /> },
-          { path: 'notifications', element: <NotificationsPage /> },
-          { path: 'keyboard', element: <KeyboardPage /> },
+          { index: true, element: <HomePage /> },
+          { path: 'guide', element: <GuidePage /> },
+          // 検索は番組表に統合した
+          { path: 'search', element: <Navigate to="/guide" replace /> },
+          // ライブはトップページに統合した。チャンネルを選んだ視聴画面（/live/:channelId）は残す
+          { path: 'live', element: <Navigate to="/" replace /> },
+          { path: 'live/:channelId', element: <LivePage /> },
+          { path: 'reserves', element: <ReservesPage /> },
           {
-            path: 'storage',
+            path: 'reserves/rules',
             element: (
               <AdminOnly>
-                <StoragePage />
+                <RulesPage />
               </AdminOnly>
             ),
           },
           {
-            path: 'history',
+            path: 'reserves/rules/new',
             element: (
               <AdminOnly>
-                <HistorySettingsPage />
+                <RuleEditPage />
               </AdminOnly>
             ),
           },
           {
-            path: 'on-air',
+            path: 'reserves/rules/:ruleId',
             element: (
               <AdminOnly>
-                <OnAirSettingsPage />
+                <RuleEditPage />
               </AdminOnly>
             ),
           },
+          { path: 'recorded', element: <RecordedPage /> },
+          { path: 'recorded/mine', element: <RecordedCollectionPage kind="mine" /> },
+          { path: 'recorded/favorites', element: <RecordedCollectionPage kind="favorites" /> },
+          { path: 'recorded/favorites/clips', element: <FavoriteClipsPage /> },
+          { path: 'history', element: <HistoryPage /> },
+          // ゴミ箱は全員が使う（一般ユーザーは自分のクリップだけ。録画は server が管理者にだけ返す）
+          { path: 'recorded/trash', element: <TrashPage /> },
+          { path: 'recorded/clips', element: <ClipsPage /> },
+          { path: 'recorded/cm', element: <CmLibraryPage /> },
+          { path: 'clips/:clipId', element: <ClipPage /> },
+          { path: 'recorded/folders/:folderId', element: <RecordedFolderPage /> },
+          { path: 'recorded/:recordedId', element: <RecordedDetailPage /> },
+          // アカウントは設定のページに移した
+          { path: 'account', element: <Navigate to="/settings/account" replace /> },
           {
-            path: 'encoding',
-            element: (
-              <AdminOnly>
-                <EncodingPage />
-              </AdminOnly>
-            ),
+            path: 'settings',
+            element: <SettingsLayout />,
+            children: [
+              { index: true, element: <SettingsIndex /> },
+              { path: 'account', element: <AccountPage /> },
+              { path: 'appearance', element: <AppearancePage /> },
+              { path: 'channels', element: <ChannelsPage /> },
+              { path: 'notifications', element: <NotificationsPage /> },
+              { path: 'keyboard', element: <KeyboardPage /> },
+              {
+                path: 'storage',
+                element: (
+                  <AdminOnly>
+                    <StoragePage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'history',
+                element: (
+                  <AdminOnly>
+                    <HistorySettingsPage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'on-air',
+                element: (
+                  <AdminOnly>
+                    <OnAirSettingsPage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'encoding',
+                element: (
+                  <AdminOnly>
+                    <EncodingPage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'users',
+                element: (
+                  <AdminOnly>
+                    <UsersPage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'antenna',
+                element: (
+                  <AdminOnly>
+                    <AntennaPage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'cm',
+                element: (
+                  <AdminOnly>
+                    <CmSettingsPage />
+                  </AdminOnly>
+                ),
+              },
+              {
+                path: 'experimental',
+                // 試験的な機能が 1 つもないときはメニューに出さないので、直接開いたときも設定の最初へ飛ばす
+                element: hasExperimentalFeatures() ? (
+                  <ExperimentalPage />
+                ) : (
+                  <Navigate to="/settings" replace />
+                ),
+              },
+            ],
           },
-          {
-            path: 'users',
-            element: (
-              <AdminOnly>
-                <UsersPage />
-              </AdminOnly>
-            ),
-          },
-          {
-            path: 'antenna',
-            element: (
-              <AdminOnly>
-                <AntennaPage />
-              </AdminOnly>
-            ),
-          },
-          {
-            path: 'cm',
-            element: (
-              <AdminOnly>
-                <CmSettingsPage />
-              </AdminOnly>
-            ),
-          },
-          {
-            path: 'experimental',
-            // 試験的な機能が 1 つもないときはメニューに出さないので、直接開いたときも設定の最初へ飛ばす
-            element: hasExperimentalFeatures() ? (
-              <ExperimentalPage />
-            ) : (
-              <Navigate to="/settings" replace />
-            ),
-          },
+          { path: 'about', element: <AboutPage /> },
+          // スマホから TV を操作するページ
+          { path: 'remote', element: <RemotePage /> },
+          { path: 'remote/:tvId', element: <RemotePage /> },
+          { path: 'remote/:tvId/appearance', element: <TvAppearancePage /> },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
-      { path: 'about', element: <AboutPage /> },
-      // スマホから TV を操作するページ
-      { path: 'remote', element: <RemotePage /> },
-      { path: 'remote/:tvId', element: <RemotePage /> },
-      { path: 'remote/:tvId/appearance', element: <TvAppearancePage /> },
     ],
   },
 ]);

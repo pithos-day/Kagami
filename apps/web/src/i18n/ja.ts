@@ -1036,6 +1036,15 @@ export const ja = {
   'load.updated': 'アプリが更新されました。再読み込みしてください。',
   'load.failed': '画面の一部を読み込めませんでした。接続を確かめて、再読み込みしてください。',
 
+  // エラーの画面
+  'error.page.title': 'エラーが発生しました',
+  'error.page.description':
+    '画面を表示できませんでした。再読み込みしても直らないときは、トップへ戻ってください。',
+  'error.page.home': 'トップへ戻る',
+  'error.notFound.title': 'ページが見つかりません',
+  'error.notFound.description': 'URL が間違っているか、ページがなくなっています。',
+  'tv.error.reloading': '自動で再読み込みします。',
+
   // エラー。error.no… は、起きないはずの状態（プログラムの誤り）のときだけ出る
   'error.noRoot': '#root が見つかりません',
   'error.adminOnly': 'この操作は管理者だけができます',
