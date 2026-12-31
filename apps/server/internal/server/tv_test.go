@@ -865,11 +865,40 @@ func TestTVPreferences(t *testing.T) {
 }
 
 // 同じコードで同時に登録しても、TV を作るのは 1 つだけ。押さえた登録待ちは、TV を作る間に期限が切れない
+func TestPairingLimitPerClient(t *testing.T) {
+	var h tvHub
+	h.init()
+	now := time.Now()
+	start := func(client string, at time.Time) *tvPairing {
+		t.Helper()
+		_, p, err := h.newPairing(client, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	living := start("192.0.2.1", now)
+	claimed := start("192.0.2.2", now)
+	h.claimPairing(claimed.code, now)
+	oldest := start("192.0.2.2", now)
+	var last *tvPairing
+	for i := range maxTVPairingPerClient {
+		last = start("192.0.2.2", now.Add(time.Duration(i+1)*time.Second))
+	}
+	waiting := map[*tvPairing]bool{}
+	for _, p := range h.pairings {
+		waiting[p] = true
+	}
+	if !waiting[living] || !waiting[claimed] || !waiting[last] || waiting[oldest] || len(waiting) != maxTVPairingPerClient+2 {
+		t.Fatalf("同じ端末の、登録し始めていない古いものだけを取り消す: %d", len(waiting))
+	}
+}
+
 func TestClaimPairingOnce(t *testing.T) {
 	var h tvHub
 	h.init()
 	now := time.Now()
-	_, p, err := h.newPairing(now)
+	_, p, err := h.newPairing("192.0.2.1", now)
 	if err != nil {
 		t.Fatal(err)
 	}

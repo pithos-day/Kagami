@@ -32,9 +32,10 @@ const (
 	tvCookieName = "kagami_tv"
 	// TV は置きっぱなしなので、登録し直さなくて済むよう長くする（消すときは管理者が登録を消す）
 	tvCookieTTL = 10 * 365 * 24 * time.Hour
-	// 登録用のコードの有効期間と、同時に出せる数
-	tvPairingTTL = 10 * time.Minute
-	maxTVPairing = 16
+	// 登録用のコードの有効期間と、同時に出せる数（全体と、1 台の端末から）
+	tvPairingTTL          = 10 * time.Minute
+	maxTVPairing          = 128
+	maxTVPairingPerClient = 8
 	// SSE の接続を保つために送る空のイベントの間隔
 	tvKeepAlive = 25 * time.Second
 	// 録画中のチャンネルへ移すかを決めるときの、チューナーと録画の問い合わせの時間切れ
@@ -254,6 +255,8 @@ type tvAgentView struct {
 type tvPairing struct {
 	code    string
 	expires time.Time
+	// client はコードを出した端末（clientIP）
+	client string
 	// 管理者が登録したら、TV が次に聞きに来たときに渡すトークン
 	token string
 	// claimed は管理者が登録し始めた（同じコードで TV を 2 つ作らないよう、TV を作る前に立てる）
@@ -466,14 +469,24 @@ func (h *tvHub) setNotice(tvID, notice string) {
 	h.mu.Unlock()
 }
 
-// newPairing は TV の画面に出す 6 桁のコードを作る
-func (h *tvHub) newPairing(now time.Time) (string, *tvPairing, error) {
+// newPairing は client の TV の画面に出す 6 桁のコードを作る。
+// ログインしていなくても呼べるので、1 台で枠を埋められないよう、同じ端末から出しすぎたら古いものを取り消す
+func (h *tvHub) newPairing(client string, now time.Time) (string, *tvPairing, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	var waiting []string
 	for id, p := range h.pairings {
-		if now.After(p.expires) {
+		switch {
+		case now.After(p.expires):
 			delete(h.pairings, id)
+		case p.client == client && !p.claimed:
+			waiting = append(waiting, id)
 		}
+	}
+	if len(waiting) >= maxTVPairingPerClient {
+		delete(h.pairings, slices.MinFunc(waiting, func(a, b string) int {
+			return h.pairings[a].expires.Compare(h.pairings[b].expires)
+		}))
 	}
 	if len(h.pairings) >= maxTVPairing {
 		return "", nil, errors.New("登録の待ちが多すぎます。しばらくしてからやり直してください")
@@ -487,7 +500,7 @@ func (h *tvHub) newPairing(now time.Time) (string, *tvPairing, error) {
 		if h.findPairingLocked(code, now) != nil {
 			continue
 		}
-		p := &tvPairing{code: code, expires: now.Add(tvPairingTTL)}
+		p := &tvPairing{code: code, client: client, expires: now.Add(tvPairingTTL)}
 		id := newSecret()
 		h.pairings[id] = p
 		return id, p, nil
@@ -564,8 +577,8 @@ func (srv *Server) turnOffTV(tvID, reason string) error {
 // ---- 登録 ----
 
 // startTVPairing は視聴用ページが最初に呼ぶ。画面に出すコードと、登録されたかを聞くための ID を返す
-func (srv *Server) startTVPairing(w http.ResponseWriter, _ *http.Request) {
-	id, p, err := srv.tvs.newPairing(time.Now())
+func (srv *Server) startTVPairing(w http.ResponseWriter, r *http.Request) {
+	id, p, err := srv.tvs.newPairing(clientIP(r), time.Now())
 	if err != nil {
 		writeError(w, http.StatusTooManyRequests, err.Error())
 		return
