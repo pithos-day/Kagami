@@ -5,11 +5,11 @@ import {
   useUpdateStorageLimit,
 } from '../../api/kagami/storage.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
-import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
 import { StorageSummary } from '../recorded/StorageStatus.tsx';
+import { SaveFooter } from './SaveFooter.tsx';
 
 const GB = 1000 ** 3;
 
@@ -38,16 +38,7 @@ export const StorageSettings = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         footer={
-          <>
-            {update.isSuccess && (
-              <span className="mr-auto text-sm text-muted-foreground">
-                {t('appSettings.saved')}
-              </span>
-            )}
-            <Button type="submit" disabled={!limit || invalid || update.isPending}>
-              {t('appSettings.save')}
-            </Button>
-          </>
+          <SaveFooter saved={update.isSuccess} disabled={!limit || invalid || update.isPending} />
         }
       >
         <StorageSummary />

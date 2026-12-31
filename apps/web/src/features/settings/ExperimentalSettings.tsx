@@ -4,8 +4,8 @@ import {
   useUpdateExperimentalSettings,
 } from '../../api/kagami/experimental.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
-import { Button } from '../../components/ui/button.tsx';
 import { t } from '../../i18n/index.ts';
+import { SaveFooter } from './SaveFooter.tsx';
 
 /** 試験的な機能をアプリ全体で有効にするか */
 export const ExperimentalSettings = () => {
@@ -27,19 +27,10 @@ export const ExperimentalSettings = () => {
       <SettingsPanel
         title={t('experimental.admin.app')}
         footer={
-          <>
-            {update.isSuccess && (
-              <span className="mr-auto text-sm text-muted-foreground">
-                {t('appSettings.saved')}
-              </span>
-            )}
-            <Button
-              type="submit"
-              disabled={enabled === undefined || enabled === current || update.isPending}
-            >
-              {t('appSettings.save')}
-            </Button>
-          </>
+          <SaveFooter
+            saved={update.isSuccess}
+            disabled={enabled === undefined || enabled === current || update.isPending}
+          />
         }
       >
         {settings.error && <p className="error m-0">{settings.error.message}</p>}

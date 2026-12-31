@@ -5,7 +5,6 @@ import {
   useUpdateCmSettings,
 } from '../../api/kagami/cmSettings.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
-import { Button } from '../../components/ui/button.tsx';
 import { Input } from '../../components/ui/input.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
@@ -14,6 +13,7 @@ import {
   CM_SETTINGS_RANGE,
   type CmSettingsNumberField,
 } from '../../lib/cmSettings.ts';
+import { SaveFooter } from './SaveFooter.tsx';
 
 type Texts = Record<CmSettingsNumberField, string>;
 
@@ -109,16 +109,10 @@ export const CmSettings = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         footer={
-          <>
-            {update.isSuccess && !changed && (
-              <span className="mr-auto text-sm text-muted-foreground">
-                {t('appSettings.saved')}
-              </span>
-            )}
-            <Button type="submit" disabled={!changed || update.isPending}>
-              {t('appSettings.save')}
-            </Button>
-          </>
+          <SaveFooter
+            saved={update.isSuccess && !changed}
+            disabled={!changed || update.isPending}
+          />
         }
       >
         {settings.error && <p className="error m-0">{settings.error.message}</p>}

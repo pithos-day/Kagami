@@ -1,9 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { useHistorySettings, useUpdateHistorySettings } from '../../api/kagami/history.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
-import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
+import { SaveFooter } from './SaveFooter.tsx';
 
 /** 選べる保持期間（日）。0 は無制限 */
 const RETENTION_DAYS = [7, 30, 90, 180, 365, 0] as const;
@@ -29,19 +29,10 @@ export const HistorySettings = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         footer={
-          <>
-            {update.isSuccess && (
-              <span className="mr-auto text-sm text-muted-foreground">
-                {t('appSettings.saved')}
-              </span>
-            )}
-            <Button
-              type="submit"
-              disabled={days === undefined || days === current || update.isPending}
-            >
-              {t('appSettings.save')}
-            </Button>
-          </>
+          <SaveFooter
+            saved={update.isSuccess}
+            disabled={days === undefined || days === current || update.isPending}
+          />
         }
       >
         {settings.error && <p className="error m-0">{settings.error.message}</p>}

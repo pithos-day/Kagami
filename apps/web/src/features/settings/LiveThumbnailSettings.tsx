@@ -6,9 +6,9 @@ import {
   useUpdateLiveThumbnailSettings,
 } from '../../api/kagami/liveThumbnails.ts';
 import { SettingsPanel } from '../../components/SettingsPanel.tsx';
-import { Button } from '../../components/ui/button.tsx';
 import { Label } from '../../components/ui/label.tsx';
 import { t } from '../../i18n/index.ts';
+import { SaveFooter } from './SaveFooter.tsx';
 
 /**
  * 放送中の番組の一覧に出すサムネイルを集めるか。
@@ -32,19 +32,10 @@ export const LiveThumbnailSettings = () => {
     <form onSubmit={submit}>
       <SettingsPanel
         footer={
-          <>
-            {update.isSuccess && (
-              <span className="mr-auto text-sm text-muted-foreground">
-                {t('appSettings.saved')}
-              </span>
-            )}
-            <Button
-              type="submit"
-              disabled={mode === undefined || mode === current || update.isPending}
-            >
-              {t('appSettings.save')}
-            </Button>
-          </>
+          <SaveFooter
+            saved={update.isSuccess}
+            disabled={mode === undefined || mode === current || update.isPending}
+          />
         }
       >
         {settings.error && <p className="error m-0">{settings.error.message}</p>}
