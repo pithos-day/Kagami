@@ -20,6 +20,7 @@ import {
 } from '../../components/ui/dropdown-menu.tsx';
 import { type MessageKey, t } from '../../i18n/index.ts';
 import { copyText } from '../../lib/clipboard.ts';
+import { useFlashNotice } from '../../lib/useFlashNotice.ts';
 import type { PlaybackHandle } from '../player/playbackHandle.tsx';
 import { beforeProgramSetting } from '../player/playerPrefs.ts';
 import { formatClock, formatProgramTime, type Range, rangesFrom } from '../player/timeline.ts';
@@ -44,7 +45,7 @@ import { loadCommentFonts, measureCommentLines, resetTextMeasure } from './textM
 /** 再生位置に合わせて描き直す間隔 */
 const TICK_MS = 500;
 /** 「コピーしました」を出しておく時間 */
-const NOTICE_MS = 1500;
+const COPIED_NOTICE_MS = 1500;
 /** 見えている行の上下に余分に描く行の数（速くスクロールしても空白が見えないように） */
 const OVERSCAN = 15;
 /** 本文を折り返さず 1 行で切る画面の幅（行の max-sm:truncate と同じ） */
@@ -202,14 +203,7 @@ export const CommentList = ({
     rowSizes.current = { comments: feed.comments, layout: '', sizes: new Map() };
   }
 
-  const [notice, setNotice] = useState<string>();
-  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
-  const flash = useCallback((message: string) => {
-    setNotice(message);
-    clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
-  }, []);
+  const [notice, flash] = useFlashNotice(COPIED_NOTICE_MS);
 
   return (
     <section

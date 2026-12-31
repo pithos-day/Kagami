@@ -1,10 +1,11 @@
 import { cn } from 'cn';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { t } from '../../i18n/index.ts';
 import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
 import { bindingLabel } from '../../lib/shortcuts.ts';
 import { createStoredFlag } from '../../lib/storedStore.ts';
+import { useFlashNotice } from '../../lib/useFlashNotice.ts';
 import type { Remote } from './DataBroadcast.tsx';
 import {
   dataButtonAction,
@@ -17,9 +18,6 @@ import {
 
 /** リモコンのボタンを並べているか。最初はたたんでおく（この端末だけに覚える） */
 const expandedSetting = createStoredFlag('kagami.datacast.remoteExpanded');
-
-/** 押せない理由を出しておく時間 */
-const NOTICE_MS = 3000;
 
 const COLORS = [
   { key: RemoteKey.Blue, className: 'bg-blue-600 text-white' },
@@ -66,14 +64,7 @@ export const DataRemote = ({
 }) => {
   const expanded = expandedSetting.use();
   const bindings = useShortcutBindings();
-  const [notice, setNotice] = useState<string>();
-  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
-  const flash = useCallback((message: string) => {
-    setNotice(message);
-    clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
-  }, []);
+  const [notice, flash] = useFlashNotice();
 
   const key = (code: number, content: ReactNode, className?: string) => {
     const reason = remoteKeyDisabledReason(code, remote);

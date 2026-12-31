@@ -33,6 +33,7 @@ import {
   transportLabel,
   transportPointLabel,
 } from '../../lib/tvTransport.ts';
+import { useFlashNotice } from '../../lib/useFlashNotice.ts';
 import { useNow } from '../../lib/useNow.ts';
 import {
   CenterControls,
@@ -50,8 +51,6 @@ import {
   type ToggleSetting,
 } from '../player/SettingsMenu.tsx';
 
-/** 押せないボタンを押したときの理由を出しておく時間 */
-const NOTICE_MS = 3000;
 /** キーで音量を上げ下げする幅（%） */
 const VOLUME_STEP = 5;
 
@@ -131,14 +130,7 @@ export const TvControlBar = ({
   }, [pending, transport, receivedAt, now]);
   // 音量のつまみを動かしているあいだは手元の値を出し、離したときに送る
   const [volume, setVolume] = useState<number>();
-  const [notice, setNotice] = useState<string>();
-  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
-  const flash = (message: string) => {
-    setNotice(message);
-    clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
-  };
+  const [notice, flash] = useFlashNotice();
 
   const { settings } = tv;
   const live = !tv.recorded;

@@ -30,11 +30,12 @@ import {
 } from '../../lib/shortcuts.ts';
 import type { Span } from '../../lib/span.ts';
 import { useElementHeight } from '../../lib/useElementHeight.ts';
+import { useFlashNotice } from '../../lib/useFlashNotice.ts';
 import { useWatchHistory } from '../history/useWatchHistory.ts';
 import { BroadcastClock } from './BroadcastClock.tsx';
 import { useCmAutoSkip, useCmEffect } from './cmPlayback.ts';
 import { CenterControls, IconButton, VolumeControl } from './controlButtons.tsx';
-import { useControlsVisibility, useFlashNotice } from './controlsVisibility.ts';
+import { useControlsVisibility } from './controlsVisibility.ts';
 import { toggleFullscreen, useIsFullscreen, useResumeAfterIosFullscreen } from './fullscreen.ts';
 import type { Media } from './HlsVideo.tsx';
 import { usePip } from './pip.tsx';
