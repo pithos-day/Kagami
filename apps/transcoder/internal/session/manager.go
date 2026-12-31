@@ -37,7 +37,7 @@ type Pipeline interface {
 	Stop()
 	// 録画の実際の開始位置（秒）。ライブは 0
 	StartPosition() float64
-	// ライブの受信状況。録画は nil
+	// ライブ（と録画中のファイルからの feed）の受信状況。録画の再生は nil
 	Signal() *media.Signal
 	// データ放送のパケットの配り先。録画は nil
 	Datacast() *datacast.Hub

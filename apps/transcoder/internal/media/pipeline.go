@@ -66,7 +66,7 @@ type Pipeline struct {
 	done      chan struct{}
 	cancel    context.CancelFunc
 
-	// signal はライブの受信状況。録画では nil
+	// signal はライブ（と録画中のファイルからの feed）の受信状況。録画の再生では nil
 	signal *SignalMeter
 	// feed は録画中のファイルからライブの巻き戻し用のセグメントを作るとき
 	feed *Feed
@@ -96,7 +96,7 @@ func (p *Pipeline) setErr(err error)      { p.mu.Lock(); p.err = err; p.mu.Unloc
 // StartPosition は録画の実際の開始位置（秒）。バイト位置で読み始めるので、指定した位置と少しずれる
 func (p *Pipeline) StartPosition() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.start }
 
-// Signal はライブの受信状況。録画では nil
+// Signal はライブ（と録画中のファイルからの feed）の受信状況。録画の再生では nil
 func (p *Pipeline) Signal() *Signal {
 	if p.signal == nil {
 		return nil
@@ -143,10 +143,9 @@ func (rt Runtime) Start(src Source, q Quality, dir string) *Pipeline {
 func (rt Runtime) start(src Source, q Quality, dir string, feed *Feed) *Pipeline {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Pipeline{dir: dir, ready: make(chan struct{}), done: make(chan struct{}), cancel: cancel, feed: feed}
-	if src.Kind == Live {
-		p.signal = NewSignalMeter()
-	}
+	// 録画中のチャンネルは、ライブで見るときも feed を使う。受信で欠けたパケットは録画のファイルでも欠けているので、同じように測れる
 	if src.Kind == Live || feed != nil {
+		p.signal = NewSignalMeter()
 		p.datacast = datacast.NewHub()
 	}
 	go func() {
