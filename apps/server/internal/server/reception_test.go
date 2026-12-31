@@ -35,7 +35,7 @@ func TestReceptionMarks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			l := NewLiveThumbnails()
+			l := newReceptionLog()
 			for _, s := range c.samples {
 				l.record(s)
 			}
@@ -53,8 +53,8 @@ func TestReceptionMarks(t *testing.T) {
 	}
 }
 
-func TestLiveThumbnailsKeepsRecentSamples(t *testing.T) {
-	l := NewLiveThumbnails()
+func TestReceptionLogKeepsRecentSamples(t *testing.T) {
+	l := newReceptionLog()
 	for i := range receptionKeep + 2 {
 		l.record(receptionSample{ChannelID: 1, At: int64(i), OK: true, Tuner: "T1"})
 	}
@@ -68,7 +68,7 @@ func TestLiveThumbnailsKeepsRecentSamples(t *testing.T) {
 		t.Fatalf("チューナーが分からない失敗: %+v %+v", l.byTuner, l.recent)
 	}
 	// 放送が終わったチャンネルの受信状況は捨てる
-	l.forgetReception(func(id int64) bool { return id != 1 })
+	l.forget(func(id int64) bool { return id != 1 })
 	if len(l.recent) != 0 || len(l.byTuner) != 0 {
 		t.Fatalf("放送が終わったあと: %+v %+v", l.recent, l.byTuner)
 	}

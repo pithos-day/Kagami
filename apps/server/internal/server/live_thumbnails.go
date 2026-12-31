@@ -41,16 +41,12 @@ const (
 	liveThumbnailTimeout = 20 * time.Second
 )
 
-// LiveThumbnails は集めたサムネイル（チャンネル ID → JPEG と取った時刻）と、取ったときの受信状況
+// LiveThumbnails は集めたサムネイル（チャンネル ID → JPEG と取った時刻）
 type LiveThumbnails struct {
 	mu    sync.Mutex
 	items map[int64]liveThumbnail
-	// チャンネル ID → 直近の受信状況（古い順、receptionKeep 件まで）。続けて悪いときに一覧へ印を出す
-	recent map[int64][]receptionSample
-	// 一覧に印を出しているチャンネル（receptionMarked）
-	marked map[int64]bool
-	// チャンネルとチューナーの組 → 最後の受信状況。どのチューナーが悪いかを管理者に見せる
-	byTuner map[receptionKey]receptionSample
+	// reception は取るついでに測った受信状況
+	reception *receptionLog
 }
 
 type liveThumbnail struct {
@@ -60,10 +56,8 @@ type liveThumbnail struct {
 
 func NewLiveThumbnails() *LiveThumbnails {
 	return &LiveThumbnails{
-		items:   map[int64]liveThumbnail{},
-		recent:  map[int64][]receptionSample{},
-		marked:  map[int64]bool{},
-		byTuner: map[receptionKey]receptionSample{},
+		items:     map[int64]liveThumbnail{},
+		reception: newReceptionLog(),
 	}
 }
 
@@ -91,14 +85,12 @@ func (l *LiveThumbnails) prune(keep func(channelID int64, t liveThumbnail) bool)
 	}
 }
 
-// clear は集めたものを全部捨てる（集めるのを止めたとき）
+// clear は集めたものを、受信状況も含めて全部捨てる（集めるのを止めたとき）
 func (l *LiveThumbnails) clear() {
+	l.reception.clear()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	clear(l.items)
-	clear(l.recent)
-	clear(l.marked)
-	clear(l.byTuner)
 }
 
 type liveThumbnailInfo struct {
@@ -128,7 +120,7 @@ func (srv *Server) liveThumbnails(w http.ResponseWriter, _ *http.Request) {
 	if srv.cfg.LiveThumbnails != nil {
 		now := time.Now()
 		res = srv.cfg.LiveThumbnails.list(now)
-		warnings = srv.cfg.LiveThumbnails.warnings(now)
+		warnings = srv.cfg.LiveThumbnails.reception.warnings(now)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"thumbnails": res, "reception": warnings})
 }
@@ -137,7 +129,7 @@ func (srv *Server) liveThumbnails(w http.ResponseWriter, _ *http.Request) {
 func (srv *Server) receptionSamples(w http.ResponseWriter, _ *http.Request) {
 	samples := []receptionSample{}
 	if srv.cfg.LiveThumbnails != nil {
-		samples = srv.cfg.LiveThumbnails.samples(time.Now())
+		samples = srv.cfg.LiveThumbnails.reception.samples(time.Now())
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"samples": samples})
 }
@@ -242,7 +234,7 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 		_, ok := k.onAir[id]
 		return ok && now.Sub(t.at) < liveThumbnailMaxAge
 	})
-	k.cache.forgetReception(func(id int64) bool {
+	k.cache.reception.forget(func(id int64) bool {
 		_, ok := k.onAir[id]
 		return ok
 	})
@@ -253,25 +245,36 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 
 	// auto ではチューナーが 2 本以上あるときだけ集め、取っている間も 1 本は空けておく（そのチャンネルを受信できるチューナーで数える）。
 	// 最後の 1 本を使っている間に録画が始まると、サムネイルではなく視聴が止められることがあるため。on は最後の 1 本も使う
+	spare := 0
+	if mode == store.LiveThumbnailsAuto {
+		spare = 1
+	}
+	total, err := k.tunersFor(ctx, ch)
+	if err != nil {
+		k.pausedUntil = now.Add(liveThumbnailErrorRetry)
+		return fmt.Errorf("チューナーの状態を取得できません: %w", err)
+	}
+	if total <= spare {
+		k.retryAt[ch] = now.Add(liveThumbnailRetry)
+		return nil
+	}
+	return k.take(ctx, ch, spare, now)
+}
+
+// tunersFor は ch を受信できるチューナーの数
+func (k *liveThumbnailKeeper) tunersFor(ctx context.Context, ch int64) (int, error) {
 	var tuners struct {
 		Total int `json:"total"`
 	}
 	u := k.srv.cfg.TranscoderURL.JoinPath("/api/play/tuners")
 	u.RawQuery = "channelId=" + strconv.FormatInt(ch, 10)
-	if err := k.srv.getJSON(ctx, u, &tuners); err != nil {
-		k.pausedUntil = now.Add(liveThumbnailErrorRetry)
-		return fmt.Errorf("チューナーの状態を取得できません: %w", err)
-	}
-	need := 1
-	if mode == store.LiveThumbnailsAuto {
-		need = 2
-	}
-	if tuners.Total < need {
-		k.retryAt[ch] = now.Add(liveThumbnailRetry)
-		return nil
-	}
+	err := k.srv.getJSON(ctx, u, &tuners)
+	return tuners.Total, err
+}
 
-	jpeg, sample, status, err := k.snapshot(ctx, ch, need-1)
+// take は ch のサムネイルを取って受信状況と一緒に覚える。取れなければ、試し直す時刻を決める
+func (k *liveThumbnailKeeper) take(ctx context.Context, ch int64, spare int, now time.Time) error {
+	jpeg, sample, status, err := k.snapshot(ctx, ch, spare)
 	sample.ChannelID, sample.At = ch, now.UnixMilli()
 	switch {
 	case err != nil:
@@ -281,14 +284,14 @@ func (k *liveThumbnailKeeper) step(ctx context.Context) error {
 		// 番組の変わり目をまたいで取ったものを前の番組のものとして扱えるよう、取り終えた時刻ではなく取り始めた時刻にする
 		k.cache.put(ch, liveThumbnail{jpeg: jpeg, at: now})
 		sample.OK = true
-		k.cache.record(sample)
+		k.cache.reception.record(sample)
 		delete(k.retryAt, ch)
 	case status == http.StatusServiceUnavailable:
 		// チューナーを使えなかっただけなので、受信状況には数えない
 		k.retryAt[ch] = now.Add(liveThumbnailBusyRetry)
 	default:
 		k.srv.cfg.Logger.Debug("放送中の番組のサムネイルを取れません", "channelId", ch, "status", status)
-		k.cache.record(sample)
+		k.cache.reception.record(sample)
 		k.retryAt[ch] = now.Add(liveThumbnailRetry)
 	}
 	return nil

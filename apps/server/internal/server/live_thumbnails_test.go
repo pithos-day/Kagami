@@ -119,7 +119,7 @@ func TestLiveThumbnailKeeperRotatesMainChannels(t *testing.T) {
 		t.Fatalf("一覧: %+v", list)
 	}
 	// transcoder が返した受信状況を、チャンネルとチューナーの組ごとに覚える
-	if got := k.cache.samples(*now); len(got) != 2 || !got[0].OK || got[0].Tuner != "T 1" || got[0].CN == nil || *got[0].CN != 21.5 || got[0].Packets != 1000 {
+	if got := k.cache.reception.samples(*now); len(got) != 2 || !got[0].OK || got[0].Tuner != "T 1" || got[0].CN == nil || *got[0].CN != 21.5 || got[0].Packets != 1000 {
 		t.Fatalf("受信状況: %+v", got)
 	}
 
@@ -208,7 +208,7 @@ func TestLiveThumbnailKeeperBacksOff(t *testing.T) {
 		t.Fatalf("取れなかったあと: %v", got)
 	}
 	// チューナーを使えなかっただけのとき（503）は受信状況に数えず、映像が届かなかったとき（502）だけ数える
-	if got := k.cache.samples(*now); len(got) != 1 || got[0].ChannelID != 20 || got[0].OK || got[0].Tuner != "T 1" {
+	if got := k.cache.reception.samples(*now); len(got) != 1 || got[0].ChannelID != 20 || got[0].OK || got[0].Tuner != "T 1" {
 		t.Fatalf("受信状況: %+v", got)
 	}
 	// チューナーを使えなかったチャンネルは少し待てば試し直し、取れなかったチャンネルは長く待つ
@@ -293,7 +293,7 @@ func TestLiveThumbnailAPI(t *testing.T) {
 	// 受信が続けて悪いチャンネルは一覧に付ける。組ごとの表は管理者だけが読める
 	cn := 15.2
 	for range receptionStreak {
-		thumbs.record(receptionSample{ChannelID: 10, At: at.UnixMilli(), OK: true, Tuner: "T1", CN: &cn, Packets: 1000})
+		thumbs.reception.record(receptionSample{ChannelID: 10, At: at.UnixMilli(), OK: true, Tuner: "T1", CN: &cn, Packets: 1000})
 	}
 	if code, body := e.do(member, "GET", "/api/kagami/live-thumbnails", ""); code != 200 ||
 		!strings.Contains(body, `"reception":[{"channelId":10,"level":"bad","reason":"cn","tuner":"T1","cn":15.2,`) {

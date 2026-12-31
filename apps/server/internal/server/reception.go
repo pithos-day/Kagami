@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -120,9 +121,36 @@ func receptionWarningOf(samples []receptionSample) (receptionWarning, bool) {
 	return receptionWarning{}, false
 }
 
+// receptionLog は受信状況の記録
+type receptionLog struct {
+	mu sync.Mutex
+	// チャンネル ID → 直近の受信状況（古い順、receptionKeep 件まで）。続けて悪いときに一覧へ印を出す
+	recent map[int64][]receptionSample
+	// 一覧に印を出しているチャンネル（receptionMarked）
+	marked map[int64]bool
+	// チャンネルとチューナーの組 → 最後の受信状況。どのチューナーが悪いかを管理者に見せる
+	byTuner map[receptionKey]receptionSample
+}
+
+func newReceptionLog() *receptionLog {
+	return &receptionLog{
+		recent:  map[int64][]receptionSample{},
+		marked:  map[int64]bool{},
+		byTuner: map[receptionKey]receptionSample{},
+	}
+}
+
+func (l *receptionLog) clear() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	clear(l.recent)
+	clear(l.marked)
+	clear(l.byTuner)
+}
+
 // record は 1 回分の受信状況を覚える。
 // チューナーが割り当てられる前に失敗したもの（Mirakurun のエラーなど）は、受信の良し悪しではないので覚えない
-func (l *LiveThumbnails) record(s receptionSample) {
+func (l *receptionLog) record(s receptionSample) {
 	if s.Tuner == "" && !s.OK {
 		return
 	}
@@ -143,8 +171,8 @@ func (l *LiveThumbnails) record(s receptionSample) {
 	}
 }
 
-// forgetReception は keep が false を返したチャンネルの受信状況を捨てる（放送が終わったチャンネル）
-func (l *LiveThumbnails) forgetReception(keep func(channelID int64) bool) {
+// forget は keep が false を返したチャンネルの受信状況を捨てる（放送が終わったチャンネル）
+func (l *receptionLog) forget(keep func(channelID int64) bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for id := range l.recent {
@@ -161,7 +189,7 @@ func (l *LiveThumbnails) forgetReception(keep func(channelID int64) bool) {
 }
 
 // warnings は受信が続けて悪いチャンネル（チャンネル ID の順）
-func (l *LiveThumbnails) warnings(now time.Time) []receptionWarning {
+func (l *receptionLog) warnings(now time.Time) []receptionWarning {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	res := []receptionWarning{}
@@ -176,7 +204,7 @@ func (l *LiveThumbnails) warnings(now time.Time) []receptionWarning {
 }
 
 // samples はチャンネルとチューナーの組ごとの最後の受信状況（チャンネル ID、チューナーの名前の順）
-func (l *LiveThumbnails) samples(now time.Time) []receptionSample {
+func (l *receptionLog) samples(now time.Time) []receptionSample {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	res := []receptionSample{}
