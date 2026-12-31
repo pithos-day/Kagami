@@ -1025,83 +1025,35 @@ func (c tvControl) invalidReason() string {
 	return ""
 }
 
-func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
-	var c tvControl
-	if !readJSON(w, r, &c) {
-		return
+// powerAfter は操作したあとの tv の電源
+func (c tvControl) powerAfter(tv store.TV) bool {
+	if c.Power != nil {
+		return *c.Power
 	}
-	tv, ok := srv.store.TV(r.PathValue("id"))
-	if !ok {
-		writeError(w, http.StatusNotFound, store.ErrTVNotFound.Error())
-		return
-	}
-	// つながっていない TV も、消すことだけはできる（つながったときに再生を始めないように）
-	turningOff := c.Power != nil && !*c.Power
-	if !srv.tvs.connected(tv.ID) && !turningOff {
-		writeError(w, http.StatusConflict, errTVOffline.Error())
-		return
-	}
-	if reason := c.invalidReason(); reason != "" {
-		writeError(w, http.StatusBadRequest, reason)
-		return
-	}
+	return tv.Power
+}
+
+// conflictReason は、いまの tv の状態ではできない操作なら、その理由を返す（できれば空）
+func (c tvControl) conflictReason(tv store.TV) string {
 	if (c.Transport != nil || c.Audio != nil) && !tv.Power {
-		writeError(w, http.StatusConflict, errTVPowerOff.Error())
-		return
+		return errTVPowerOff.Error()
 	}
 	if c.Transport != nil && c.Transport.Action == tvLive && tv.Recorded != nil {
-		writeError(w, http.StatusConflict, "録画にはライブの最新はありません。ライブに戻るときはチャンネルを選んでください")
-		return
+		return "録画にはライブの最新はありません。ライブに戻るときはチャンネルを選んでください"
 	}
-	user := userFrom(r.Context())
-
-	// 断るかどうかを先にすべて決め、そのあとで保存する（断った要求で設定や視聴位置だけが変わらないように）
-	power := tv.Power
-	if c.Power != nil {
-		power = *c.Power
-	}
-	opensDatacast := c.Datacast != nil && *c.Datacast
-	if (c.ChannelID != nil || c.Recorded != nil || c.DatacastKey != nil || opensDatacast) && !power {
-		writeError(w, http.StatusConflict, errTVPowerOff.Error())
-		return
+	usesDatacast := c.DatacastKey != nil || (c.Datacast != nil && *c.Datacast)
+	if (c.ChannelID != nil || c.Recorded != nil || usesDatacast) && !c.powerAfter(tv) {
+		return errTVPowerOff.Error()
 	}
 	// データ放送はライブだけ（録画を流しているあいだと、録画に切り替えるときは使えない）
-	if (c.DatacastKey != nil || opensDatacast) && (c.Recorded != nil || (tv.Recorded != nil && c.ChannelID == nil)) {
-		writeError(w, http.StatusConflict, "録画を流しているあいだは、データ放送は使えません")
-		return
+	if usesDatacast && (c.Recorded != nil || (tv.Recorded != nil && c.ChannelID == nil)) {
+		return "録画を流しているあいだは、データ放送は使えません"
 	}
-	var recorded *store.TVRecorded
-	if c.Recorded != nil {
-		rec, code, err := srv.tvRecordedFor(r.Context(), *c.Recorded)
-		if err != nil {
-			writeError(w, code, err.Error())
-			return
-		}
-		recorded = rec
-	}
-	// 電源を入れたか、チャンネルか録画を変えた人を、そこからの視聴者にする
-	var state *store.TVState
-	if power != tv.Power || c.ChannelID != nil || recorded != nil {
-		st := store.TVState{Power: power, ChannelID: tv.ChannelID, Recorded: tv.Recorded, OperatorID: user.ID}
-		if c.ChannelID != nil {
-			// チャンネルを選んだらライブに戻す
-			st.ChannelID, st.Recorded = *c.ChannelID, nil
-		}
-		if recorded != nil {
-			st.ChannelID, st.Recorded = 0, recorded
-		}
-		if power && st.ChannelID == 0 && st.Recorded == nil {
-			ch, _, err := srv.homeChannel(r.Context())
-			if err != nil || ch == 0 {
-				writeError(w, http.StatusBadGateway, "最初に映すチャンネルを決められません。チャンネルを選んでください")
-				return
-			}
-			st.ChannelID = ch
-		}
-		state = &st
-	}
+	return ""
+}
 
-	settings := tv.Settings
+// applyTo は settings に操作した分を反映したもの
+func (c tvControl) applyTo(settings store.TVSettings) store.TVSettings {
 	if c.Volume != nil {
 		settings.Volume = *c.Volume
 	}
@@ -1123,6 +1075,77 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 	if c.Quality != nil {
 		settings.Quality = *c.Quality
 	}
+	return settings
+}
+
+// nextTVState は操作したあとの電源・チャンネル・録画。変わらなければ nil。
+// 電源を入れたか、チャンネルか録画を変えた人（userID）を、そこからの視聴者にする
+func (srv *Server) nextTVState(ctx context.Context, c tvControl, tv store.TV, recorded *store.TVRecorded, userID string) (*store.TVState, error) {
+	power := c.powerAfter(tv)
+	if power == tv.Power && c.ChannelID == nil && recorded == nil {
+		return nil, nil
+	}
+	st := store.TVState{Power: power, ChannelID: tv.ChannelID, Recorded: tv.Recorded, OperatorID: userID}
+	if c.ChannelID != nil {
+		// チャンネルを選んだらライブに戻す
+		st.ChannelID, st.Recorded = *c.ChannelID, nil
+	}
+	if recorded != nil {
+		st.ChannelID, st.Recorded = 0, recorded
+	}
+	if power && st.ChannelID == 0 && st.Recorded == nil {
+		ch, _, err := srv.homeChannel(ctx)
+		if err != nil || ch == 0 {
+			return nil, errors.New("最初に映すチャンネルを決められません。チャンネルを選んでください")
+		}
+		st.ChannelID = ch
+	}
+	return &st, nil
+}
+
+func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
+	var c tvControl
+	if !readJSON(w, r, &c) {
+		return
+	}
+	tv, ok := srv.store.TV(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, store.ErrTVNotFound.Error())
+		return
+	}
+	// つながっていない TV も、消すことだけはできる（つながったときに再生を始めないように）
+	turningOff := c.Power != nil && !*c.Power
+	if !srv.tvs.connected(tv.ID) && !turningOff {
+		writeError(w, http.StatusConflict, errTVOffline.Error())
+		return
+	}
+	if reason := c.invalidReason(); reason != "" {
+		writeError(w, http.StatusBadRequest, reason)
+		return
+	}
+	if reason := c.conflictReason(tv); reason != "" {
+		writeError(w, http.StatusConflict, reason)
+		return
+	}
+	user := userFrom(r.Context())
+
+	// 断るかどうかを先にすべて決め、そのあとで保存する（断った要求で設定や視聴位置だけが変わらないように）
+	var recorded *store.TVRecorded
+	if c.Recorded != nil {
+		rec, code, err := srv.tvRecordedFor(r.Context(), *c.Recorded)
+		if err != nil {
+			writeError(w, code, err.Error())
+			return
+		}
+		recorded = rec
+	}
+	state, err := srv.nextTVState(r.Context(), c, tv, recorded, user.ID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	settings := c.applyTo(tv.Settings)
 	if settings != tv.Settings {
 		if err := srv.store.SetTVSettings(tv.ID, settings); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -1144,7 +1167,7 @@ func (srv *Server) controlTV(w http.ResponseWriter, r *http.Request) {
 		srv.tvs.setNotice(tv.ID, "")
 	}
 	// データ放送はオフにしたら閉じる（次につけたときは出さずに始める）。録画に切り替えたときも閉じる
-	if !power || recorded != nil {
+	if !c.powerAfter(tv) || recorded != nil {
 		srv.tvs.setDatacast(tv.ID, false)
 	} else if c.Datacast != nil {
 		srv.tvs.setDatacast(tv.ID, *c.Datacast)
