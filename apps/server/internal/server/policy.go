@@ -19,7 +19,8 @@ func rule(method, pattern string, role store.Role) epgRule {
 	return epgRule{method: method, path: regexp.MustCompile(`^/api` + pattern + `$`), role: role}
 }
 
-const id = `/\d+`
+// id は int64 に収まる桁数まで。読めない ID が、ID で確かめる処理（checkCancelReserve やゴミ箱）を通らずに転送されないようにする
+const id = `/\d{1,18}`
 
 var epgRules = []epgRule{
 	// 見る

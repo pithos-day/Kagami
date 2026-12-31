@@ -20,6 +20,9 @@ func TestEPGAccess(t *testing.T) {
 		{"GET", "/api/videos/12", true, true, true},
 		{"DELETE", "/api/reserves/5", true, true, true},
 		{"DELETE", "/api/reserves/5/skip", false, true, true},
+		// int64 に収まらない ID は、ID で確かめられないので通さない
+		{"DELETE", "/api/reserves/99999999999999999999", false, false, false},
+		{"GET", "/api/videos/99999999999999999999", false, false, false},
 		{"DELETE", "/api/reserves/5/overlap", false, true, true},
 		{"DELETE", "/api/recorded/5", false, true, true},
 		{"PUT", "/api/recorded/5/protect", false, true, true},
