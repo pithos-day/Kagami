@@ -239,7 +239,7 @@ func (d *LiveDetector) Get(key string, from, to time.Time, filter LiveFilter) Li
 			need, out.Pending = true, true
 		case !usable:
 			need = d.now().Sub(chunk.failedAt) >= liveChunkRetryAfter
-			out.Pending = need
+			out.Pending = out.Pending || need
 		case chunkFirst+int64(chunk.count) < last:
 			// 指紋にしたあとにセグメントが増えた（いま受信しているまとまり）。liveEdgeRegrow 本増えるか、まとまりが終わったら作り直す
 			ended := last%liveChunkSegments == 0 || i < len(groups)-1 || end < len(whole)

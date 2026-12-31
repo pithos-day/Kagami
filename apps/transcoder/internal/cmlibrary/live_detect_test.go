@@ -316,3 +316,23 @@ func TestMergeMs(t *testing.T) {
 		t.Errorf("まとまりをまたいだ区切り: %v", got)
 	}
 }
+
+// TestLivePendingWithFailedChunk は、まだ指紋にしていないまとまりのあとに、失敗して試し直すのを待っているまとまりがあっても、
+// Pending のままにすることを確かめる
+func TestLivePendingWithFailedChunk(t *testing.T) {
+	lib, err := Open(t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "live:1:720p:main"
+	start := time.Date(2026, 12, 9, 20, 0, 0, 0, time.UTC)
+	now := start.Add(2 * time.Minute)
+	// Run は動かさないので、頼んだ指紋はできないまま
+	d := NewLiveDetector(lib, fakeLiveSegments{30, start, 120}, nil, slog.New(slog.DiscardHandler))
+	d.now = func() time.Time { return now }
+	// 2 つ目のまとまり（60〜120 秒）は、いま失敗したところ
+	d.chunks[key] = map[int64]*liveChunk{liveChunkSegments: {count: liveChunkSegments, to: now.UnixMilli(), failedAt: now}}
+	if got := d.Get(key, start, now, LiveFilter{UseUnjudged: true, MinPrograms: 1}); !got.Pending {
+		t.Error("1 つ目のまとまりをまだ照らし合わせていないのに、Pending が false")
+	}
+}
