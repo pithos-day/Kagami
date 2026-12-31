@@ -13,3 +13,5 @@ peerDependencyRules:
 # 同じ API の保守されているフォークで、空の宣言（color:;）も同じく通す @adobe/css-tools に差し替える
 overrides:
   web-bml>css: npm:@adobe/css-tools@5.0.0
+  # web-bml の指定（^4）には脆弱性の修正が来ない。実際の放送の BML で、4 と同じ XHTML になることを確かめてある
+  web-bml>fast-xml-parser: ^5.12.2

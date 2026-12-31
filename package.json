@@ -26,11 +26,11 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "11.8.0",
+      "version": "11.29.1",
       "onFail": "download"
     }
   },
-  "packageManager": "pnpm@11.8.0",
+  "packageManager": "pnpm@11.29.1",
   "lint-staged": {
     "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css,html,svg,yaml,yml,md}": "biome check --write --no-errors-on-unmatched",
     "*.go": "gofmt -w",

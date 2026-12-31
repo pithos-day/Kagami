@@ -9,7 +9,7 @@ COPY apps/fontgen ./
 RUN go run . -out /fonts
 
 FROM node:24-alpine AS build
-RUN npm install -g pnpm@11.8.0
+RUN npm install -g pnpm@11.29.1
 WORKDIR /repo
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

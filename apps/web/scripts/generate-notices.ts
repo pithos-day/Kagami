@@ -28,8 +28,10 @@ const readLicense = (file: string) =>
 /**
  * パッケージに全文が入っていない依存。バージョンが変わったら、上流で全文を確かめてからキーを変える
  * - react-remove-scroll-bar: https://github.com/theKashey/react-remove-scroll-bar/blob/master/LICENSE
+ * - @nodable/entities: https://github.com/nodable/val-parsers/blob/main/LICENSE
  */
 const FALLBACKS = {
+  '@nodable/entities@3.1.0': readLicense('nodable-entities-MIT.txt'),
   'react-remove-scroll-bar@2.3.8': readLicense('react-remove-scroll-bar-MIT.txt'),
 };
 
