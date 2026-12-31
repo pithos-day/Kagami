@@ -40,10 +40,6 @@ type agent struct {
 
 	// tokenChanged は視聴用ページで登録し直したとき（SSE をつなぎ直す）
 	tokenChanged chan struct{}
-	// pulseRetryCard は、PipeWire で HDMI の出力が見つからず、画面が出たあとに探し直す ALSA のカード（なければ空）
-	pulseRetryCard string
-	// audioWaitsTV は、起動したときに TV が消えていて、音を出す HDMI の口がまだ決まっていないか
-	audioWaitsTV bool
 	// versionMu は版の確認を同時にしないようにする。pageVersion は最後に見た視聴用ページの版
 	versionMu   sync.Mutex
 	pageVersion string
@@ -109,7 +105,7 @@ func (a *agent) session(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
-	cmd, err := a.startBrowser(ctx)
+	cmd, audio, err := a.startBrowser(ctx)
 	if err != nil {
 		return err
 	}
@@ -140,9 +136,9 @@ func (a *agent) session(parent context.Context) error {
 	}
 	defer page.Close()
 	// ページにつながったので、画面は出ている
-	if card := a.pulseRetryCard; card != "" {
-		go a.retryPulseSink(ctx, card)
-	} else if a.audioWaitsTV {
+	if audio.retryCard != "" {
+		go a.retryPulseSink(ctx, audio.retryCard)
+	} else if audio.waitTV {
 		go a.waitTVAudio(ctx)
 	}
 	if err := a.openTVPage(ctx, page); err != nil {
@@ -162,7 +158,8 @@ func (a *agent) session(parent context.Context) error {
 	}
 }
 
-func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
+// startBrowser は Chromium を起動する。画面が出たあとにする音の処理は audioPlan で返す
+func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, audioPlan, error) {
 	if err := disableTranslate(a.st.path("chromium")); err != nil {
 		a.log.Warn("Chromium の翻訳を切れません", "err", err)
 	}
@@ -195,7 +192,8 @@ func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
 		// 音ありで自動再生する（TV の前で再生のボタンを押す人はいない）
 		"--autoplay-policy=no-user-gesture-required",
 	)
-	argv = append(argv, a.audioArgs(ctx)...)
+	audio := a.planAudio(ctx)
+	argv = append(argv, audio.args...)
 	argv = append(argv, a.cfg.BrowserArgs...)
 	argv = append(argv, "about:blank")
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -209,9 +207,9 @@ func (a *agent) startBrowser(ctx context.Context) (*exec.Cmd, error) {
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("Chromium を起動できません（%s）: %w", strings.Join(a.cfg.browser(), " "), err)
+		return nil, audioPlan{}, fmt.Errorf("Chromium を起動できません（%s）: %w", strings.Join(a.cfg.browser(), " "), err)
 	}
-	return cmd, nil
+	return cmd, audio, nil
 }
 
 // waitPage は Chromium の DevTools が開くのを待って、ページにつなぐ

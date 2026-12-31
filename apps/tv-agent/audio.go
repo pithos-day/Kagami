@@ -87,33 +87,40 @@ func pactl(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, "pactl", args...).Output()
 }
 
-// audioArgs は音の出力先を決め、Chromium に足す引数を返す
-func (a *agent) audioArgs(ctx context.Context) []string {
+// audioPlan は音の出し方。args は Chromium に足す引数で、残りは画面が出たあとにすること
+type audioPlan struct {
+	args []string
+	// retryCard は、PipeWire で HDMI の出力が見つからず、画面が出たあとに探し直す ALSA のカード（なければ空。retryPulseSink）
+	retryCard string
+	// waitTV は、TV が消えていて音を出す HDMI の口がまだ決まっていないので、つくのを待って決めるか（waitTVAudio）
+	waitTV bool
+}
+
+// planAudio は音の出力先を決める
+func (a *agent) planAudio(ctx context.Context) audioPlan {
 	if a.cfg.AudioDevice != "" {
 		a.log.Info("音を出す先", "device", a.cfg.AudioDevice)
-		return []string{"--alsa-output-device=" + a.cfg.AudioDevice}
+		return audioPlan{args: []string{"--alsa-output-device=" + a.cfg.AudioDevice}}
 	}
-	a.pulseRetryCard, a.audioWaitsTV = "", false
+	_, err := exec.LookPath("pactl")
+	hasPactl := err == nil
 	card := hdmiCard("/")
 	if card == "" {
-		// TV が消えていれば、ついたときに決める（waitTVAudio）
-		if _, err := exec.LookPath("pactl"); err == nil {
-			a.audioWaitsTV = noDisplay("/")
-		}
-		return nil
+		return audioPlan{waitTV: hasPactl && noDisplay("/")}
 	}
-	if _, err := exec.LookPath("pactl"); err == nil {
+	var plan audioPlan
+	if hasPactl {
 		if sink, ok := a.usePulseSink(ctx, card); ok {
 			a.log.Info("音を出す先", "sink", sink)
-			return nil
+			return plan
 		}
-		// 画面が出たあとに探し直す（retryPulseSink）
-		a.pulseRetryCard = card
+		plan.retryCard = card
 		a.log.Warn("PipeWire で HDMI の出力が見つかりません。ALSA に直接出します（効果音は鳴りません）", "card", card)
 	}
 	device := alsaDevice(card)
 	a.log.Info("音を出す先", "device", device)
-	return []string{"--alsa-output-device=" + device}
+	plan.args = []string{"--alsa-output-device=" + device}
+	return plan
 }
 
 // usePulseSink は PipeWire（pactl）で card の HDMI のシンクを既定の出力にし、音量を 100% にする。
