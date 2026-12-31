@@ -105,6 +105,7 @@ type Server struct {
 	// ruleSwapMu は、ルールの並べ替えを同時にしないようにする
 	ruleSwapMu sync.Mutex
 	ruleSkips  ruleSkips
+	logins     loginLimiter
 	// tvs はテレビにつないだ視聴用ページの接続と、登録を待っているコード
 	tvs tvHub
 	// agents は配る kagami-tv のバイナリ
@@ -658,13 +659,20 @@ func (srv *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &c) {
 		return
 	}
+	client := clientIP(r)
+	if !srv.logins.begin(client, time.Now()) {
+		srv.cfg.Logger.Warn("ログインの失敗が続いたので断りました", "client", client)
+		writeError(w, http.StatusTooManyRequests, "ログインの失敗が続いています。5 分ほど待ってからやり直してください")
+		return
+	}
 	u, err := srv.store.Authenticate(c.Name, c.Password)
 	if err != nil {
-		// 総当たりを遅くする
+		// 総当たりを遅くする（回数は loginLimiter で止める）
 		time.Sleep(time.Second)
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	srv.logins.succeeded(client)
 	srv.startSession(w, r, u)
 }
 
