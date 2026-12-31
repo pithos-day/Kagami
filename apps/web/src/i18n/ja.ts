@@ -9,6 +9,7 @@ export const ja = {
   'common.loading': '読み込み中…',
   'common.delete': '削除',
   'common.close': '閉じる',
+  'common.reload': '再読み込み',
   'common.about': '説明',
   'common.cancel': 'やめる',
   'common.prev': '前へ',
@@ -1030,6 +1031,10 @@ export const ja = {
   // 画像
   'image.loadFailed': '画像を読み込めません',
   'image.convertFailed': '画像を変換できません',
+
+  // ファイルの読み込みの失敗
+  'load.updated': 'アプリが更新されました。再読み込みしてください。',
+  'load.failed': '画面の一部を読み込めませんでした。接続を確かめて、再読み込みしてください。',
 
   // エラー。error.no… は、起きないはずの状態（プログラムの誤り）のときだけ出る
   'error.noRoot': '#root が見つかりません',

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBroadcasting, useChannels } from '../../api/epgstation/queries.ts';
 import {
   reportTvPlayback,
@@ -16,6 +16,7 @@ import { nextDatacastKey, tvDatacastReport } from '../../lib/tvRemote.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { type DatacastStatus, datacastDisabledReason } from '../datacast/availability.ts';
 import type { Remote } from '../datacast/DataBroadcast.tsx';
+import { LazyDataBroadcast } from '../datacast/LazyDataBroadcast.tsx';
 import { useJikkyo } from '../jikkyo/useJikkyo.ts';
 import { useLiveCommentFeed } from '../jikkyo/useLiveCommentFeed.ts';
 import { useLiveCm } from '../player/cmMarks.ts';
@@ -38,11 +39,6 @@ import {
   withTransportAge,
 } from './tvScreenParts.tsx';
 import { useTvQuality } from './useTvStream.ts';
-
-// web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
-const DataBroadcast = lazy(() =>
-  import('../datacast/DataBroadcast.tsx').then((m) => ({ default: m.DataBroadcast })),
-);
 
 /** 再生中の画面。チャンネルの番組を流し、字幕と実況コメントを重ねる */
 export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
@@ -353,16 +349,14 @@ const TvDatacastLayer = ({
 
   return (
     active && (
-      <Suspense fallback={null}>
-        <DataBroadcast
-          key={url}
-          url={url}
-          video={video}
-          sound={sound}
-          onStatus={(value) => setStatus({ key, value })}
-          onRemote={setRemote}
-        />
-      </Suspense>
+      <LazyDataBroadcast
+        key={url}
+        url={url}
+        video={video}
+        sound={sound}
+        onStatus={(value) => setStatus({ key, value })}
+        onRemote={setRemote}
+      />
     )
   );
 };

@@ -12,6 +12,7 @@ import { useHideOnScroll } from '../lib/useHideOnScroll.ts';
 import { useScrollRestoration } from '../lib/useScrollRestoration.ts';
 import { AppFooter } from './AppFooter.tsx';
 import { BrandIcon } from './BrandIcon.tsx';
+import { LoadFailureNotice } from './LoadFailureNotice.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 export const Layout = () => (
@@ -86,6 +87,7 @@ const AppShell = () => {
         {footer && <AppFooter />}
       </main>
       <TvRemoteBar />
+      <LoadFailureNotice />
     </div>
   );
 };

@@ -1,16 +1,12 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useShortcutBindings } from '../../lib/shortcutSetting.ts';
 import type { KeyInput } from '../../lib/shortcuts.ts';
 import { type DatacastStatus, datacastDisabledReason } from './availability.ts';
 import type { Remote } from './DataBroadcast.tsx';
 import { DataRemote } from './DataRemote.tsx';
+import { LazyDataBroadcast } from './LazyDataBroadcast.tsx';
 import { keyboardToRemote } from './remote.ts';
-
-// web-bml とフォントは大きいので、データ放送を出すときだけ読み込む
-const DataBroadcast = lazy(() =>
-  import('./DataBroadcast.tsx').then((m) => ({ default: m.DataBroadcast })),
-);
 
 const IDLE: DatacastStatus = { kind: 'idle' };
 
@@ -48,16 +44,14 @@ export const useDataBroadcast = () => {
       },
       layer: (video: HTMLVideoElement, sound: HTMLMediaElement) =>
         active && (
-          <Suspense fallback={null}>
-            <DataBroadcast
-              key={url}
-              url={url}
-              video={video}
-              sound={sound}
-              onStatus={(value) => setStatus({ key, value })}
-              onRemote={setRemote}
-            />
-          </Suspense>
+          <LazyDataBroadcast
+            key={url}
+            url={url}
+            video={video}
+            sound={sound}
+            onStatus={(value) => setStatus({ key, value })}
+            onRemote={setRemote}
+          />
         ),
       /** リモコンを slot（プレイヤーの外）に置く */
       remote: (slot: HTMLElement | null) =>

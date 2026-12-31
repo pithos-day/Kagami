@@ -8,9 +8,19 @@
 	root * /srv
 	encode zstd gzip
 
-	# ファイル名にハッシュが付くので長期キャッシュできる
-	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	# ファイル名にハッシュが付くので長期キャッシュできる。
+	# 更新で消えたファイルは index.html に回さず 404 にする（HTML を JS として長期キャッシュさせない。
+	# 画面は読み込みの失敗から更新に気づく。src/lib/loadFailure.ts）
+	handle /assets/* {
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
 
-	try_files {path} /index.html
-	file_server
+	# 画面。更新したらすぐ新しい index.html を使うよう、キャッシュを毎回確かめさせる
+	handle {
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
 }

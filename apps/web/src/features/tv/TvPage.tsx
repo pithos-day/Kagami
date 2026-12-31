@@ -7,6 +7,7 @@ import {
   type TvPairing,
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
+import { reloadWhenReachable, useLoadFailure } from '../../lib/loadFailure.ts';
 import { formatTime } from '../../lib/time.ts';
 import { useNow } from '../../lib/useNow.ts';
 import { TvRecordedScreen } from './TvRecordedScreen.tsx';
@@ -78,6 +79,12 @@ const useTvSelf = (generation: number): SelfState => {
   return state;
 };
 
+/** Kagami が更新されるなどしてファイルを読み込めなかったら、TV には操作する人がいないので自分で再読み込みする */
+const useReloadOnLoadFailure = () => {
+  const failure = useLoadFailure();
+  useEffect(() => (failure ? reloadWhenReachable(RECONNECT_MS) : undefined), [failure]);
+};
+
 /**
  * テレビにつないだ端末（ラズパイの Chromium など）で全画面に開く視聴用ページ。
  * ログインせずに開き、管理者がコードで登録すると、スマホからの操作で再生する
@@ -85,6 +92,7 @@ const useTvSelf = (generation: number): SelfState => {
 export const TvPage = () => {
   const [generation, setGeneration] = useState(0);
   const self = useTvSelf(generation);
+  useReloadOnLoadFailure();
   useApplyTvPreferences(self.status === 'ready' ? self.tv.preferences : undefined);
 
   return (

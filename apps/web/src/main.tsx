@@ -9,11 +9,13 @@ import 'gen-interface-jp/600.css';
 import 'gen-interface-jp/700.css';
 import './index.css';
 import { t } from './i18n/index.ts';
+import { watchLoadFailure } from './lib/loadFailure.ts';
 import { initTheme } from './lib/theme.ts';
 import { queryClient } from './queryClient.ts';
 import { router } from './router.tsx';
 
 initTheme();
+watchLoadFailure();
 
 const root = document.getElementById('root');
 if (!root) throw new Error(t('error.noRoot'));
