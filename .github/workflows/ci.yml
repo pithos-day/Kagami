@@ -28,7 +28,7 @@ jobs:
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: 1.27.4
+          go-version: 1.27.5
           cache-dependency-path: apps/*/go.sum
       # ffmpeg と rsvg-convert（librsvg2-bin）がないと、変換やクリップ、アイコンのテストは飛ばされる
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg librsvg2-bin

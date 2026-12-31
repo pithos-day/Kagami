@@ -1,4 +1,4 @@
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src/apps/server
 COPY apps/server/go.mod ./
 RUN go mod download
@@ -6,7 +6,7 @@ COPY apps/server/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /kagami-server .
 
 # TV につなぐ端末のエージェント（kagami-tv）。server が配り、エージェントはここから自分で更新する
-FROM golang:1.27.4-alpine AS tv-agent
+FROM golang:1.27.5-alpine AS tv-agent
 WORKDIR /src/apps/tv-agent
 COPY apps/tv-agent/ ./
 RUN for arch in arm64 amd64 arm; do \

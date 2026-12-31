@@ -1,7 +1,7 @@
 # ビルドコンテキストはリポジトリルート（pnpm workspace の lockfile を使うため）
 
 # データ放送のフォント（apps/fontgen）。元のフォントを google/fonts から取ってきて、太字と分割した woff2 を作る
-FROM golang:1.27.4-alpine AS fonts
+FROM golang:1.27.5-alpine AS fonts
 WORKDIR /src
 COPY apps/fontgen/go.mod apps/fontgen/go.sum ./
 RUN go mod download
