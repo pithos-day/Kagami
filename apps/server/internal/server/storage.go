@@ -145,7 +145,7 @@ func KeepStorageLimit(ctx context.Context, cfg Config, s *store.Store) {
 func (srv *Server) enforceStorageLimit(ctx context.Context, now time.Time) error {
 	limit := srv.store.StorageLimit()
 	if limit.Bytes == 0 {
-		return srv.store.ForgetNotified("storage")
+		return srv.store.ForgetNotified(notifiedStorage)
 	}
 	// warn は知らせるだけなので、数えるのはときどきでよい
 	maxAge := time.Duration(0)
@@ -208,7 +208,7 @@ func (srv *Server) blockUpcoming(ctx context.Context, now time.Time) error {
 	owners := srv.store.Owners()
 	for _, r := range stopped {
 		srv.notify(ctx, notifyRecordFailed, notification{
-			Title: "容量の上限を超えているので、録画しません", Body: r.describe(), URL: "/recorded", Tag: r.key("record"),
+			Title: "容量の上限を超えているので、録画しません", Body: r.describe(), URL: "/recorded", Tag: r.key(notifiedRecord),
 		}, r.owner(owners))
 	}
 	return errors.Join(errs...)

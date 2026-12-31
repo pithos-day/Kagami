@@ -27,6 +27,14 @@ const (
 	notifyStorage      = "storage"
 )
 
+// もう知らせたことの記録（store.MarkNotified）のキー。予約のものは、うしろに予約の ID と開始時刻を付ける（notifyReserve.key）。
+// data に保存した記録と合わなくなるので、値は変えない
+const (
+	notifiedRecord   = "record"
+	notifiedConflict = "conflict"
+	notifiedStorage  = "storage"
+)
+
 const (
 	notifyInterval = 30 * time.Second
 	// この時間内に始まる予約を見張る
@@ -86,8 +94,9 @@ type notifyReserve struct {
 	IsConflict bool   `json:"isConflict"`
 }
 
-func (r notifyReserve) key(kind string) string {
-	return fmt.Sprintf("%s:%d:%d", kind, r.ID, r.StartAt)
+// key は、もう知らせたことの記録のキー。prefix は notifiedRecord か notifiedConflict
+func (r notifyReserve) key(prefix string) string {
+	return fmt.Sprintf("%s:%d:%d", prefix, r.ID, r.StartAt)
 }
 
 func (r notifyReserve) describe() string {
@@ -184,8 +193,8 @@ func (srv *Server) notifyConflicts(ctx context.Context, reserves []notifyReserve
 	var keys []string
 	for _, r := range reserves {
 		if r.IsConflict && !r.IsSkip && !r.IsOverlap && r.StartAt > now.UnixMilli() {
-			byKey[r.key("conflict")] = r
-			keys = append(keys, r.key("conflict"))
+			byKey[r.key(notifiedConflict)] = r
+			keys = append(keys, r.key(notifiedConflict))
 		}
 	}
 	fresh, err := srv.store.MarkNotified(keys...)
@@ -223,7 +232,7 @@ func conflictNotification(reserves []notifyReserve) notification {
 		Title: "チューナーが足りず、録画できない予約があります",
 		Body:  strings.Join(lines, "\n"),
 		URL:   "/reserves",
-		Tag:   reserves[0].key("conflict"),
+		Tag:   reserves[0].key(notifiedConflict),
 	}
 }
 
@@ -347,7 +356,7 @@ func (w *recordingWatch) judge(due []*watchedReserve, recorded []notifyRecorded,
 }
 
 func (srv *Server) notifyFailure(ctx context.Context, f recordingFailure) error {
-	key := f.key("record")
+	key := f.key(notifiedRecord)
 	fresh, err := srv.store.MarkNotified(key)
 	if len(fresh) == 0 {
 		return err
@@ -363,11 +372,10 @@ func (srv *Server) notifyFailure(ctx context.Context, f recordingFailure) error 
 
 // notifyStorageLimit は、録画の合計が上限を超えたときに 1 回だけ知らせる。下回ったら、次に超えたときにまた知らせる
 func (srv *Server) notifyStorageLimit(ctx context.Context, action string, isOver bool) error {
-	const key = "storage"
 	if !isOver {
-		return srv.store.ForgetNotified(key)
+		return srv.store.ForgetNotified(notifiedStorage)
 	}
-	fresh, err := srv.store.MarkNotified(key)
+	fresh, err := srv.store.MarkNotified(notifiedStorage)
 	if len(fresh) == 0 {
 		return err
 	}
@@ -375,6 +383,6 @@ func (srv *Server) notifyStorageLimit(ctx context.Context, action string, isOver
 	if action == store.LimitBlock {
 		body = "空きができるまで、新しい録画は始まりません。" + body
 	}
-	srv.notify(ctx, notifyStorage, notification{Title: "録画の容量が上限を超えました", Body: body, URL: "/recorded", Tag: key})
+	srv.notify(ctx, notifyStorage, notification{Title: "録画の容量が上限を超えました", Body: body, URL: "/recorded", Tag: notifiedStorage})
 	return err
 }
