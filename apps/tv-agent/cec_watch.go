@@ -29,8 +29,6 @@ var (
 	activeSource = regexp.MustCompile(`\bACTIVE_SOURCE \(0x82\):\s*phys-addr: ([0-9a-f]\.[0-9a-f]\.[0-9a-f]\.[0-9a-f])`)
 )
 
-const noPhysAddr = "f.f.f.f"
-
 // cecPort は HDMI の口ごとに覚えておくこと（cec.mu で守る）
 type cecPort struct {
 	// addr はこの端末の物理アドレス。つながっていなければ空
@@ -113,8 +111,7 @@ func (c *cec) handleLine(dev, line string, onTVOff func()) {
 		c.linkChangedLocked(p, m[1], onTVOff)
 	} else if m := cecReceived.FindStringSubmatch(line); m != nil {
 		p.op = m[2]
-		// 0 は TV の論理アドレス
-		if p.op == "STANDBY" && m[1] == "0" {
+		if p.op == "STANDBY" && m[1] == tvAddr {
 			tvOff = true
 			p.off, p.shown = true, false
 			p.stopLost()
@@ -193,7 +190,7 @@ func (c *cec) powerOff(ctx context.Context) {
 		}
 		// 放送に切り替えたことを知らせない TV もあるので、いま映っている機器を聞く。
 		// 映っているのがこの端末なら、だれも答えない
-		out, _ := c.send(ctx, cecCtl, l.dev, "--to", "15", "--request-active-source")
+		out, _ := c.send(ctx, cecCtl, l.dev, "--to", broadcastAddr, "--request-active-source")
 		if m := activeSource.FindStringSubmatch(out); m != nil && m[1] != l.addr {
 			c.setShown(l.dev, false)
 			c.log("ほかの入力が映っているので、TV は消しません", "device", l.dev, "active", m[1])
@@ -202,7 +199,7 @@ func (c *cec) powerOff(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if out, err := c.send(ctx, cecCtl, l.dev, "--to", "0", "--standby"); err != nil {
+		if out, err := c.send(ctx, cecCtl, l.dev, "--to", tvAddr, "--standby"); err != nil {
 			if ctx.Err() == nil {
 				c.log("TV を消せません", "device", l.dev, "err", err, "out", strings.TrimSpace(out))
 			}

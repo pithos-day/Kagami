@@ -31,6 +31,11 @@ const (
 	rawCECCtl = "/usr/local/libexec/kagami-tv/cec-ctl"
 	// playbackAddr は再生機器の論理アドレス（Playback Device 1）
 	playbackAddr = "4"
+	// tvAddr は TV の論理アドレス、broadcastAddr は全部の機器に送るときの宛先
+	tvAddr        = "0"
+	broadcastAddr = "15"
+	// noPhysAddr はつながっていないときの物理アドレス
+	noPhysAddr = "f.f.f.f"
 	// 電源オンを送ってから TV がつながるまで待つ時間（LC-40Z5 は約 7 秒）と、確かめる間隔
 	wakeTimeout = 30 * time.Second
 	wakePoll    = 500 * time.Millisecond
@@ -64,7 +69,7 @@ var physAddr = regexp.MustCompile(`Physical Address\s*:\s*([0-9a-f]\.[0-9a-f]\.[
 // parsePhysAddr は cec-ctl の出力からこの端末の物理アドレス（1.0.0.0 など）を読む。つながっていなければ空
 func parsePhysAddr(out string) string {
 	m := physAddr.FindStringSubmatch(out)
-	if m == nil || m[1] == "f.f.f.f" {
+	if m == nil || m[1] == noPhysAddr {
 		return ""
 	}
 	return m[1]
@@ -187,7 +192,7 @@ type cecLink struct{ dev, addr string }
 func (c *cec) powerOn(ctx context.Context) {
 	if links := c.links(ctx, false); len(links) > 0 {
 		for _, l := range links {
-			if out, err := c.send(ctx, cecCtl, l.dev, "--to", "0", "--image-view-on"); err != nil && ctx.Err() == nil {
+			if out, err := c.send(ctx, cecCtl, l.dev, "--to", tvAddr, "--image-view-on"); err != nil && ctx.Err() == nil {
 				c.log("TV の電源を入れられません", "device", l.dev, "err", err, "out", strings.TrimSpace(out))
 			}
 		}
@@ -251,13 +256,13 @@ func (c *cec) links(ctx context.Context, claimed bool) []cecLink {
 // wake は接続の切れた口から TV に電源オンを送る。
 // 権限を付けた cec-ctl が使えなければ（install.sh を流し直していないなど）、未登録の機器として送る
 func (c *cec) wake(ctx context.Context, dev string) {
-	out, err := c.send(ctx, rawCECCtl, dev, "--raw-msg", "--from", playbackAddr, "--to", "0", "--image-view-on")
+	out, err := c.send(ctx, rawCECCtl, dev, "--raw-msg", "--from", playbackAddr, "--to", tvAddr, "--image-view-on")
 	if err == nil || ctx.Err() != nil {
 		return
 	}
 	c.log("再生機器として電源オンを送れません。未登録の機器として送ります（install.sh を流し直すと直ります）",
 		"device", dev, "err", err, "out", strings.TrimSpace(out))
-	if out, err := c.send(ctx, cecCtl, dev, "--to", "0", "--image-view-on"); err != nil && ctx.Err() == nil {
+	if out, err := c.send(ctx, cecCtl, dev, "--to", tvAddr, "--image-view-on"); err != nil && ctx.Err() == nil {
 		c.log("TV の電源を入れられません", "device", dev, "err", err, "out", strings.TrimSpace(out))
 	}
 }
@@ -265,7 +270,7 @@ func (c *cec) wake(ctx context.Context, dev string) {
 // activate は TV の入力をこの端末に切り替える
 func (c *cec) activate(ctx context.Context, links []cecLink) {
 	for _, l := range links {
-		if out, err := c.send(ctx, cecCtl, l.dev, "--to", "15", "--active-source", "phys-addr="+l.addr); err != nil {
+		if out, err := c.send(ctx, cecCtl, l.dev, "--to", broadcastAddr, "--active-source", "phys-addr="+l.addr); err != nil {
 			if ctx.Err() == nil {
 				c.log("TV の入力を切り替えられません", "device", l.dev, "err", err, "out", strings.TrimSpace(out))
 			}
