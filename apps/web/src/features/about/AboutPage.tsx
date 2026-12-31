@@ -50,6 +50,18 @@ export const AboutPage = () => {
           </li>
         ))}
       </ul>
+
+      <h2 className="text-base font-bold">{t('about.licenses')}</h2>
+      <p>
+        <a
+          href="/THIRD_PARTY_NOTICES.txt"
+          target="_blank"
+          rel="noreferrer"
+          className="text-primary"
+        >
+          {t('about.licenses.link')}
+        </a>
+      </p>
     </section>
   );
 };

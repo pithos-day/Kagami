@@ -37,6 +37,8 @@ export const ja = {
   'about.credits.epgstation': '録画と番組表',
   'about.credits.mirakurun': 'チューナーの管理と放送の受信',
   'about.credits.nxJikkyo': '実況コメント',
+  'about.licenses': 'ライセンス',
+  'about.licenses.link': '同梱しているソフトウェアとフォントのライセンス',
 
   // ユーザーメニュー
   'userMenu.open': 'ユーザーメニューを開く',

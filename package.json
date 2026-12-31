@@ -11,7 +11,7 @@
     "prepare": "husky",
     "knip": "knip",
     "typecheck": "pnpm -r typecheck && go -C apps/transcoder vet ./... && go -C apps/server vet ./... && go -C apps/tv-agent vet ./... && go -C apps/fontgen vet ./...",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip && pnpm --filter @kagami/web notices:check",
     "test": "pnpm -r test && go -C apps/transcoder test ./... && go -C apps/server test ./... && go -C apps/tv-agent test ./... && go -C apps/fontgen test ./..."
   },
   "author": "pithos",
@@ -21,7 +21,7 @@
     "url": "git+https://github.com/pithos-day/Kagami.git"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.18.0"
   },
   "devEngines": {
     "packageManager": {
@@ -33,7 +33,8 @@
   "packageManager": "pnpm@11.8.0",
   "lint-staged": {
     "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css,html,svg,yaml,yml,md}": "biome check --write --no-errors-on-unmatched",
-    "*.go": "gofmt -w"
+    "*.go": "gofmt -w",
+    "{apps/web/package.json,pnpm-lock.yaml}": "pnpm --filter @kagami/web notices:check"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

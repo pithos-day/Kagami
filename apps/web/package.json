@@ -10,6 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "fonts": "cd ../fontgen && go run . -out ../web/src/features/datacast/fonts -cache ../web/node_modules/.cache/fontgen",
+    "notices": "node scripts/generate-notices.ts",
+    "notices:check": "node scripts/generate-notices.ts --check",
     "gen:epg": "openapi-typescript src/api/epgstation/openapi.json -o src/api/epgstation/schema.d.ts",
     "test": "vitest run"
   },
