@@ -139,7 +139,7 @@ func renderIcon(ctx context.Context, command string, src []byte, size int, ratio
 	return out.Bytes(), nil
 }
 
-// blank は PNG に何も描かれていないか（plate なら白一色か）
+// blank は PNG を読めないか、何も描かれていないか。白い地に置いたもの（plate）は、読めれば false
 func blank(b []byte, plate bool) bool {
 	img, err := png.Decode(bytes.NewReader(b))
 	if err != nil {

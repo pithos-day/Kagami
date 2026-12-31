@@ -17,8 +17,8 @@ import type { components } from './schema';
 
 type RuleOption = components['schemas']['AddRuleOption'];
 type SearchOption = components['schemas']['RuleSearchOption'];
-/** 有効な放送波（config から取る） */
 type ManualReserveOption = components['schemas']['ManualReserveOption'];
+/** 有効な放送波（config から取る） */
 type Broadcast = components['schemas']['Config']['broadcast'];
 
 /** 一覧 API の既定の件数は 24 件なので、まとめて取る件数を明示する */

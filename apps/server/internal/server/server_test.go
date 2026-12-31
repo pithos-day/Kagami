@@ -117,7 +117,6 @@ func newEnvWith(t *testing.T, configure func(*Config)) *env {
 	return e
 }
 
-// newTestStore はテストごとの一時ディレクトリに store を作る
 // serveTest は New のテスト用のサーバー。応答を返したあとの処理が、作業用のディレクトリを消すより先に終わるのを待つ
 func serveTest(t *testing.T, cfg Config, s *store.Store) *httptest.Server {
 	t.Helper()
@@ -129,6 +128,7 @@ func serveTest(t *testing.T, cfg Config, s *store.Store) *httptest.Server {
 	return ts
 }
 
+// newTestStore はテストごとの一時ディレクトリに store を作る
 func newTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "kagami.json"))
