@@ -1,11 +1,14 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,9 +47,38 @@ func TestCheckNewReserve(t *testing.T) {
 		if err != nil || (reason == "") != c.ok {
 			t.Errorf("%s: %q %v", c.name, reason, err)
 		}
+		if !c.ok {
+			continue
+		}
 		// EPGStation に同じ中身を送る
-		if b, _ := io.ReadAll(r.Body); string(b) != c.body || r.ContentLength != int64(len(c.body)) {
+		if b, _ := io.ReadAll(r.Body); !sameJSON(t, string(b), c.body) || r.ContentLength != int64(len(b)) {
 			t.Errorf("%s: 中身が変わった: %q", c.name, b)
+		}
+	}
+}
+
+func sameJSON(t *testing.T, a, b string) bool {
+	t.Helper()
+	var x, y any
+	if err := errors.Join(json.Unmarshal([]byte(a), &x), json.Unmarshal([]byte(b), &y)); err != nil {
+		t.Fatal(err)
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+func TestNewReserveSendsOnlyCheckedFields(t *testing.T) {
+	for _, c := range []struct{ name, body, want string }{
+		{"保存先とエンコード", `{"programId":5,"allowEndLack":true,"tags":[1],"saveOption":{"directory":"../../config"},"encodeOption":{"mode1":"H.264","isDeleteOriginalAfterEncode":true}}`,
+			`{"programId":5,"allowEndLack":true}`},
+		{"大文字と小文字の違うキー", `{"timeSpecifiedOption":{"name":"a","channelId":1,"startAt":9,"endAt":2},"TimeSpecifiedOption":{"startAt":3,"endAt":4}}`,
+			`{"timeSpecifiedOption":{"name":"a","channelId":1,"startAt":3,"endAt":4}}`},
+	} {
+		r := httptest.NewRequest("POST", "/api/epg/reserves", strings.NewReader(c.body))
+		if reason, err := checkNewReserve(r, time.UnixMilli(1)); reason != "" || err != nil {
+			t.Fatalf("%s: %q %v", c.name, reason, err)
+		}
+		if b, _ := io.ReadAll(r.Body); !sameJSON(t, string(b), c.want) {
+			t.Errorf("%s: %s", c.name, b)
 		}
 	}
 }
