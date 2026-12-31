@@ -196,6 +196,18 @@ func TestNotifyCanceled(t *testing.T) {
 	e.want(3)
 }
 
+// 除外したあとに解除した予約は、また録画するので失敗を知らせる
+func TestNotifyFailureAfterUnskip(t *testing.T) {
+	e := newNotifyEnv(t)
+	e.reserves = []notifyReserve{reserveAt(1)}
+	e.srv.rememberCanceled("/api/reserves/1")
+	e.want(-1)
+	e.srv.rememberCanceled("/api/reserves/1/skip")
+	e.want(-0.2)
+	e.reserves = nil
+	e.want(3, "admin")
+}
+
 func TestNotifyEPGStationOutage(t *testing.T) {
 	e := newNotifyEnv(t)
 	e.reserves = []notifyReserve{reserveAt(1)}

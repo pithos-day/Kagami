@@ -87,10 +87,16 @@ func (t reserveTime) check(now time.Time) string {
 	return ""
 }
 
-var reservePath = regexp.MustCompile(`^/api/reserves/(\d+)$`)
+var (
+	reservePath     = regexp.MustCompile(`^/api/reserves/(\d+)$`)
+	reserveSkipPath = regexp.MustCompile(`^/api/reserves/(\d+)/skip$`)
+)
 
-func reservePathID(p string) (int64, bool) {
-	m := reservePath.FindStringSubmatch(p)
+func reservePathID(p string) (int64, bool) { return pathID(reservePath, p) }
+
+// pathID は re の 1 つ目のかっこに合う ID を p から読む
+func pathID(re *regexp.Regexp, p string) (int64, bool) {
+	m := re.FindStringSubmatch(p)
 	if m == nil {
 		return 0, false
 	}

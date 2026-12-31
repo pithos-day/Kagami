@@ -83,6 +83,36 @@ func TestNewReserveSendsOnlyCheckedFields(t *testing.T) {
 	}
 }
 
+// 取り消しを覚えるのは EPGStation が受け付けたときだけで、除外を解除したら忘れる
+func TestRememberCanceledReserves(t *testing.T) {
+	status := http.StatusOK
+	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	defer epg.Close()
+	epgURL, _ := url.Parse(epg.URL)
+	canceled := &CanceledReserves{}
+	e := newEnvWith(t, func(c *Config) { c.EPGStationURL, c.CanceledReserves = epgURL, canceled })
+	admin := e.client()
+	e.do(admin, "POST", "/api/auth/setup", `{"name":"admin","password":"password1"}`)
+	for _, c := range []struct {
+		name   string
+		status int
+		path   string
+		want   bool
+	}{
+		{"取り消しに失敗", 500, "/api/epg/reserves/7", false},
+		{"取り消した", 200, "/api/epg/reserves/7", true},
+		{"もう一度取り消して失敗", 500, "/api/epg/reserves/7", true},
+		{"解除に失敗", 500, "/api/epg/reserves/7/skip", true},
+		{"別の予約を解除", 200, "/api/epg/reserves/8/skip", true},
+		{"解除した", 200, "/api/epg/reserves/7/skip", false},
+	} {
+		status = c.status
+		if code, _ := e.do(admin, "DELETE", c.path, ""); code != c.status || canceled.has(7) != c.want {
+			t.Errorf("%s: %d、覚えている %v", c.name, code, canceled.has(7))
+		}
+	}
+}
+
 func TestCheckCancelReserve(t *testing.T) {
 	epg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

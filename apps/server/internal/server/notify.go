@@ -72,6 +72,15 @@ func (c *CanceledReserves) add(id int64, now time.Time) {
 	c.ids[id] = now
 }
 
+func (c *CanceledReserves) remove(id int64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.ids, id)
+}
+
 func (c *CanceledReserves) has(id int64) bool {
 	if c == nil {
 		return false

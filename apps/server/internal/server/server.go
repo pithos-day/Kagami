@@ -363,8 +363,6 @@ func (srv *Server) proxyEPG(w http.ResponseWriter, r *http.Request) {
 				writeError(w, code, reason)
 				return
 			}
-			// 録画中に取り消すと録画が止まるので、失敗として知らせない
-			srv.cfg.CanceledReserves.add(id, time.Now())
 		}
 		// 録画一覧はゴミ箱の録画を除いてからページに切り出す
 		if r.Method == http.MethodGet && p == "/api/recorded" {
@@ -409,9 +407,20 @@ func (srv *Server) modifyEPGResponse(res *http.Response) error {
 	case req.Method == http.MethodPost && res.StatusCode/100 == 2:
 		return srv.recordOwner(res)
 	case req.Method == http.MethodDelete && res.StatusCode/100 == 2:
+		srv.rememberCanceled(req.URL.Path)
 		srv.forgetRuleFolder(res)
 	}
 	return nil
+}
+
+// rememberCanceled は、EPGStation が予約の取り消しを受け付けたら覚え、除外を解除したら忘れる。
+// 録画中に取り消すと録画が止まるので、それを失敗として知らせない。解除した予約はまた録画するので、失敗したら知らせる
+func (srv *Server) rememberCanceled(p string) {
+	if id, ok := reservePathID(p); ok {
+		srv.cfg.CanceledReserves.add(id, time.Now())
+	} else if id, ok := pathID(reserveSkipPath, p); ok {
+		srv.cfg.CanceledReserves.remove(id)
+	}
 }
 
 // recordOwner は作った予約・ルールの ID を返事から読んで、作ったユーザーを記録する
