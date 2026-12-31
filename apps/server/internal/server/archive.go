@@ -373,7 +373,7 @@ func (srv *Server) startArchive(ctx context.Context) error {
 			continue
 		}
 		a, seen := archives[rec.ID]
-		if seen && !retryable(a) || !seen && rec.EndAt < srv.archiveSince() {
+		if !srv.shouldArchive(rec, a, seen) {
 			continue
 		}
 		// 前に途中で止まったときに登録された mp4 が残っていれば消してからやり直す（TS が残っているので録画は消えない）
@@ -387,6 +387,14 @@ func (srv *Server) startArchive(ctx context.Context) error {
 		return srv.requestArchive(ctx, rec, ts, false)
 	}
 	return nil
+}
+
+// shouldArchive は rec を自動でエンコードするか。a はその記録で、まだ試していなければ seen が false
+func (srv *Server) shouldArchive(rec archiveRecorded, a store.Archive, seen bool) bool {
+	if seen {
+		return retryable(a)
+	}
+	return rec.EndAt >= srv.archiveSince()
 }
 
 // archiveSince は、これより前に終わった録画は自動でエンコードしない時刻（Unix ミリ秒）。0 は全部エンコードする
