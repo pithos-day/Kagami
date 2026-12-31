@@ -772,9 +772,15 @@ func (srv *Server) listTVs(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, srv.tvViews())
 }
 
-// tvEvents はスマホ向け。TV の一覧と状態を、変わるたびに送る
+// tvEvents はスマホ向け。TV の一覧と状態を、変わるたびに送る。
+// つないだままログアウトしたり、ユーザーが消されたりしたら、そこで終える
 func (srv *Server) tvEvents(w http.ResponseWriter, r *http.Request) {
-	srv.serveTVEvents(w, r, srv.tvs.attach(""), func() (any, bool) { return srv.tvViews(), true })
+	srv.serveTVEvents(w, r, srv.tvs.attach(""), func() (any, bool) {
+		if _, ok := srv.currentUser(r); !ok {
+			return nil, false
+		}
+		return srv.tvViews(), true
+	})
 }
 
 // selfTV は視聴用ページ向け。登録されていれば自分の状態を返す

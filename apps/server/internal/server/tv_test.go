@@ -894,6 +894,30 @@ func TestPairingLimitPerClient(t *testing.T) {
 	}
 }
 
+// ログアウトしたら、つないだままの SSE に TV の状態を送らない
+func TestTVEventsEndAfterLogout(t *testing.T) {
+	e := newTVEnv(t)
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/kagami/tvs/events", nil)
+	res, err := e.member.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := bufio.NewReader(res.Body)
+	if line, err := lines.ReadString('\n'); err != nil || !strings.HasPrefix(line, "data: ") {
+		t.Fatalf("最初に状態を送る: %q %v", line, err)
+	}
+	if code, body := e.do(e.member, "POST", "/api/auth/logout", ""); code != 204 {
+		t.Fatalf("ログアウト: %d %s", code, body)
+	}
+	if code, body := e.do(e.admin, "PATCH", "/api/kagami/tvs/"+e.tvID, `{"name":"寝室"}`); code != 204 {
+		t.Fatalf("名前の変更: %d %s", code, body)
+	}
+	if rest, err := io.ReadAll(lines); err != nil || strings.Contains(string(rest), "data: ") {
+		t.Fatalf("ログアウトしたあとに送った: %q %v", rest, err)
+	}
+}
+
 func TestClaimPairingOnce(t *testing.T) {
 	var h tvHub
 	h.init()
