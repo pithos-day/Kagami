@@ -1,10 +1,10 @@
 package store
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 )
 
 // ユーザーごとの表示の設定（テーマ、字幕や実況コメントの表示など）。どの端末で開いても同じ設定にする。
@@ -113,11 +113,16 @@ const (
 	maxShortcutKeyLength = 32
 )
 
+// decodeJSON は v を out に読む。JSON でないか、うしろに余分なものが続いていれば false
+func decodeJSON(v string, out any) bool {
+	dec := json.NewDecoder(strings.NewReader(v))
+	return dec.Decode(out) == nil && !dec.More()
+}
+
 // shortcutOverrides は、知っている操作ごとに、キーの文字列の配列を持つ JSON のオブジェクトか
 func shortcutOverrides(v string) bool {
 	var obj map[string][]string
-	dec := json.NewDecoder(bytes.NewReader([]byte(v)))
-	if err := dec.Decode(&obj); err != nil || obj == nil || dec.More() {
+	if !decodeJSON(v, &obj) || obj == nil {
 		return false
 	}
 	for command, keys := range obj {
@@ -136,8 +141,7 @@ func shortcutOverrides(v string) bool {
 // channelIDs はチャンネルの ID（正の整数）の配列か
 func channelIDs(v string) bool {
 	var ids []int64
-	dec := json.NewDecoder(bytes.NewReader([]byte(v)))
-	if err := dec.Decode(&ids); err != nil || ids == nil || dec.More() {
+	if !decodeJSON(v, &ids) || ids == nil {
 		return false
 	}
 	for _, id := range ids {
@@ -181,8 +185,7 @@ func numberIn(lo, hi float64) func(any) bool {
 func jsonObject(fields map[string]func(any) bool) func(string) bool {
 	return func(v string) bool {
 		var obj map[string]any
-		dec := json.NewDecoder(bytes.NewReader([]byte(v)))
-		if err := dec.Decode(&obj); err != nil || obj == nil || dec.More() {
+		if !decodeJSON(v, &obj) || obj == nil {
 			return false
 		}
 		for k, x := range obj {
