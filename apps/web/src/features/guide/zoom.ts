@@ -1,3 +1,4 @@
+import { clamp } from '../../lib/clamp.ts';
 import { settingDefaults } from '../../lib/settingDefaults.ts';
 import { createStoredStore } from '../../lib/storedStore.ts';
 
@@ -8,7 +9,7 @@ export const MIN_PX_PER_MINUTE = 1;
 export const MAX_PX_PER_MINUTE = 10;
 
 export const clampPxPerMinute = (value: number): number =>
-  Math.min(MAX_PX_PER_MINUTE, Math.max(MIN_PX_PER_MINUTE, value));
+  clamp(value, MIN_PX_PER_MINUTE, MAX_PX_PER_MINUTE);
 
 /** 1 回の wheel で動かす量の上限（px）。マウスのホイール 1 段（100 px ほど）で縦幅が 3 割ほど変わる */
 const WHEEL_DELTA_LIMIT = 25;
@@ -22,7 +23,7 @@ const PAGE_PX = 400;
  */
 export const wheelZoomFactor = (deltaY: number, deltaMode: number): number => {
   const px = deltaMode === 1 ? deltaY * LINE_PX : deltaMode === 2 ? deltaY * PAGE_PX : deltaY;
-  const limited = Math.min(WHEEL_DELTA_LIMIT, Math.max(-WHEEL_DELTA_LIMIT, px));
+  const limited = clamp(px, -WHEEL_DELTA_LIMIT, WHEEL_DELTA_LIMIT);
   return Math.exp(-limited / 100);
 };
 

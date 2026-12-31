@@ -1,4 +1,5 @@
 import { clamp01 } from '../../lib/clamp.ts';
+import { MINUTE_MS } from '../../lib/time.ts';
 
 type Program = { startAt: number; endAt: number };
 
@@ -36,7 +37,7 @@ export const nextProgramEnd = (programs: readonly Program[], fetchedAt: number) 
  * 番組が始まってから、サムネイルを出すまでの時間。始まった直後は CM やオープニングになりやすいので、少したってから取ったものを出す。
  * server の liveThumbnailSettle と同じ（server はこの時刻に合わせて取り直す）
  */
-export const THUMBNAIL_SETTLE_MS = 2 * 60 * 1000;
+export const THUMBNAIL_SETTLE_MS = 2 * MINUTE_MS;
 
 type Thumbnail = { channelId: number; at: number };
 /**
