@@ -141,73 +141,91 @@ func (rt Runtime) snapshot(ctx context.Context, channelID int64, spare int, cn C
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	tuner := rt.watchSnapshotTuner(watchCtx)
-	meter := NewSignalMeter()
-	// reception は分かった分の受信状況。C/N は、受信が続いているうち（ストリームを閉じる前）に呼ぶ
-	reception := func(withCN bool) Reception {
-		total := meter.Total()
-		r := Reception{Tuner: tuner(), Packets: total.Packets, Errors: total.Errors}
-		if withCN && cn != nil && r.Tuner != "" {
-			if v, ok := cn(ctx, r.Tuner); ok {
-				r.CN = &v
-			}
-		}
-		return r
-	}
 
 	body, err := rt.openService(ctx, channelID, true, SnapshotAgent, snapshotTuneTimeout)
 	if err != nil {
 		// 選局を待っても何も届かなかったとき。チューナーはロックしていることがあるので、C/N も読んでおく
-		return nil, reception(ctx.Err() == nil), err
+		return nil, tunerReception(ctx, tuner(), cn), err
 	}
 	defer body.Close()
 	// ffmpeg には届いたものを全部渡し、欠けを数えるのは選局した直後を除いた分だけにする
 	first := &firstRead{r: body}
-	stream := io.TeeReader(first, &settledWriter{w: meter, since: first.at})
-
-	cmd := exec.CommandContext(ctx, rt.FFmpeg, snapshotArgs()...)
-	var out, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &stderr
-	stdin, err := cmd.StdinPipe()
+	meter := NewSignalMeter()
+	enc, err := rt.startSnapshotEncoder(ctx, io.TeeReader(first, &settledWriter{w: meter, since: first.at}))
 	if err != nil {
-		return nil, reception(false), err
+		return nil, Reception{Tuner: tuner()}, err
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, reception(false), err
+	enc.wait()
+	if cn != nil {
+		first.waitUntil(ctx, snapshotCNDelay)
 	}
-	// 放送は終わらないので、ffmpeg が 1 枚書いて終わったら（Wait が stdin を閉じる）書き込みの失敗で抜ける。
-	// そのあとも、C/N を読むまではパケットを数え続ける（読まないと Mirakurun が受信を止める）
-	drained := make(chan struct{})
+	// C/N は、受信が続いているうち（ストリームを閉じる前）に読む
+	rec := tunerReception(ctx, tuner(), cn)
+	body.Close()
+	<-enc.drained
+	total := meter.Total()
+	rec.Packets, rec.Errors = total.Packets, total.Errors
+	jpeg, err := enc.result(ctx)
+	return jpeg, rec, err
+}
+
+// tunerReception は tuner の名前と C/N だけを入れた受信状況。ctx が終わっていれば C/N は読まない
+func tunerReception(ctx context.Context, tuner string, cn CNFunc) Reception {
+	r := Reception{Tuner: tuner}
+	if tuner == "" || cn == nil || ctx.Err() != nil {
+		return r
+	}
+	if v, ok := cn(ctx, tuner); ok {
+		r.CN = &v
+	}
+	return r
+}
+
+// snapshotEncoder は TS から 1 枚の JPEG を作る ffmpeg
+type snapshotEncoder struct {
+	cmd         *exec.Cmd
+	out, stderr bytes.Buffer
+	waitErr     error
+	// drained は、渡したストリームを終わりまで読み終えたら閉じる
+	drained chan struct{}
+}
+
+// startSnapshotEncoder は stream を ffmpeg に渡し始める。
+// 放送は終わらないので、ffmpeg が 1 枚書いて終わったら（wait が stdin を閉じる）書き込みの失敗で抜ける。
+// そのあとも stream は閉じられるまで読み続ける（読まないと Mirakurun が受信を止め、パケットも数えられない）
+func (rt Runtime) startSnapshotEncoder(ctx context.Context, stream io.Reader) (*snapshotEncoder, error) {
+	e := &snapshotEncoder{cmd: exec.CommandContext(ctx, rt.FFmpeg, snapshotArgs()...), drained: make(chan struct{})}
+	e.cmd.Stdout, e.cmd.Stderr = &e.out, &e.stderr
+	stdin, err := e.cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := e.cmd.Start(); err != nil {
+		return nil, err
+	}
 	go func() {
-		defer close(drained)
+		defer close(e.drained)
 		_, _ = io.Copy(stdin, stream)
 		stdin.Close()
 		_, _ = io.Copy(io.Discard, stream)
 	}()
-	waitErr := cmd.Wait()
-	if ctx.Err() == nil && cn != nil {
-		if at, ok := first.at(); ok {
-			select {
-			case <-ctx.Done():
-			case <-time.After(time.Until(at.Add(snapshotCNDelay))):
-			}
-		}
-	}
-	rec := reception(ctx.Err() == nil)
-	body.Close()
-	<-drained
-	total := meter.Total()
-	rec.Packets, rec.Errors = total.Packets, total.Errors
+	return e, nil
+}
 
-	if waitErr != nil {
-		if ctx.Err() != nil {
-			return nil, rec, ctx.Err()
-		}
-		return nil, rec, fmt.Errorf("サムネイルを作れません: %w: %s", waitErr, strings.TrimSpace(stderr.String()))
+// wait は ffmpeg が終わるのを待つ。結果は result で受け取る
+func (e *snapshotEncoder) wait() { e.waitErr = e.cmd.Wait() }
+
+// result は wait のあとで、できた JPEG を返す
+func (e *snapshotEncoder) result(ctx context.Context) ([]byte, error) {
+	switch {
+	case e.waitErr != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case e.waitErr != nil:
+		return nil, fmt.Errorf("サムネイルを作れません: %w: %s", e.waitErr, strings.TrimSpace(e.stderr.String()))
+	case e.out.Len() == 0:
+		return nil, ErrNoPreview
 	}
-	if out.Len() == 0 {
-		return nil, rec, ErrNoPreview
-	}
-	return out.Bytes(), rec, nil
+	return e.out.Bytes(), nil
 }
 
 // snapshotSettle は、受信を始めてから欠けを数え始めるまでの時間。選局した直後は、電波が良くてもパケットが欠ける
@@ -268,6 +286,18 @@ func (f *firstRead) at() (time.Time, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.t, !f.t.IsZero()
+}
+
+// waitUntil は、最初にデータが届いてから d たつまで待つ。まだ届いていなければ待たない
+func (f *firstRead) waitUntil(ctx context.Context, d time.Duration) {
+	at, ok := f.at()
+	if !ok {
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Until(at.Add(d))):
+	}
 }
 
 // watchSnapshotTuner は、サムネイルを取る受信に Mirakurun が割り当てたチューナーを ctx が終わるまで探し、
