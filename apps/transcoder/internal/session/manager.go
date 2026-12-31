@@ -13,11 +13,14 @@
 package session
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -97,7 +100,9 @@ func (e *pipelineEntry) sessionCount() int {
 }
 
 type session struct {
-	id       string
+	id string
+	// seq は作った順の番号。一覧を見始めた順に並べるのに使う
+	seq      uint64
 	entry    *pipelineEntry
 	lastSeen time.Time
 	// 視聴している人。Kagami の server が付ける名前で、transcoder は表示に使うだけ
@@ -133,6 +138,7 @@ type Manager struct {
 
 	mu        sync.Mutex
 	sessions  map[string]*session
+	lastSeq   uint64
 	pipelines map[string]*pipelineEntry
 	// feedFailedAt は feed が失敗した時刻（すぐに作り直し続けないように）
 	feedFailedAt map[string]time.Time
@@ -283,7 +289,8 @@ func (m *Manager) Create(src media.Source, q media.Quality, viewer string) strin
 	if !src.Ambient {
 		entry.watchers++
 	}
-	m.sessions[id] = &session{id: id, entry: entry, lastSeen: m.now(), viewer: viewer, source: src, quality: q.Name}
+	m.lastSeq++
+	m.sessions[id] = &session{id: id, seq: m.lastSeq, entry: entry, lastSeen: m.now(), viewer: viewer, source: src, quality: q.Name}
 	return id
 }
 
@@ -349,12 +356,14 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
-// List は今のセッションの一覧。ID は含めない（知っている人だけが操作できるようにする）
+// List は今のセッションの一覧を、見始めた順に返す（map の順のままだと、取得するたびに表示の並びが変わる）。
+// ID は含めない（知っている人だけが操作できるようにする）
 func (m *Manager) List() []Info {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	infos := make([]Info, 0, len(m.sessions))
-	for _, s := range m.sessions {
+	sessions := slices.SortedFunc(maps.Values(m.sessions), func(a, b *session) int { return cmp.Compare(a.seq, b.seq) })
+	infos := make([]Info, 0, len(sessions))
+	for _, s := range sessions {
 		infos = append(infos, Info{Viewer: s.viewer, Source: s.source, Quality: s.quality, Status: stateOf(s.entry.pipeline).Status})
 	}
 	return infos

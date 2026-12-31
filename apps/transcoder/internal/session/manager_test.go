@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -103,6 +104,31 @@ func TestLiveIsSharedAndStopsWithLastViewer(t *testing.T) {
 	}
 	_ = h.m.Delete(b)
 	eventually(t, h.started[0].isStopped)
+}
+
+func TestListIsInCreationOrder(t *testing.T) {
+	h := newHarness()
+	want := []string{"e", "b", "d", "a", "c", "f"}
+	var gone string
+	for i, viewer := range want {
+		if i == 3 {
+			gone = h.m.Create(liveHBC, q720, "gone")
+		}
+		h.m.Create(liveHBC, q720, viewer)
+	}
+	if err := h.m.Delete(gone); err != nil {
+		t.Fatal(err)
+	}
+	// map の順は毎回変わるので、繰り返し確かめる
+	for range 20 {
+		var got []string
+		for _, info := range h.m.List() {
+			got = append(got, info.Viewer)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("見始めた順に並ぶはず: got %v, want %v", got, want)
+		}
+	}
 }
 
 func TestDatacastOnlyForLive(t *testing.T) {
