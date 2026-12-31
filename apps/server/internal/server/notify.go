@@ -64,9 +64,9 @@ func (c *CanceledReserves) add(id int64, now time.Time) {
 	if c.ids == nil {
 		c.ids = map[int64]time.Time{}
 	}
-	for id, at := range c.ids {
+	for old, at := range c.ids {
 		if now.Sub(at) > 24*time.Hour {
-			delete(c.ids, id)
+			delete(c.ids, old)
 		}
 	}
 	c.ids[id] = now
