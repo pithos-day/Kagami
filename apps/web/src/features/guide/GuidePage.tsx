@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Program } from '../../api/epgstation/client.ts';
 import { useReserveLists, useScheduleDays } from '../../api/epgstation/queries.ts';
@@ -13,7 +13,6 @@ import {
   addDays,
   DAY_MS,
   formatDate,
-  formatTime,
   GUIDE_DAY_START_HOUR,
   guideDayStart,
   HOUR_MS,
@@ -24,6 +23,7 @@ import { useChannelFilter } from '../channels/useChannelFilter.ts';
 import { WAVE_LABEL } from '../channels/waveLabel.ts';
 import { GuideSearch } from './GuideSearch.tsx';
 import { programBlock, timeAt, timeOffset } from './layout.ts';
+import { ProgramCell } from './ProgramCell.tsx';
 import { reserveMarksByProgram } from './reserveState.ts';
 import { mergeSchedules } from './schedule.ts';
 import { useGuideZoom } from './useGuideZoom.ts';
@@ -38,8 +38,8 @@ const FETCH_MARGIN_MS = 6 * HOUR_MS;
 /** ジャンプしたとき、目的の時刻の上に空けておく高さ */
 const JUMP_OFFSET_PX = 60;
 
-/** 色を付けるジャンル（ARIB の大分類）。スポーツ・ドラマ・音楽・アニメだけ */
-const GENRE_COLORED = new Set([1, 3, 4, 7]);
+/** 検索で選んだ番組を強調しておく時間 */
+const HIGHLIGHT_MS = 4000;
 
 /** 番組表に出す放送波（このブラウザに覚える） */
 const waveSetting = createStoredStore('kagami.guide.wave', parseWave, String);
@@ -56,11 +56,11 @@ export const GuidePage = () => {
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const syncView = () => {
+  /** スクロール位置から、描く範囲（view）を合わせる */
+  const syncView = useCallback(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    setView({ top: el.scrollTop, height: el.clientHeight });
-  };
+    if (el) setView({ top: el.scrollTop, height: el.clientHeight });
+  }, []);
   // 1 分あたりの高さ。番組表の上でのピンチや Ctrl+ホイールで変わる
   const pxPerMinute = useGuideZoom(scrollRef, syncView);
   // 最初は現在時刻のあたりを取りに行く（前の日の番組表を待たずに出せるように）
@@ -132,9 +132,9 @@ export const GuidePage = () => {
         el.scrollLeft = Math.max(0, column.offsetLeft - (hours?.offsetWidth ?? 0));
       }
     }
-    setView({ top: el.scrollTop, height: el.clientHeight });
+    syncView();
     setJump(undefined);
-  }, [jump, hasData, rangeStart, pxPerMinute]);
+  }, [jump, hasData, rangeStart, pxPerMinute, syncView]);
 
   const jumpToProgram = (program: Program) => {
     if (isHidden(program.channelId)) setRevealed((prev) => new Set(prev).add(program.channelId));
@@ -148,7 +148,7 @@ export const GuidePage = () => {
   // 強調表示は少ししたら消す
   useEffect(() => {
     if (highlight === undefined) return;
-    const id = setTimeout(() => setHighlight(undefined), 4000);
+    const id = setTimeout(() => setHighlight(undefined), HIGHLIGHT_MS);
     return () => clearTimeout(id);
   }, [highlight]);
 
@@ -275,7 +275,6 @@ export const GuidePage = () => {
                 if (program.endAt <= renderFrom || program.startAt >= renderTo) return null;
                 const block = programBlock(program, rangeStart, rangeEnd, pxPerMinute);
                 if (!block) return null;
-                const mark = marks.get(program.id);
                 const rawSegments =
                   rawChannels && program.endAt <= now
                     ? programCoverage(
@@ -286,40 +285,17 @@ export const GuidePage = () => {
                       ).segments
                     : [];
                 return (
-                  <button
+                  <ProgramCell
                     key={program.id}
-                    type="button"
-                    className="guide-program"
-                    data-reserve={mark?.state}
-                    data-genre={
-                      GENRE_COLORED.has(program.genre1 ?? -1) ? program.genre1 : undefined
-                    }
-                    data-past={program.endAt <= now || undefined}
-                    data-highlight={program.id === highlight || undefined}
-                    style={{ top: block.top, height: block.height }}
-                    onClick={() => setSelected(program)}
-                  >
-                    <span className="guide-program-head">
-                      <span className="guide-program-time">{formatTime(program.startAt)}</span>
-                      <span className="guide-program-name">{program.name}</span>
-                    </span>
-                    {program.description && (
-                      <span className="guide-program-description">{program.description}</span>
-                    )}
-                    {rawSegments.length > 0 && (
-                      <span className="guide-raw" title={t('guide.raw')}>
-                        {rawSegments.map((segment) => (
-                          <span
-                            key={segment.from}
-                            style={{
-                              top: `${segment.from * 100}%`,
-                              height: `${(segment.to - segment.from) * 100}%`,
-                            }}
-                          />
-                        ))}
-                      </span>
-                    )}
-                  </button>
+                    program={program}
+                    top={block.top}
+                    height={block.height}
+                    mark={marks.get(program.id)}
+                    rawSegments={rawSegments}
+                    past={program.endAt <= now}
+                    highlighted={program.id === highlight}
+                    onSelect={setSelected}
+                  />
                 );
               })}
             </div>
