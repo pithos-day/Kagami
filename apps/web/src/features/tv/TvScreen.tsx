@@ -12,7 +12,7 @@ import {
 } from '../../api/kagami/tvs.ts';
 import { t } from '../../i18n/index.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
-import { nextDatacastKey, tvDatacastReport } from '../../lib/tvRemote.ts';
+import { nextDatacastKey, tvAudio, tvDatacastReport } from '../../lib/tvRemote.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { type DatacastStatus, datacastDisabledReason } from '../datacast/availability.ts';
 import type { Remote } from '../datacast/DataBroadcast.tsx';
@@ -36,6 +36,7 @@ import {
   useAutoplayBlock,
   useCmUsed,
   useRetry,
+  useStreamChange,
   withTransportAge,
 } from './tvScreenParts.tsx';
 import { useTvQuality } from './useTvStream.ts';
@@ -59,7 +60,7 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   );
   // CM の区間（CM の自動スキップと、CM の間の音量・明るさに使う）。NHK と、どちらも使わない設定では頼まない
   const quality = useTvQuality(tv).value;
-  const audio = tv.settings.audio ?? 'main';
+  const audio = tvAudio(tv.settings);
   const cmUsed = useCmUsed();
   const cm = useLiveCm(
     quality !== undefined ? { channelId, quality, audio } : undefined,
@@ -77,11 +78,7 @@ export const TvScreen = ({ tv, channelId }: { tv: Tv; channelId: number }) => {
   const { attempt } = retry;
   // 流しているもの。リモコンで画質や音声を選んだときも、セッションを開き直す
   const stream = `${channelId}:${quality}:${audio}`;
-  const [streamOfAttempt, setStreamOfAttempt] = useState(stream);
-  if (streamOfAttempt !== stream) {
-    setStreamOfAttempt(stream);
-    retry.reset();
-  }
+  useStreamChange(stream, retry.reset);
   // server に知らせた再生の状態。受信状況とデータ放送の状態も一緒に送り直す（リモコンに出す）
   const reported = useRef<TvPlayback>(undefined);
   // 最後に動かしたリモコンの再生の操作。つけたときにあった操作はしない

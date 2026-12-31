@@ -72,6 +72,15 @@ export const useRetry = (onRetry?: () => void) => {
   };
 };
 
+/** 流しているもの（stream）が変わったら、描き終える前に onChange を呼ぶ。開き直しの数え直し（useRetry の reset）などに使う */
+export const useStreamChange = (stream: string | undefined, onChange: () => void) => {
+  const [current, setCurrent] = useState(stream);
+  if (current !== stream) {
+    setCurrent(stream);
+    onChange();
+  }
+};
+
 /** 開き直すのを待っているあいだの知らせ */
 export const RetryStatus = ({ retry }: { retry: ReturnType<typeof useRetry> }) =>
   retry.error !== undefined && (

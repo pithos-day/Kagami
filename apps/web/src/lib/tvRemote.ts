@@ -1,5 +1,6 @@
 import type { TvControl, TvDatacast, TvKey, TvRecorded, TvSettings } from '../api/kagami/tvs.ts';
 import type { KeyGroup, RemoteState } from '../features/datacast/remote.ts';
+import type { AudioTrack } from '../features/player/session.ts';
 import { resumePosition } from '../features/recorded/watchProgress.ts';
 import { t } from '../i18n/index.ts';
 
@@ -54,6 +55,10 @@ export const tvQuality = (
   names: readonly string[],
   defaultName: string | undefined,
 ) => (saved !== undefined && names.includes(saved) ? saved : defaultName);
+
+/** TV で聞く音声。選んでいなければ主音声 */
+export const tvAudio = (settings: Pick<TvSettings, 'audio'>): AudioTrack =>
+  settings.audio ?? 'main';
 
 /** 画質を選んだときに送る値。既定の画質なら空にして、あとで既定を変えたときに TV も付いていくようにする */
 export const qualityControl = (name: string, defaultName: string | undefined) => ({

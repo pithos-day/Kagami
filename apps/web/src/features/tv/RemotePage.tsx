@@ -26,6 +26,7 @@ import {
   qualityControl,
   remoteUnavailableReason,
   settlePending,
+  tvAudio,
   tvRemoteState,
   tvStreamChoices,
 } from '../../lib/tvRemote.ts';
@@ -253,7 +254,7 @@ const TvRemote = ({ tv, receivedAt }: { tv: Tv; receivedAt: number }) => {
         cmDetection={cmDetection}
         audio={
           choices.audio
-            ? { value: tv.settings.audio ?? 'main', onChange: (audio) => send({ audio }) }
+            ? { value: tvAudio(tv.settings), onChange: (audio) => send({ audio }) }
             : undefined
         }
         quality={

@@ -1,5 +1,5 @@
 import type { Tv } from '../../api/kagami/tvs.ts';
-import { tvQuality } from '../../lib/tvRemote.ts';
+import { tvAudio, tvQuality } from '../../lib/tvRemote.ts';
 import { useQualities } from '../player/backend.ts';
 import type { AudioTrack } from '../player/session.ts';
 
@@ -24,6 +24,6 @@ export const useTvLiveStream = (
       : undefined;
   return {
     quality: playback?.quality ?? fallback,
-    audio: playback?.audio ?? tv.settings.audio ?? 'main',
+    audio: playback?.audio ?? tvAudio(tv.settings),
   };
 };

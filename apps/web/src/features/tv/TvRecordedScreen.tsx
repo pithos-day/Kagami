@@ -10,7 +10,7 @@ import { t } from '../../i18n/index.ts';
 import { fillsWideFrame } from '../../lib/broadcastAspect.ts';
 import { clamp } from '../../lib/clamp.ts';
 import { hasNoCm } from '../../lib/cmChannel.ts';
-import { reachedRecordedEnd, tvSubAudioUrl } from '../../lib/tvRemote.ts';
+import { reachedRecordedEnd, tvAudio, tvSubAudioUrl } from '../../lib/tvRemote.ts';
 import { ChannelLogo } from '../channels/ChannelLogo.tsx';
 import { CommentLayer } from '../jikkyo/CommentLayer.tsx';
 import { useRecordedComments } from '../jikkyo/recordedComments.ts';
@@ -34,6 +34,7 @@ import {
   useAutoplayBlock,
   useCmUsed,
   useRetry,
+  useStreamChange,
   withTransportAge,
 } from './tvScreenParts.tsx';
 import { useRecordedCmWall } from './useTvCm.ts';
@@ -48,7 +49,7 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
   const info = useRecorded(recorded.id);
   const channels = useChannels();
   const quality = useTvQuality(tv).value;
-  const audio = tv.settings.audio ?? 'main';
+  const audio = tvAudio(tv.settings);
   const duration = useVideoDuration(recorded.videoFileId);
   const saved = useRecordedComments(recorded.id);
   const saveProgress = useWatchProgress(recorded.id);
@@ -63,12 +64,10 @@ export const TvRecordedScreen = ({ tv, recorded }: { tv: Tv; recorded: TvRecorde
   const { attempt } = retry;
   // TS は変換しながら流すので、リモコンで画質や音声を選んだら、いまの位置から変換し直す（mp4 はそのまま流し続ける）
   const stream = file?.type === 'ts' ? `${quality}:${audio}` : undefined;
-  const [streamOfAttempt, setStreamOfAttempt] = useState(stream);
-  if (streamOfAttempt !== stream) {
-    setStreamOfAttempt(stream);
+  useStreamChange(stream, () => {
     setFrom(positionRef.current);
     retry.reset();
-  }
+  });
   const reported = useRef<TvPlayback>(undefined);
   // 最後に動かしたリモコンの再生の操作。開いたときにあった操作はしない
   const seenCommand = useRef(tv.command?.seq ?? 0);
